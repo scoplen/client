@@ -76,12 +76,12 @@ fn required_request<'de, D: serde::Deserializer<'de>>(
     Ok(value)
 }
 
-struct RequestInput<'a> {
-    duration_seconds: u32,
-    reason: &'a str,
+pub(super) struct RequestInput<'a> {
+    pub(super) duration_seconds: u32,
+    pub(super) reason: &'a str,
 }
 
-async fn denied_terminal(
+pub(super) async fn denied_terminal(
     personal: &PersonalServer,
     store: Arc<Store>,
     target: &SessionTarget,
@@ -194,7 +194,9 @@ async fn denied_terminal(
                     && !reviewed.resource.can_decide
                     && !reviewed.resource.can_connect
             );
-            assert!(requests.connection_targets(personal, &store, &reviewed.intent_id).is_err());
+            assert!(
+                requests.connection_targets(personal, &store, &reviewed.intent_id).await.is_err()
+            );
             Some(prepared.request_id)
         } else {
             None
@@ -334,6 +336,7 @@ async fn consume(
                 ExpectedOutcome::SshSftp => {
                     let matching = requests
                         .connection_targets(&member, &member_store, &reviewed.intent_id)
+                        .await
                         .unwrap();
                     let selected = matching
                         .into_iter()

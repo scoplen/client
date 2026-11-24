@@ -461,36 +461,45 @@ impl TeamAccessRequests {
         Ok(())
     }
 
-    /// Offer only currently visible ordinary Logins matching the approved original target.
-    pub fn connection_targets(
+    /// Refresh the visible ordinary Logins for the approved original target.
+    pub async fn connection_targets(
         &self,
         personal: &PersonalServer,
         store: &Arc<Store>,
         intent_id: &str,
     ) -> Result<Vec<TeamAccessRequestLogin>, TeamAccessRequestError> {
-        let identity = record(store)?;
-        let intents = self.intents.lock().map_err(|_| PersonalServerError::Busy)?;
-        let reviewed = intents
-            .reviewed
-            .as_ref()
-            .filter(|intent| intent.id.to_string() == intent_id && intent.current(store, &identity))
-            .ok_or(TeamAccessRequestFailure::ReviewRequired)?;
-        if !resource_view(&reviewed.source, &reviewed.value, now_ms()?)?.can_connect {
-            return Err(TeamAccessRequestFailure::ReviewRequired.into());
-        }
-        let snapshot = TeamConnectionSnapshot::load(store, personal, &reviewed.source)
+        let reviewed_target = || -> Result<_, TeamAccessRequestError> {
+            let identity = record(store)?;
+            let intents = self.intents.lock().map_err(|_| PersonalServerError::Busy)?;
+            let reviewed = intents
+                .reviewed
+                .as_ref()
+                .filter(|intent| {
+                    intent.id.to_string() == intent_id && intent.current(store, &identity)
+                })
+                .ok_or(TeamAccessRequestFailure::ReviewRequired)?;
+            if !resource_view(&reviewed.source, &reviewed.value, now_ms()?)?.can_connect {
+                return Err(TeamAccessRequestFailure::ReviewRequired.into());
+            }
+            let fields = &reviewed.value.fields;
+            Ok((reviewed.source.clone(), fields.host, fields.remote_user.clone()))
+        };
+        let (source, _, _) = reviewed_target()?;
+        // A certificate policy denial invalidates the snapshot used by the original terminal.
+        personal.refresh_team_assets(store.clone(), &source.organization_id).await?;
+        let (source, host, remote_user) = reviewed_target()?;
+        let snapshot = TeamConnectionSnapshot::load(store, personal, &source)
             .map_err(|_| TeamAccessRequestFailure::LoginRequired)?;
-        let logins = snapshot
-            .matching_logins(reviewed.value.fields.host, &reviewed.value.fields.remote_user);
+        let logins = snapshot.matching_logins(host, &remote_user);
         Ok(logins
             .into_iter()
             .map(|(id, name)| TeamAccessRequestLogin {
                 name,
                 target: SessionTarget::OrganizationAccessRequest {
-                    source: reviewed.source.clone(),
+                    source: source.clone(),
                     profile_id: id.to_string(),
-                    host_id: reviewed.value.fields.host.to_string(),
-                    remote_user: reviewed.value.fields.remote_user.clone(),
+                    host_id: host.to_string(),
+                    remote_user: remote_user.clone(),
                 },
             })
             .collect())

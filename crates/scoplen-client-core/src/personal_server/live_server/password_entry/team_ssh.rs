@@ -12,10 +12,11 @@ use crate::{
     },
     inventory::Inventory,
     personal_server::{
-        TeamAuthoringCollection as Collection, TeamAuthoringData as Data, TeamError, TeamFailure,
+        TeamAccessRequestAction, TeamAccessRequests, TeamAuthoringCollection as Collection,
+        TeamAuthoringData as Data, TeamError, TeamFailure, TeamGrantStatus, TeamGrantView,
         TeamHostFields, TeamLoginFields, TeamPolicyFields, TeamRouteReference,
         TeamSimplePermission, TeamSimpleRuleInput, TeamSimpleRuleResource, TeamSshError,
-        TeamSshFailure, TeamSshOperationKind, TeamSshSource, TeamUserCaView,
+        TeamSshFailure, TeamSshOperationKind, TeamSshPolicyDenial, TeamSshSource, TeamUserCaView,
     },
     session_files::{
         RemoteFileKind, SessionDownloadStatus, SessionFileMutationStatus, SessionUploadStatus,
@@ -24,6 +25,7 @@ use crate::{
 };
 
 use super::{
+    host_access_request_ssh::{RequestInput, denied_terminal},
     team_inventory::{create_resource, create_team, join_team},
     *,
 };
@@ -292,6 +294,75 @@ pub(super) async fn provision_user_ca(
     personal.team_user_ca(store.clone(), source).await.unwrap().unwrap()
 }
 
+async fn approve_team_request(
+    owner: (&PersonalServer, &Arc<Store>),
+    member: (&PersonalServer, &Arc<Store>),
+    target: &SessionTarget,
+    expected: &TeamSshPolicyDenial,
+    membership_id: &str,
+) -> (SessionTarget, TeamGrantView) {
+    let organization = &expected.source.organization_id;
+    let request_id = denied_terminal(
+        member.0,
+        member.1.clone(),
+        target,
+        expected,
+        Some(RequestInput { duration_seconds: 300, reason: "Inspect a scoped team Host" }),
+    )
+    .await
+    .expect("the invited member submitted the exact denied target for approval");
+
+    let owner_requests = TeamAccessRequests::default();
+    let review = owner_requests
+        .review(owner.0, owner.1.clone(), organization, &request_id)
+        .await
+        .expect("review the invited member's live approval request");
+    assert!(review.resource.can_decide);
+    assert_eq!(review.resource.requester_membership_id, membership_id);
+    let decision = owner_requests
+        .prepare_action(owner.0, owner.1, &review.intent_id, TeamAccessRequestAction::Approve)
+        .unwrap();
+    let approved = owner_requests
+        .submit(owner.0, owner.1.clone(), organization, &decision.operation_id)
+        .await
+        .expect("approve the reviewed request through the native API");
+    let approved = approved.result.unwrap();
+    assert_eq!(approved.status, "approved");
+    let interval = approved.grant.unwrap();
+    let grant = owner
+        .0
+        .team_grants_page(owner.1.clone(), organization, None)
+        .await
+        .unwrap()
+        .items
+        .into_iter()
+        .find(|grant| grant.id == interval.id)
+        .expect("review the current finite grant for subsequent withdrawal");
+    assert_eq!(grant.membership_id, membership_id);
+    assert_eq!(grant.host_id, expected.host_id);
+    assert_eq!(grant.remote_user, expected.remote_user);
+    assert_eq!(grant.valid_until.as_deref(), Some(interval.valid_until.as_str()));
+    assert_eq!(grant.status, TeamGrantStatus::Active);
+
+    let member_requests = TeamAccessRequests::default();
+    let result = member_requests
+        .review(member.0, member.1.clone(), organization, &request_id)
+        .await
+        .unwrap();
+    assert_eq!(
+        result.resource.decision.unwrap().actor_account_id,
+        record(owner.1).unwrap().account_id.to_string()
+    );
+    let login = member_requests
+        .connection_targets(member.0, member.1, &result.intent_id)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|login| login.target.profile_id() == target.profile_id())
+        .expect("the original approval offers the matching ordinary Login");
+    (login.target, grant)
+}
+
 async fn roundtrip(deployment: PasswordDeployment, ssh: SshFixture, directory: &Path) {
     let ca = bounded_file(&deployment.ca_certificate, 65_536);
     let owner_device = Device::new(&directory.join("owner"));
@@ -353,8 +424,12 @@ async fn roundtrip(deployment: PasswordDeployment, ssh: SshFixture, directory: &
         }),
     )
     .await;
-    let mut connect_policy = None;
-    for permission in [TeamSimplePermission::View, TeamSimplePermission::Connect] {
+    let mut restored_policy = None;
+    for (permission, name) in [
+        (TeamSimplePermission::View, "Member can view the Host and Login"),
+        (TeamSimplePermission::RequestAccess, "Member can request access to the Host"),
+        (TeamSimplePermission::Connect, "Restore direct Host access"),
+    ] {
         let resources = if matches!(permission, TeamSimplePermission::View) {
             vec![
                 TeamSimpleRuleResource { collection: Collection::Host, id: destination.id.clone() },
@@ -380,19 +455,15 @@ async fn roundtrip(deployment: PasswordDeployment, ssh: SshFixture, directory: &
                 },
             )
             .unwrap();
-        let policy = create_resource(
-            &owner,
-            &owner_store,
-            &team.id,
-            Data::Policy(TeamPolicyFields {
-                name: "Explicit SSH acceptance permission".into(),
-                source: preview.source,
-                enabled: true,
-            }),
-        )
-        .await;
+        let policy = Data::Policy(TeamPolicyFields {
+            name: name.into(),
+            source: preview.source,
+            enabled: true,
+        });
         if matches!(permission, TeamSimplePermission::Connect) {
-            connect_policy = Some(policy);
+            restored_policy = Some(policy);
+        } else {
+            create_resource(&owner, &owner_store, &team.id, policy).await;
         }
     }
     let second_member_device = Device::new(&directory.join("member-second"));
@@ -434,7 +505,20 @@ async fn roundtrip(deployment: PasswordDeployment, ssh: SshFixture, directory: &
     ssh.install(&trust.public_key, &setup.principal).await;
     let target =
         SessionTarget::Organization { source: member_source.clone(), profile_id: login.id.clone() };
-    terminal_and_files(&member, member_store.clone(), &target, directory).await;
+    let (authorized_target, grant) = approve_team_request(
+        (&owner, &owner_store),
+        (&member, &member_store),
+        &target,
+        &TeamSshPolicyDenial {
+            source: member_source.clone(),
+            host_id: destination.id.clone(),
+            remote_user: "smoke".into(),
+        },
+        &membership.membership_id,
+    )
+    .await;
+    terminal_and_files_with_trust(&member, member_store.clone(), &authorized_target, directory, 0)
+        .await;
     let cached = member
         .team_ssh_certificate(
             member_store.clone(),
@@ -530,17 +614,7 @@ async fn roundtrip(deployment: PasswordDeployment, ssh: SshFixture, directory: &
             .await,
         Err(TeamSshError::Ssh(TeamSshFailure::ViewRequired)),
     ));
-    let connect = connect_policy.unwrap();
-    owner
-        .delete_team_authoring(
-            owner_store.clone(),
-            &team.id,
-            Collection::Policy,
-            &connect.id,
-            &connect.etag,
-        )
-        .await
-        .unwrap();
+    owner.withdraw_team_grant(owner_store.clone(), &team.id, &grant.id, &grant.etag).await.unwrap();
     member.refresh_team_assets(member_store.clone(), &team.id).await.unwrap();
     assert_eq!(
         cached.current(&member_store),
@@ -561,7 +635,7 @@ async fn roundtrip(deployment: PasswordDeployment, ssh: SshFixture, directory: &
                 && denial.remote_user == "smoke",
     ));
 
-    create_resource(&owner, &owner_store, &team.id, connect.data).await;
+    create_resource(&owner, &owner_store, &team.id, restored_policy.unwrap()).await;
     member.refresh_team_assets(member_store.clone(), &team.id).await.unwrap();
     let before_departure = member
         .team_ssh_certificate(

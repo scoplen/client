@@ -168,14 +168,7 @@ pub async fn team_access_request_logins(
     intent_id: String,
 ) -> Result<Vec<TeamAccessRequestLogin>, TeamAccessRequestError> {
     let store = store(&context)?;
-    tauri::async_runtime::spawn_blocking(move || {
-        let _context = context;
-        app.state::<TeamAccessRequests>().connection_targets(
-            &app.state::<PersonalServer>(),
-            &store,
-            &intent_id,
-        )
-    })
-    .await
-    .map_err(|_| PersonalServerError::Storage)?
+    app.state::<TeamAccessRequests>()
+        .connection_targets(&app.state::<PersonalServer>(), &store, &intent_id)
+        .await
 }
