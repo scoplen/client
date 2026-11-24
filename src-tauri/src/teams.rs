@@ -4,11 +4,13 @@
 use std::sync::Arc;
 
 use scoplen_client_core::{
+    locale::Locale,
     personal_server::{
         PersonalServer, PersonalServerError, SharedVaultRecipientReview, SharedVaultReviewError,
         SharedVaultReviewTarget, TeamAssetsView, TeamCreationView, TeamError, TeamFailure,
         TeamInvitationPageView, TeamInvitationView, TeamMemberPageView, TeamMemberView,
         TeamOperationKind, TeamOperationView, TeamPageView, TeamSettingsView,
+        TeammateKeyReviewTarget, TeammateQrError, read_teammate_safety_qr,
     },
     store::Store,
 };
@@ -39,6 +41,87 @@ fn review_target(
         vault: review_id(vault)?,
         membership: review_id(membership)?,
     })
+}
+
+/// Values the desktop renders for a native teammate comparison.
+#[derive(serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct TeammateKeyReviewView {
+    /// Binds confirmation to this reviewed publication and Device.
+    pub review_id: String,
+    /// Canonical 60-digit safety number.
+    pub safety_number: String,
+    /// PNG data URL of the safety QR.
+    pub qr_image: String,
+}
+
+/// Fetch the selected teammate's current keys and prepare this device's comparison.
+#[tauri::command]
+#[specta::specta]
+pub async fn prepare_teammate_key_review(
+    context: ProfileRequest,
+    personal: tauri::State<'_, PersonalServer>,
+    organization_id: String,
+    membership_id: String,
+) -> Result<TeammateKeyReviewView, SharedVaultReviewError> {
+    let store = context.store().ok_or(SharedVaultReviewError::Unavailable)?;
+    let target = TeammateKeyReviewTarget {
+        organization: review_id(&organization_id)?,
+        membership: review_id(&membership_id)?,
+    };
+    let review = personal.prepare_teammate_key_review(store, target).await?;
+    Ok(TeammateKeyReviewView {
+        qr_image: review.safety_qr_image()?,
+        review_id: review.review_id,
+        safety_number: review.safety.number,
+    })
+}
+
+/// Decode a teammate's safety QR from a PNG picked by the user.
+#[tauri::command]
+#[specta::specta]
+pub async fn choose_teammate_safety_qr(
+    app: tauri::AppHandle,
+    context: ProfileRequest,
+    locale: Locale,
+) -> Result<Option<String>, TeammateQrError> {
+    context.store().ok_or(TeammateQrError::FileUnavailable)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri_plugin_dialog::DialogExt as _;
+        let _context = context;
+        let title = match locale {
+            Locale::En => "Choose teammate safety QR",
+            Locale::ZhHans => "选择成员安全二维码",
+        };
+        let Some(file) =
+            app.dialog().file().set_title(title).add_filter("PNG", &["png"]).blocking_pick_file()
+        else {
+            return Ok(None);
+        };
+        let path = file.into_path().map_err(|_| TeammateQrError::FileUnavailable)?;
+        read_teammate_safety_qr(&path).map(Some)
+    })
+    .await
+    .map_err(|_| TeammateQrError::FileUnavailable)?
+}
+
+/// Save the independently compared keys only after a fresh publication lookup.
+#[tauri::command]
+#[specta::specta]
+pub async fn confirm_teammate_key_review(
+    context: ProfileRequest,
+    personal: tauri::State<'_, PersonalServer>,
+    organization_id: String,
+    membership_id: String,
+    original_review: String,
+    proof: String,
+) -> Result<(), SharedVaultReviewError> {
+    let store = context.store().ok_or(SharedVaultReviewError::Unavailable)?;
+    let target = TeammateKeyReviewTarget {
+        organization: review_id(&organization_id)?,
+        membership: review_id(&membership_id)?,
+    };
+    personal.confirm_teammate_key_review(store, target, &original_review, &proof).await
 }
 
 /// List this team's current Shared folders in the admitted Device session.

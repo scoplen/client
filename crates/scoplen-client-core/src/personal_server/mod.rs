@@ -19,6 +19,7 @@ pub use password_login::{PasswordLoginError, PasswordLoginPhase, PasswordLoginSt
 mod retained;
 mod revalidation;
 mod sync;
+mod teammate_safety_qr;
 mod teams;
 mod transport;
 pub(crate) mod trust;
@@ -36,6 +37,7 @@ pub use sync::{
     SharedVaultReviewTarget, SharedVaultSafety, SharedVaultSafetyProof, TeammateKeyReview,
     TeammateKeyReviewTarget,
 };
+pub use teammate_safety_qr::{TeammateQrError, read_teammate_safety_qr};
 pub(crate) use teams::TeamSshAuthority;
 pub use teams::{
     TeamAccessRequestAction, TeamAccessRequestCheckView, TeamAccessRequestDecisionView,

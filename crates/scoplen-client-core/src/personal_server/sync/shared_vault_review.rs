@@ -52,6 +52,16 @@ pub struct TeammateKeyReview {
     pub safety: SharedVaultSafety,
 }
 
+impl TeammateKeyReview {
+    /// Render the public comparison payload as a PNG data URL for the desktop.
+    ///
+    /// # Errors
+    /// Fails if the comparison payload cannot be rendered.
+    pub fn safety_qr_image(&self) -> Result<String, SharedVaultReviewError> {
+        crate::personal_server::teammate_safety_qr::safety_qr_image(&self.safety.qr)
+    }
+}
+
 #[derive(Clone, Copy)]
 enum KeyReviewTarget {
     Vault(SharedVaultReviewTarget),

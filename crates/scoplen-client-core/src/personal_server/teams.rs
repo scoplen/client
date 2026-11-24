@@ -86,7 +86,7 @@ pub struct TeamSettingsView {
     pub team: TeamSummary,
     /// Exact strong Resource precondition; Save must not replace it silently.
     pub etag: String,
-    /// Current caller's membership, used only with this captured projection for Leave team.
+    /// Current caller's membership for teammate comparison and Leave team.
     pub membership_id: String,
 }
 
