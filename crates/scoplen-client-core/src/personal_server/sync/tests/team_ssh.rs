@@ -554,12 +554,19 @@ async fn certificate_policy_denial_binds_the_authenticated_original_target() {
             remote_user: remote_user.into(),
         };
         assert_eq!(result, Err(denial.into()));
-        let retained = store.team_ssh_operation(&owner, 1).unwrap().unwrap();
-        assert_eq!(retained.phase, i64::from(previously_unknown));
+        let retained = store.team_ssh_operation(&owner, 1).unwrap();
         if let Some(original) = original {
+            let retained =
+                retained.expect("policy denial cannot resolve an earlier unknown issuance");
+            assert_eq!(retained.phase, 1);
             assert_eq!(retained.id, original.id);
             assert_eq!(retained.payload, original.payload);
             assert_eq!(retained.first_attempt, original.first_attempt);
+        } else {
+            assert!(
+                retained.is_none(),
+                "a definite first denial must leave no pending certificate request"
+            );
         }
         let state = peer.state.lock().unwrap();
         let fixture = state.team_ssh.as_ref().unwrap();

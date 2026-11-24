@@ -12,10 +12,10 @@ use crate::{
     },
     inventory::Inventory,
     personal_server::{
-        TeamAuthoringCollection as Collection, TeamAuthoringData as Data, TeamHostFields,
-        TeamLoginFields, TeamPolicyFields, TeamRouteReference, TeamSimplePermission,
-        TeamSimpleRuleInput, TeamSimpleRuleResource, TeamSshError, TeamSshFailure,
-        TeamSshOperationKind, TeamSshSource, TeamUserCaView,
+        TeamAuthoringCollection as Collection, TeamAuthoringData as Data, TeamError, TeamFailure,
+        TeamHostFields, TeamLoginFields, TeamPolicyFields, TeamRouteReference,
+        TeamSimplePermission, TeamSimpleRuleInput, TeamSimpleRuleResource, TeamSshError,
+        TeamSshFailure, TeamSshOperationKind, TeamSshSource, TeamUserCaView,
     },
     session_files::{
         RemoteFileKind, SessionDownloadStatus, SessionFileMutationStatus, SessionUploadStatus,
@@ -297,7 +297,7 @@ async fn roundtrip(deployment: PasswordDeployment, ssh: SshFixture, directory: &
     let owner_device = Device::new(&directory.join("owner"));
     let member_device = Device::new(&directory.join("member"));
     let owner = manager(&ca);
-    let member = manager(&ca);
+    let first_member = manager(&ca);
     let suffix = scoplen_model::new_uuid_v7().unwrap();
     let owner_name = format!("ssh-owner-{suffix}");
     let member_name = format!("ssh-member-{suffix}");
@@ -312,7 +312,7 @@ async fn roundtrip(deployment: PasswordDeployment, ssh: SshFixture, directory: &
     .await;
     let member_lease = register(
         &member_device,
-        &member,
+        &first_member,
         &deployment.origin,
         &member_name,
         SecretVec::new(b"Disposable SSH member password".to_vec()),
@@ -324,8 +324,8 @@ async fn roundtrip(deployment: PasswordDeployment, ssh: SshFixture, directory: &
     let first_member_store = member_store.clone();
     let first_personal_host = host(&first_member_store, "First-device Personal Host");
     let team = create_team(&owner, &owner_store, "Real SSH acceptance").await;
-    join_team(&owner, &owner_store, &member, &member_store, &team.id, &member_name).await;
-    let membership = member.team_settings(member_store.clone(), &team.id).await.unwrap();
+    join_team(&owner, &owner_store, &first_member, &member_store, &team.id, &member_name).await;
+    let membership = first_member.team_settings(member_store.clone(), &team.id).await.unwrap();
     let destination = create_resource(
         &owner,
         &owner_store,
@@ -560,6 +560,51 @@ async fn roundtrip(deployment: PasswordDeployment, ssh: SshFixture, directory: &
                 && denial.host_id == destination.id
                 && denial.remote_user == "smoke",
     ));
+
+    create_resource(&owner, &owner_store, &team.id, connect.data).await;
+    member.refresh_team_assets(member_store.clone(), &team.id).await.unwrap();
+    let before_departure = member
+        .team_ssh_certificate(
+            member_store.clone(),
+            &member_source,
+            destination.id.parse().unwrap(),
+            "smoke",
+        )
+        .await
+        .expect("issue under the restored policy and current Membership");
+    assert!(!before_departure.cached);
+    before_departure.current(&member_store).unwrap();
+    let target_member = owner
+        .team_members(owner_store.clone(), &team.id, None)
+        .await
+        .unwrap()
+        .items
+        .into_iter()
+        .find(|target| target.id == membership.membership_id)
+        .expect("current Member resource for administrative removal");
+    owner
+        .remove_team_member(owner_store.clone(), &team.id, &target_member.id, &target_member.etag)
+        .await
+        .expect("remove the current Membership while its connect policy remains enabled");
+    assert!(matches!(
+        member.refresh_team_assets(member_store.clone(), &team.id).await,
+        Err(TeamError::Team(TeamFailure::TeamNotFound)),
+    ));
+    assert_eq!(
+        before_departure.current(&member_store),
+        Err(TeamSshError::Ssh(TeamSshFailure::AuthorityChanged)),
+    );
+    assert!(matches!(
+        member
+            .team_ssh_certificate(
+                member_store.clone(),
+                &member_source,
+                destination.id.parse().unwrap(),
+                "smoke",
+            )
+            .await,
+        Err(TeamSshError::Ssh(TeamSshFailure::ViewRequired)),
+    ));
     owned_cached.current(&member_store).expect("the independent Owner certificate remains current");
     assert!(
         member
@@ -574,6 +619,15 @@ async fn roundtrip(deployment: PasswordDeployment, ssh: SshFixture, directory: &
             .cached
     );
     terminal_and_files_with_trust(&member, member_store.clone(), &owned_target, directory, 0).await;
+    let settings = PersonalInventorySettings::default();
+    let preview = settings.preview(&member_store, vec![personal_host.id.to_string()]).unwrap();
+    assert!(preview.missing.is_empty() && preview.token.is_some());
+    assert_eq!(
+        settings.synchronize(&member, member_store.clone(), preview.token).await.unwrap().uploaded,
+        1,
+    );
+    settings.synchronize(&first_member, first_member_store.clone(), None).await.unwrap();
+    assert_eq!(first_member_store.get(personal_host.id).unwrap().as_ref(), Some(&personal_host));
     assert_eq!(member_store.get(personal_host.id).unwrap().as_ref(), Some(&personal_host));
     assert_eq!(
         first_member_store.get(first_personal_host.id).unwrap().as_ref(),

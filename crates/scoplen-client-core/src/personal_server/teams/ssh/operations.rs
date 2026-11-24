@@ -381,9 +381,17 @@ impl PersonalServer {
         if pending.phase == 0
             && !problem.changed
             && problem.code.as_str() != "organization.conflict"
-            && !store.finish_team_ssh_operation(&owner, &sent, None).map_err(storage)?
         {
-            return Err(PersonalServerError::Storage.into());
+            // A first policy refusal has no original issuance left to confirm. A refusal
+            // during recovery cannot resolve an earlier unknown commit.
+            let resolved = if policy_denial.is_some() {
+                store.terminate_team_certificate_operation(&owner, &sent)
+            } else {
+                store.finish_team_ssh_operation(&owner, &sent, None)
+            };
+            if !resolved.map_err(storage)? {
+                return Err(PersonalServerError::Storage.into());
+            }
         }
         if matches!(problem.status, 401 | 403 | 404) && !problem.changed {
             store
