@@ -30,6 +30,23 @@ export function TeamAccessRequests(props: Props) {
   return <Requests key={`${props.organizationId}:${props.denial?.sessionId ?? ""}`} {...props} />;
 }
 
+function stillPending(review: TeamAccessRequestResourceView, items: TeamAccessRequestResourceView[]) {
+  const current = items.find((item) => item.id === review.id);
+  return (
+    current?.status === "pending" &&
+    review.status === "pending" &&
+    !current.deadlinePassed &&
+    !review.deadlinePassed &&
+    current.etag === review.etag &&
+    current.canDecide === review.canDecide &&
+    current.canCancel === review.canCancel &&
+    current.source.origin === review.source.origin &&
+    current.source.accountId === review.source.accountId &&
+    current.source.organizationId === review.source.organizationId &&
+    current.source.deviceId === review.source.deviceId
+  );
+}
+
 function Requests({ organizationId, name, denial, onClose, onConnect }: Props) {
   const commands = useProfileCommands();
   const { t } = useI18n();
@@ -87,7 +104,7 @@ function Requests({ organizationId, name, denial, onClose, onConnect }: Props) {
   );
 
   const readPage = useCallback(
-    async (cursor: string | null, manual: boolean, current: () => boolean) => {
+    async (cursor: string | null, read: "list" | "manual" | "background", current: () => boolean) => {
       const result = await commands.teamAccessRequestPage(organizationId, view, cursor);
       if (!current()) return;
       if (result.status === "error") {
@@ -108,9 +125,12 @@ function Requests({ organizationId, name, denial, onClose, onConnect }: Props) {
         ...result.data,
         items: cursor ? [...(previous?.items ?? []), ...result.data.items] : result.data.items,
       }));
-      setReview(null);
+      // Keep the exact reviewed intent only while the background page still confirms it.
+      setReview((previous) =>
+        read === "background" && previous && stillPending(previous.resource, result.data.items) ? previous : null,
+      );
       setLogins([]);
-      if (manual)
+      if (read === "manual")
         setExpiredReviewed(pendingState.current?.phase === "expired" ? pendingState.current.operationId : null);
     },
     [commands, organizationId, view],
@@ -121,12 +141,12 @@ function Requests({ organizationId, name, denial, onClose, onConnect }: Props) {
     const owner = generation.current;
     void run(async (current) => {
       await readPending(current);
-      if (current()) await readPage(null, false, current);
+      if (current()) await readPage(null, "list", current);
     });
     const timer = setInterval(() => {
       void run(async (current) => {
         await readPending(current);
-        if (current()) await readPage(null, false, current);
+        if (current()) await readPage(null, "background", current);
       });
     }, 60_000);
     return () => {
@@ -148,7 +168,7 @@ function Requests({ organizationId, name, denial, onClose, onConnect }: Props) {
       if (current()) setIssue(result?.error ?? "outcomeUnknown");
     } else {
       setOperation(result.data);
-      if (result.data.phase === "confirmed") await readPage(null, false, current);
+      if (result.data.phase === "confirmed") await readPage(null, "list", current);
     }
   };
 
@@ -395,7 +415,7 @@ function Requests({ organizationId, name, denial, onClose, onConnect }: Props) {
             onClick={() =>
               void run(async (current) => {
                 await readPending(current);
-                if (current()) await readPage(null, true, current);
+                if (current()) await readPage(null, "manual", current);
               })
             }
           >
@@ -431,7 +451,7 @@ function Requests({ organizationId, name, denial, onClose, onConnect }: Props) {
           <Button
             variant="secondary"
             disabled={busy}
-            onClick={() => void run((current) => readPage(page.nextCursor, false, current))}
+            onClick={() => void run((current) => readPage(page.nextCursor, "list", current))}
           >
             {t("teams.more")}
           </Button>

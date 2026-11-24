@@ -316,6 +316,51 @@ it("clears a stale review without replacing the original ETag or replaying a dec
   expect(commands.reviewTeamAccessRequest).toHaveBeenCalledTimes(1);
 });
 
+it.each(["unchanged", "version", "authority", "deadline", "source", "missing"] as const)(
+  "keeps a pending approval through background polling only when its review is still current (%s)",
+  async (change) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const pending = { ...resource, requesterAccountId: "teammate", canDecide: true, canCancel: false };
+    const after = {
+      unchanged: pending,
+      version: { ...pending, etag: '"changed"' },
+      authority: { ...pending, canDecide: false },
+      deadline: { ...pending, deadlinePassed: true },
+      source: { ...pending, source: { ...source, deviceId: "different-device" } },
+      missing: null,
+    }[change];
+    commands.teamAccessRequestPage
+      .mockResolvedValueOnce(ok({ source, view: "mine", items: [], nextCursor: null }))
+      .mockResolvedValueOnce(ok({ source, view: "approvals", items: [pending], nextCursor: null }))
+      .mockResolvedValue(ok({ source, view: "approvals", items: after ? [after] : [], nextCursor: null }));
+    commands.reviewTeamAccessRequest.mockResolvedValue(ok({ intentId: "original-review", resource: pending }));
+    fixture();
+    await loaded();
+    await user.click(screen.getByRole("combobox", { name: "Request view" }));
+    await user.click(await screen.findByRole("option", { name: "Approvals" }));
+    await user.click(await screen.findByRole("button", { name: "Review request" }));
+    expect(await screen.findByRole("button", { name: "Approve request" })).toBeTruthy();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(commands.teamAccessRequestPage).toHaveBeenCalledTimes(3);
+    expect(commands.teamAccessRequestPage).toHaveBeenLastCalledWith("team", "approvals", null);
+    expect(commands.reviewTeamAccessRequest).toHaveBeenCalledTimes(1);
+    expect(commands.prepareTeamAccessRequestAction).not.toHaveBeenCalled();
+    expect(commands.submitTeamAccessRequest).not.toHaveBeenCalled();
+    if (change === "unchanged") {
+      await user.click(screen.getByRole("button", { name: "Approve request" }));
+      expect(commands.prepareTeamAccessRequestAction).toHaveBeenCalledExactlyOnceWith("original-review", "approve");
+      expect(commands.submitTeamAccessRequest).toHaveBeenCalledExactlyOnceWith("team", "original-operation");
+    } else {
+      expect(screen.queryByRole("region", { name: "Request details" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Approve request" })).toBeNull();
+    }
+  },
+);
+
 it("keeps approval history separate from a new explicit ordinary Connect", async () => {
   const onConnect = vi.fn();
   commands.teamAccessRequestPage.mockResolvedValue(ok({ source, view: "mine", items: [approved], nextCursor: null }));
