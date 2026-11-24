@@ -603,6 +603,8 @@ export function makeCommands(__TAURI_INVOKE: typeof import("@tauri-apps/api/core
 	teamInvitations: (organizationId: string, cursor: string | null) => typedError<TeamInvitationPageView, TeamError>(__TAURI_INVOKE("team_invitations", { organizationId, cursor })),
 	/**  Read one current administrative member page only on request. */
 	teamMembers: (organizationId: string, cursor: string | null) => typedError<TeamMemberPageView, TeamError>(__TAURI_INVOKE("team_members", { organizationId, cursor })),
+	/**  Save the deployment audit key confirmed independently for the current Account. */
+	confirmSharedVaultDeploymentKey: (origin: string, publicKey: string) => typedError<null, SharedVaultReviewError>(__TAURI_INVOKE("confirm_shared_vault_deployment_key", { origin, publicKey })),
 	/**  List this team's current Shared folders in the admitted Device session. */
 	sharedVaultsForReview: (organizationId: string) => typedError<string[], SharedVaultReviewError>(__TAURI_INVOKE("shared_vaults_for_review", { organizationId })),
 	/**  Prepare the current safety number for the selected Shared folder recipient. */

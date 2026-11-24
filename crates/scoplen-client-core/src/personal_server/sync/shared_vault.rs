@@ -2,6 +2,7 @@
 
 use std::{collections::BTreeMap, sync::Arc};
 
+use ed25519_dalek::VerifyingKey;
 use scoplen_api::sync::{SyncSharedVaultKeyDelivery, SyncSharedVaultKeyPublication, VaultKind};
 use scoplen_crypto::{
     AccountKemKeyPair, SharedVaultAuthorityContext, SharedVaultWrapContext, SharedVaultWrapParty,
@@ -156,22 +157,36 @@ impl PersonalServer {
     /// Pin the audit verification key confirmed through an independent deployment channel.
     ///
     /// # Errors
-    /// A different key cannot replace an existing pin. The installed Account determines the origin.
+    /// Rejects malformed keys, an origin other than the installed Account's, and pin changes.
     pub fn confirm_shared_vault_deployment(
         &self,
         store: &Store,
-        independently_verified_key: &[u8; 32],
+        independently_verified_origin: &str,
+        independently_verified_key: &str,
     ) -> Result<(), SharedVaultReadError> {
+        let key = independently_verified_key
+            .strip_suffix("\r\n")
+            .or_else(|| independently_verified_key.strip_suffix('\n'))
+            .unwrap_or(independently_verified_key);
+        if key.len() != 64 || !key.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')) {
+            return Err(SharedVaultReadError::InvalidEvidence);
+        }
+        let mut public_key = [0; 32];
+        for (offset, byte) in public_key.iter_mut().enumerate() {
+            *byte = u8::from_str_radix(&key[offset * 2..offset * 2 + 2], 16)
+                .map_err(|_| SharedVaultReadError::InvalidEvidence)?;
+        }
+        if !VerifyingKey::from_bytes(&public_key).is_ok_and(|key| !key.is_weak()) {
+            return Err(SharedVaultReadError::InvalidEvidence);
+        }
         let _operation = self
             .operation
             .try_lock()
             .map_err(|_| PersonalSyncError::from(PersonalServerError::Busy))?;
         let local = record(store).map_err(PersonalSyncError::from)?;
-        if !store.pin_shared_vault_audit_key(
-            &local.origin,
-            local.account_id,
-            independently_verified_key,
-        )? {
+        if local.origin != independently_verified_origin
+            || !store.pin_shared_vault_audit_key(&local.origin, local.account_id, &public_key)?
+        {
             return Err(SharedVaultReadError::TrustMismatch);
         }
         Ok(())

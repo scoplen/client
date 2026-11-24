@@ -3,7 +3,12 @@ import { Button, Dialog, Field, Select } from "@scoplen/ui";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useProfileCommands } from "./account-profiles";
 import { useI18n } from "./i18n";
-import type { SharedVaultRecipientReview, TeamMemberPageView, TeamSummary } from "./ipc/bindings";
+import type {
+  SharedVaultRecipientReview,
+  SharedVaultReviewError,
+  TeamMemberPageView,
+  TeamSummary,
+} from "./ipc/bindings";
 
 export function TeamSharedFolders({ team, onClose }: { team: TeamSummary; onClose: () => void }) {
   const commands = useProfileCommands();
@@ -17,6 +22,9 @@ export function TeamSharedFolders({ team, onClose }: { team: TeamSummary; onClos
   const [confirmed, setConfirmed] = useState(false);
   const [issue, setIssue] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [auditOrigin, setAuditOrigin] = useState("");
+  const [auditKey, setAuditKey] = useState("");
+  const [auditResult, setAuditResult] = useState<SharedVaultReviewError | "saved" | null>(null);
   const folderField = useId();
   const memberField = useId();
   const owner = useRef<symbol | null>(null);
@@ -65,6 +73,9 @@ export function TeamSharedFolders({ team, onClose }: { team: TeamSummary; onClos
         setMembers(null);
         setMember("");
         setFolder("");
+        setAuditOrigin("");
+        setAuditKey("");
+        setAuditResult(null);
         const result = await commands.sharedVaultsForReview(team.id);
         if (!current()) return;
         if (result.status === "error") {
@@ -91,6 +102,16 @@ export function TeamSharedFolders({ team, onClose }: { team: TeamSummary; onClos
     setProof("");
     setIssue(null);
     setConfirmed(false);
+  };
+  const confirmAuditKey = () => {
+    if (!auditOrigin || auditKey.length !== 64) return;
+    void run(async (current) => {
+      setAuditResult(null);
+      const result = await commands.confirmSharedVaultDeploymentKey(auditOrigin, auditKey);
+      if (!current()) return;
+      setAuditResult(result.status === "error" ? result.error : "saved");
+      if (result.status === "ok") setAuditKey("");
+    });
   };
   const prepare = () => {
     if (!folder || !member) return;
@@ -249,6 +270,57 @@ export function TeamSharedFolders({ team, onClose }: { team: TeamSummary; onClos
             {confirmed ? <p role="status">{t("teams.sharedFolders.saved")}</p> : null}
           </>
         ) : null}
+        <details className="border-t border-border pt-4">
+          <summary className="cursor-pointer text-sm font-medium">{t("teams.sharedFolders.auditTitle")}</summary>
+          <form
+            className="mt-3 flex min-w-0 flex-col gap-3"
+            onSubmit={(event) => {
+              event.preventDefault();
+              confirmAuditKey();
+            }}
+          >
+            <Field
+              label={t("teams.sharedFolders.auditOrigin")}
+              hint={t("teams.sharedFolders.auditHint")}
+              value={auditOrigin}
+              maxLength={2048}
+              autoComplete="off"
+              spellCheck={false}
+              disabled={busy}
+              onChange={(event) => {
+                setAuditOrigin(event.currentTarget.value);
+                setAuditResult(null);
+              }}
+            />
+            <Field
+              label={t("teams.sharedFolders.auditKey")}
+              value={auditKey}
+              maxLength={128}
+              autoComplete="off"
+              spellCheck={false}
+              disabled={busy}
+              onChange={(event) => {
+                setAuditKey(event.currentTarget.value);
+                setAuditResult(null);
+              }}
+            />
+            {auditResult === "saved" ? <p role="status">{t("teams.sharedFolders.auditSaved")}</p> : null}
+            {auditResult && auditResult !== "saved" ? (
+              <p role="alert" className="text-sm text-attention">
+                {t(
+                  auditResult === "trustMismatch"
+                    ? "teams.sharedFolders.auditMismatch"
+                    : auditResult === "invalidEvidence"
+                      ? "teams.sharedFolders.auditInvalid"
+                      : "teams.sharedFolders.auditFailed",
+                )}
+              </p>
+            ) : null}
+            <Button className="self-start" type="submit" disabled={busy || !auditOrigin || auditKey.length !== 64}>
+              {t("teams.sharedFolders.auditConfirm")}
+            </Button>
+          </form>
+        </details>
       </div>
     </Dialog>
   );

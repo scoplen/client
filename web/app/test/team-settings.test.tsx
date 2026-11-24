@@ -26,6 +26,7 @@ const commands = vi.hoisted(() => ({
   teamMembers: vi.fn(),
   prepareSharedVaultRecipientReview: vi.fn(),
   confirmSharedVaultRecipientReview: vi.fn(),
+  confirmSharedVaultDeploymentKey: vi.fn(),
 }));
 vi.mock("../src/account-profiles", () => ({ useProfileCommands: () => commands }));
 
@@ -150,6 +151,38 @@ it("leaves teams without available shared folders on the native empty state", as
   await userEvent.click(await screen.findByRole("button", { name: "Shared folders" }));
   expect(await screen.findByText("This team has no shared folders available to this device.")).toBeTruthy();
   expect(commands.teamMembers).not.toHaveBeenCalled();
+});
+
+it("confirms a deployment key only on explicit submission and reports a conflicting pin", async () => {
+  const user = userEvent.setup();
+  const origin = "https://sharing.example.test:8443";
+  const key = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a";
+  commands.confirmSharedVaultDeploymentKey
+    .mockResolvedValueOnce({ status: "error", error: "trustMismatch" })
+    .mockResolvedValueOnce({ status: "ok", data: null });
+  fixture();
+  await ready();
+  await user.click(screen.getByRole("button", { name: "Refresh teams" }));
+  const opener = await screen.findByRole("button", { name: "Shared folders" });
+  await user.click(opener);
+  const dialog = await screen.findByRole("dialog", { name: "Shared folders" });
+  await within(dialog).findByText("This team has no shared folders available to this device.");
+  await user.click(within(dialog).getByText("Deployment audit key", { selector: "summary" }));
+  await user.type(within(dialog).getByRole("textbox", { name: "Deployment origin" }), origin);
+  const field = within(dialog).getByRole("textbox", { name: "Public verification key" });
+  await user.type(field, `${key}a`);
+  const confirm = within(dialog).getByRole<HTMLButtonElement>("button", { name: "Confirm deployment key" });
+  expect(confirm.disabled).toBe(true);
+  await user.type(field, "{Backspace}");
+  expect(commands.confirmSharedVaultDeploymentKey).not.toHaveBeenCalled();
+  await user.click(confirm);
+  expect((await within(dialog).findByRole("alert")).textContent).toContain("Check both with your operator.");
+  await user.click(confirm);
+  expect(await within(dialog).findByText("Deployment key saved for this account on this device.")).toBeTruthy();
+  expect(commands.confirmSharedVaultDeploymentKey).toHaveBeenCalledTimes(2);
+  expect(commands.confirmSharedVaultDeploymentKey).toHaveBeenNthCalledWith(2, origin, key);
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(document.activeElement).toBe(opener));
 });
 
 it("opens the selected team's request surface only from its settings action and returns keyboard focus", async () => {

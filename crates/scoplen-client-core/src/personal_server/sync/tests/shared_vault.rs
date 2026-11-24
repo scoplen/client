@@ -99,9 +99,33 @@ async fn shared_vault_device_read_requires_enrolled_trust_and_honors_withdrawal(
         manager.read_shared_vault_keys(store.clone(), team.id, vault).await,
         Err(SharedVaultReadError::ReviewRequired)
     ));
-    manager.confirm_shared_vault_deployment(&store, &audit.public_key()).unwrap();
+    let encoded_key = |key: [u8; 32]| {
+        use std::fmt::Write as _;
+        let mut text = String::with_capacity(64);
+        for byte in key {
+            write!(&mut text, "{byte:02x}").unwrap();
+        }
+        text
+    };
+    let key_line = format!("{}\r\n", encoded_key(audit.public_key()));
     assert!(matches!(
-        manager.confirm_shared_vault_deployment(&store, &author.signing_public_key),
+        manager.confirm_shared_vault_deployment(&store, "https://another.example.test", &key_line),
+        Err(SharedVaultReadError::TrustMismatch)
+    ));
+    for invalid in ["0".repeat(64), "A".repeat(64), "f".repeat(65)] {
+        assert!(matches!(
+            manager.confirm_shared_vault_deployment(&store, &identity.origin, &invalid),
+            Err(SharedVaultReadError::InvalidEvidence)
+        ));
+    }
+    manager.confirm_shared_vault_deployment(&store, &identity.origin, &key_line).unwrap();
+    manager.confirm_shared_vault_deployment(&store, &identity.origin, &key_line).unwrap();
+    assert!(matches!(
+        manager.confirm_shared_vault_deployment(
+            &store,
+            &identity.origin,
+            &encoded_key(author.signing_public_key)
+        ),
         Err(SharedVaultReadError::TrustMismatch)
     ));
     assert!(matches!(

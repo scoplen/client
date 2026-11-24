@@ -41,6 +41,31 @@ fn review_target(
     })
 }
 
+/// Save the deployment audit key confirmed independently for the current Account.
+#[tauri::command]
+#[specta::specta]
+pub async fn confirm_shared_vault_deployment_key(
+    app: tauri::AppHandle,
+    context: ProfileRequest,
+    origin: String,
+    public_key: String,
+) -> Result<(), SharedVaultReviewError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        context
+            .with_store(|store| {
+                app.state::<PersonalServer>().confirm_shared_vault_deployment(
+                    store,
+                    &origin,
+                    &public_key,
+                )
+            })
+            .ok_or(SharedVaultReviewError::Unavailable)?
+            .map_err(SharedVaultReviewError::from)
+    })
+    .await
+    .map_err(|_| SharedVaultReviewError::Storage)?
+}
+
 /// List this team's current Shared folders in the admitted Device session.
 #[tauri::command]
 #[specta::specta]

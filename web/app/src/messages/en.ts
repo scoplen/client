@@ -1960,6 +1960,17 @@ export const en = {
   "teams.sharedFolders.denied": "You can’t review this member for the selected shared folder.",
   "teams.sharedFolders.mismatch": "The safety value did not match or the saved keys changed. Check with the member.",
   "teams.sharedFolders.failed": "Shared folder access or member keys could not be verified.",
+  "teams.sharedFolders.auditTitle": "Deployment audit key",
+  "teams.sharedFolders.auditOrigin": "Deployment origin",
+  "teams.sharedFolders.auditHint":
+    "Get the origin and public key from your deployment operator through a separate trusted channel.",
+  "teams.sharedFolders.auditKey": "Public verification key",
+  "teams.sharedFolders.auditConfirm": "Confirm deployment key",
+  "teams.sharedFolders.auditSaved": "Deployment key saved for this account on this device.",
+  "teams.sharedFolders.auditMismatch":
+    "The origin or key does not match this account's deployment trust. Check both with your operator.",
+  "teams.sharedFolders.auditInvalid": "Enter the 64 lowercase hexadecimal digits from your deployment operator.",
+  "teams.sharedFolders.auditFailed": "The deployment key could not be saved for this account.",
   "teams.membership.close": "Close membership actions",
   "teams.membership.roles": "Intended roles",
   "teams.membership.password": "Separate invitation password",

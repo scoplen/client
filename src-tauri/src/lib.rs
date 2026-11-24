@@ -255,6 +255,7 @@ pub fn ipc() -> Builder<tauri::Wry> {
             teams::copy_team_invitation_link,
             teams::team_invitations,
             teams::team_members,
+            teams::confirm_shared_vault_deployment_key,
             teams::shared_vaults_for_review,
             teams::prepare_shared_vault_recipient_review,
             teams::confirm_shared_vault_recipient_review,
