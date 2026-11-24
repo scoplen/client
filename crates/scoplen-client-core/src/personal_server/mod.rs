@@ -33,7 +33,8 @@ pub(crate) use sync::load_retained_bootstrap;
 pub use sync::{
     PersonalInventoryIntent, PersonalInventoryProgress, PersonalSyncBootstrap, PersonalSyncError,
     SharedVaultReadError, SharedVaultRecipientReview, SharedVaultReviewError,
-    SharedVaultReviewTarget, SharedVaultSafety, SharedVaultSafetyProof,
+    SharedVaultReviewTarget, SharedVaultSafety, SharedVaultSafetyProof, TeammateKeyReview,
+    TeammateKeyReviewTarget,
 };
 pub(crate) use teams::TeamSshAuthority;
 pub use teams::{
