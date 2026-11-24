@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use scoplen_api::sync::{
-    SyncSharedVaultKey, SyncSharedVaultKeyDelivery, SyncSharedVaultKeyPublication,
-    SyncVaultRecipient,
+    SyncChange, SyncSharedObjectAuthor, SyncSharedVaultKey, SyncSharedVaultKeyDelivery,
+    SyncSharedVaultKeyPublication, SyncVaultRecipient, SyncVersionsResponse,
 };
 use scoplen_crypto::{
+    ObjectEnvelope, SharedObjectAuthorityContext, SharedObjectAuthorityReceipt,
     SharedVaultAuthorityContext, SharedVaultAuthorityReceipt, SharedVaultKeyWrap,
     SharedVaultWrapContext, SharedVaultWrapOperation, SharedVaultWrapParty, VaultKey,
     safety_number, safety_qr,
 };
+use scoplen_model::{FieldEntry, FieldPath, Hlc, Object, ObjectType, cbor::Value};
 use uuid::Uuid;
 
 use super::*;
@@ -230,6 +232,7 @@ async fn shared_vault_device_read_requires_enrolled_trust_and_honors_withdrawal(
     let store = local(&dir);
     let opened = manager.read_shared_vault_keys(store.clone(), team.id, vault).await.unwrap();
     assert!(opened[&1].as_bytes() == key.as_bytes());
+    verify_retained_credential(&peer, &manager, &store, &delivery, &key, &audit).await;
     peer.reply(&lookup, Reply { status: 404, ..Reply::cbor(vec![]) });
     assert!(matches!(
         manager
@@ -248,4 +251,131 @@ async fn shared_vault_device_read_requires_enrolled_trust_and_honors_withdrawal(
         Err(SharedVaultReadError::Unavailable)
     ));
     peer.assert_healthy();
+}
+
+async fn verify_retained_credential(
+    peer: &Peer,
+    manager: &PersonalServer,
+    store: &Arc<Store>,
+    delivery: &SyncSharedVaultKeyDelivery,
+    key: &VaultKey,
+    audit: &Ed25519SigningKey,
+) {
+    // The writer of this version is independent of the member who wrapped its epoch key.
+    let writer = Ed25519SigningKey::from_bytes(&[16; 32]).unwrap();
+    let writer_kem = scoplen_crypto::AccountKemKeyPair::from_private_bytes(&[17; 32]).unwrap();
+    let signer = P256SigningKey::from_bytes(&[18; 32]).unwrap();
+    let device_kem = DeviceKemKeyPair::from_private_bytes(&[19; 32]).unwrap();
+    let context = SharedObjectAuthorityContext {
+        organization: delivery.organization,
+        vault: delivery.vault_id,
+        object: Uuid::now_v7(),
+        sequence: 9,
+        epoch: 1,
+        tombstone: false,
+        writer_account: Uuid::now_v7(),
+        writer_membership: Uuid::now_v7(),
+        writer_admission: Uuid::now_v7(),
+        writer_device: Uuid::now_v7(),
+    };
+    let certificate = DeviceCertificate::issue(
+        &writer,
+        context.writer_device,
+        context.writer_account,
+        signer.public_key_sec1(),
+        device_kem.public_key().to_vec(),
+        "Historical writer".into(),
+        "test".into(),
+        1,
+    )
+    .unwrap();
+    let mut credential = Object::new(context.object, ObjectType::CREDENTIAL, 1).unwrap();
+    for (field, value) in [
+        (1, Value::Text("Team fixture credential".into())),
+        (2, Value::UInt(1)),
+        (3, Value::UInt(1)),
+        (4, Value::Bytes(vec![1, 2, 3])),
+    ] {
+        credential
+            .insert(
+                FieldPath::Field(field),
+                FieldEntry::new(value, Hlc::at(1).unwrap(), context.writer_device).unwrap(),
+            )
+            .unwrap();
+    }
+    let payload = ObjectEnvelope::encrypt(
+        context.vault,
+        context.epoch,
+        &credential,
+        key,
+        context.writer_device,
+        &signer,
+    )
+    .unwrap()
+    .encode()
+    .unwrap();
+    let authority_receipt = SharedObjectAuthorityReceipt::issue(
+        context,
+        &writer.public_key(),
+        &certificate,
+        &payload,
+        audit,
+    )
+    .unwrap();
+    let proof = SyncSharedObjectAuthor {
+        writer_membership: context.writer_membership,
+        writer_admission: context.writer_admission,
+        writer_account_signing_key: writer.public_key(),
+        device_certificate: certificate,
+        authority_receipt,
+    };
+    let version = SyncChange {
+        object_id: context.object,
+        seq: context.sequence,
+        payload,
+        tombstone: false,
+        signer_device_id: Some(context.writer_device),
+    };
+    let path = format!("/sync/v1/vaults/{}/objects/{}/versions", context.vault, context.object);
+    let proof_path = format!("{path}/{}/author", context.sequence);
+    peer.reply(
+        &path,
+        Reply::cbor(SyncVersionsResponse { versions: vec![version] }.to_cbor().unwrap()),
+    );
+    let valid_proof = Reply::cbor(proof.to_cbor().unwrap());
+    peer.reply(&proof_path, valid_proof.clone());
+    let read = || {
+        manager.read_shared_vault_credential_version(
+            store.clone(),
+            context.organization,
+            context.vault,
+            context.object,
+            context.sequence,
+        )
+    };
+    assert!(matches!(read().await, Err(SharedVaultReadError::ReviewRequired)));
+    let publication = SyncSharedVaultKeyPublication {
+        account_id: context.writer_account,
+        membership_id: context.writer_membership,
+        revision: 1,
+        signing_public_key: writer.public_key(),
+        kem_public_key: writer_kem.public_key().try_into().unwrap(),
+    };
+    let review = manager.shared_vault_safety(store, &publication).unwrap();
+    manager
+        .confirm_shared_vault_author(
+            store,
+            &publication,
+            SharedVaultSafetyProof::Number(&review.number),
+        )
+        .unwrap();
+    let mut substituted = proof.clone();
+    substituted.writer_admission = Uuid::now_v7();
+    peer.reply(&proof_path, Reply::cbor(substituted.to_cbor().unwrap()));
+    assert!(matches!(read().await, Err(SharedVaultReadError::InvalidEvidence)));
+    peer.reply(&proof_path, Reply { status: 404, ..Reply::cbor(vec![]) });
+    assert!(matches!(read().await, Err(SharedVaultReadError::Unavailable)));
+    // No current writer or Device lookup exists on the peer. Retained proof stays usable.
+    peer.reply(&proof_path, valid_proof);
+    assert!(read().await.unwrap() == credential);
 }

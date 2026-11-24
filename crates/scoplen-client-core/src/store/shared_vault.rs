@@ -14,7 +14,31 @@ pub(crate) struct SharedVaultPins {
     pub authors: BTreeMap<Uuid, ([u8; 32], [u8; 32])>,
 }
 
+pub(crate) struct SharedVaultAuthorRoots {
+    pub audit: [u8; 32],
+    pub peer: Option<[u8; 32]>,
+}
+
 impl Store {
+    pub(crate) fn shared_vault_author_roots(
+        &self,
+        origin: &str,
+        account: Uuid,
+        author: Uuid,
+    ) -> Result<Option<SharedVaultAuthorRoots>, StoreError> {
+        Ok(self
+            .conn()
+            .query_row(
+                "SELECT audit.audit_key, peer.signing_key FROM shared_vault_audit_pins AS audit
+             LEFT JOIN shared_vault_account_pins AS peer
+               ON peer.origin=audit.origin AND peer.account_id=audit.account_id AND peer.peer_id=?3
+             WHERE audit.origin=?1 AND audit.account_id=?2",
+                params![origin, account.as_bytes().as_slice(), author.as_bytes().as_slice()],
+                |row| Ok(SharedVaultAuthorRoots { audit: row.get(0)?, peer: row.get(1)? }),
+            )
+            .optional()?)
+    }
+
     /// First enrollment is durable and a matching confirmation is idempotent.
     pub(crate) fn pin_shared_vault_audit_key(
         &self,
