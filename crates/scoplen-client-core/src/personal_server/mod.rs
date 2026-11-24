@@ -32,7 +32,7 @@ pub use registration::{
 pub(crate) use sync::load_retained_bootstrap;
 pub use sync::{
     PersonalInventoryIntent, PersonalInventoryProgress, PersonalSyncBootstrap, PersonalSyncError,
-    ReviewedSharedVaultTrust, SharedVaultReadError,
+    SharedVaultReadError, SharedVaultSafety, SharedVaultSafetyProof,
 };
 pub(crate) use teams::TeamSshAuthority;
 pub use teams::{

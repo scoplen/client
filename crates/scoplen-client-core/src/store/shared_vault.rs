@@ -1,18 +1,66 @@
 // SPDX-License-Identifier: Apache-2.0
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
-use scoplen_api::sync::SyncSharedVaultKeyDelivery;
+use scoplen_api::sync::{SyncSharedVaultKeyDelivery, SyncSharedVaultKeyPublication};
 use scoplen_crypto::SharedVaultReceiptPin;
+use uuid::Uuid;
 
 use super::{Store, StoreError};
 
+pub(crate) struct SharedVaultPins {
+    pub audit_key: Option<[u8; 32]>,
+    pub authors: BTreeMap<Uuid, ([u8; 32], [u8; 32])>,
+}
+
 impl Store {
+    /// First enrollment is durable and a matching confirmation is idempotent.
+    pub(crate) fn pin_shared_vault_audit_key(
+        &self,
+        origin: &str,
+        account: Uuid,
+        key: &[u8; 32],
+    ) -> Result<bool, StoreError> {
+        let changed = self.conn().execute(
+            "INSERT INTO shared_vault_audit_pins VALUES (?1,?2,?3)
+             ON CONFLICT (origin,account_id) DO UPDATE SET audit_key=excluded.audit_key
+             WHERE shared_vault_audit_pins.audit_key=excluded.audit_key",
+            params![origin, account.as_bytes().as_slice(), key.as_slice()],
+        )?;
+        Ok(changed == 1)
+    }
+
+    pub(crate) fn pin_shared_vault_account(
+        &self,
+        origin: &str,
+        account: Uuid,
+        peer: &SyncSharedVaultKeyPublication,
+    ) -> Result<bool, StoreError> {
+        let changed = self.conn().execute(
+            "INSERT INTO shared_vault_account_pins VALUES (?1,?2,?3,?4,?5)
+             ON CONFLICT (origin,account_id,peer_id) DO UPDATE
+             SET signing_key=excluded.signing_key,kem_key=excluded.kem_key
+             WHERE shared_vault_account_pins.signing_key=excluded.signing_key
+               AND shared_vault_account_pins.kem_key=excluded.kem_key",
+            params![
+                origin,
+                account.as_bytes().as_slice(),
+                peer.account_id.as_bytes().as_slice(),
+                peer.signing_public_key.as_slice(),
+                peer.kem_public_key.as_slice()
+            ],
+        )?;
+        Ok(changed == 1)
+    }
+
     /// Verify and advance the receipt pins within one transaction before returning any keys.
     pub(crate) fn verify_shared_vault_receipts<T, E: From<StoreError>>(
         &self,
         origin: &str,
         delivery: &SyncSharedVaultKeyDelivery,
         verify: impl FnOnce(
+            SharedVaultPins,
             &[(u32, Option<SharedVaultReceiptPin>)],
         ) -> Result<(T, Vec<SharedVaultReceiptPin>), E>,
     ) -> Result<T, E> {
@@ -24,6 +72,31 @@ impl Store {
         let organization = delivery.organization.as_bytes().as_slice();
         let vault = delivery.vault_id.as_bytes().as_slice();
         let admission = delivery.admission_id.as_bytes().as_slice();
+        let audit_key = tx
+            .query_row(
+                "SELECT audit_key FROM shared_vault_audit_pins WHERE origin=?1 AND account_id=?2",
+                params![origin, account],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(StoreError::from)?;
+        let mut authors = BTreeMap::new();
+        let peers: BTreeSet<_> = delivery
+            .keys
+            .iter()
+            .map(|key| key.author.account_id)
+            .filter(|id| *id != delivery.account_id)
+            .collect();
+        for peer in peers {
+            let pin = tx.query_row(
+                "SELECT signing_key,kem_key FROM shared_vault_account_pins WHERE origin=?1 AND account_id=?2 AND peer_id=?3",
+                params![origin, account, peer.as_bytes().as_slice()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            ).optional().map_err(StoreError::from)?;
+            if let Some(pin) = pin {
+                authors.insert(peer, pin);
+            }
+        }
         let mut known = Vec::with_capacity(delivery.keys.len());
         for key in &delivery.keys {
             let pin = tx.query_row(
@@ -36,7 +109,7 @@ impl Store {
             ).optional().map_err(StoreError::from)?;
             known.push((key.epoch, pin));
         }
-        let (result, pins) = verify(&known)?;
+        let (result, pins) = verify(SharedVaultPins { audit_key, authors }, &known)?;
         if pins.len() != known.len() {
             return Err(StoreError::SyncChanged.into());
         }

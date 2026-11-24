@@ -6,6 +6,7 @@ use scoplen_api::sync::{
 use scoplen_crypto::{
     SharedVaultAuthorityContext, SharedVaultAuthorityReceipt, SharedVaultKeyWrap,
     SharedVaultWrapContext, SharedVaultWrapOperation, SharedVaultWrapParty, VaultKey,
+    safety_number, safety_qr,
 };
 use uuid::Uuid;
 
@@ -13,7 +14,7 @@ use super::*;
 use crate::personal_server::retained::RetainedAccount;
 
 #[tokio::test]
-async fn shared_vault_device_read_opens_reviewed_keys_and_honors_withdrawal() {
+async fn shared_vault_device_read_requires_enrolled_trust_and_honors_withdrawal() {
     let peer = Peer::new().await;
     let dir = tempfile::tempdir().unwrap();
     let store = local(&dir);
@@ -93,17 +94,69 @@ async fn shared_vault_device_read_opens_reviewed_keys_and_honors_withdrawal() {
     };
     let path = format!("/sync/v1/vaults/{vault}/keys");
     peer.reply(&path, Reply::cbor(delivery.to_cbor().unwrap()));
-    let trust = ReviewedSharedVaultTrust {
-        origin: &peer.origin,
-        audit_key: &audit.public_key(),
-        authors: &[author],
-    };
-    let opened =
-        manager.read_shared_vault_keys(store.clone(), team.id, vault, &trust).await.unwrap();
+    assert!(matches!(
+        manager.read_shared_vault_keys(store.clone(), team.id, vault).await,
+        Err(SharedVaultReadError::ReviewRequired)
+    ));
+    manager.confirm_shared_vault_deployment(&store, &audit.public_key()).unwrap();
+    assert!(matches!(
+        manager.confirm_shared_vault_deployment(&store, &author.signing_public_key),
+        Err(SharedVaultReadError::TrustMismatch)
+    ));
+    assert!(matches!(
+        manager.read_shared_vault_keys(store.clone(), team.id, vault).await,
+        Err(SharedVaultReadError::ReviewRequired)
+    ));
+    let review = manager.shared_vault_safety(&store, &author).unwrap();
+    let number = safety_number(
+        author.account_id,
+        &author.signing_public_key,
+        &author.kem_public_key,
+        recipient.account_id,
+        &recipient.signing_public_key,
+        &recipient.kem_public_key,
+    );
+    let scanned = safety_qr(
+        author.account_id,
+        &author.signing_public_key,
+        &author.kem_public_key,
+        recipient.account_id,
+        &recipient.signing_public_key,
+        &recipient.kem_public_key,
+    );
+    assert_eq!(review.number, number);
+    assert_eq!(review.qr, scanned);
+    assert!(matches!(
+        manager.confirm_shared_vault_author(
+            &store,
+            &author,
+            SharedVaultSafetyProof::Number("incorrect")
+        ),
+        Err(SharedVaultReadError::TrustMismatch)
+    ));
+    manager
+        .confirm_shared_vault_author(&store, &author, SharedVaultSafetyProof::Number(&number))
+        .unwrap();
+    manager
+        .confirm_shared_vault_author(&store, &author, SharedVaultSafetyProof::Qr(&scanned))
+        .unwrap();
+    let replacement = SyncSharedVaultKeyPublication { kem_public_key: [65; 32], ..author };
+    let replacement_review = manager.shared_vault_safety(&store, &replacement).unwrap();
+    assert!(matches!(
+        manager.confirm_shared_vault_author(
+            &store,
+            &replacement,
+            SharedVaultSafetyProof::Qr(&replacement_review.qr)
+        ),
+        Err(SharedVaultReadError::TrustMismatch)
+    ));
+    drop(store);
+    let store = local(&dir);
+    let opened = manager.read_shared_vault_keys(store.clone(), team.id, vault).await.unwrap();
     assert!(opened[&1].as_bytes() == key.as_bytes());
     peer.reply(&path, Reply { status: 404, ..Reply::cbor(vec![]) });
     assert!(matches!(
-        manager.read_shared_vault_keys(store, team.id, vault, &trust).await,
+        manager.read_shared_vault_keys(store, team.id, vault).await,
         Err(SharedVaultReadError::Unavailable)
     ));
     peer.assert_healthy();

@@ -5,22 +5,28 @@ use std::{collections::BTreeMap, sync::Arc};
 use scoplen_api::sync::{SyncSharedVaultKeyDelivery, SyncSharedVaultKeyPublication, VaultKind};
 use scoplen_crypto::{
     AccountKemKeyPair, SharedVaultAuthorityContext, SharedVaultWrapContext, SharedVaultWrapParty,
-    VaultKey,
+    VaultKey, safety_number, safety_qr, verify_safety_qr,
 };
 use uuid::Uuid;
 
 use super::{BODY_LIMIT, PersonalServer, PersonalServerError, PersonalSyncError, Store, identity};
-use crate::personal_server::{retained::RetainedAccount, teams::TeamError};
+use crate::personal_server::{record, retained::RetainedAccount, teams::TeamError};
 use crate::store::StoreError;
 
-/// Trust obtained independently of the key delivery being opened.
-pub struct ReviewedSharedVaultTrust<'a> {
-    /// Canonical deployment where these public keys were verified.
-    pub origin: &'a str,
-    /// Independently trusted deployment audit verification key.
-    pub audit_key: &'a [u8; 32],
-    /// Historical author publications reviewed or pinned by the caller.
-    pub authors: &'a [SyncSharedVaultKeyPublication],
+/// Public comparison material for an independent review of another Account's keys.
+pub struct SharedVaultSafety {
+    /// Canonical 60 digits. Display as twelve groups of five.
+    pub number: String,
+    /// Canonical payload for a safety QR code.
+    pub qr: String,
+}
+
+/// Comparison material obtained directly from the other Account holder.
+pub enum SharedVaultSafetyProof<'a> {
+    /// Canonical safety number, without visual spacing.
+    Number(&'a str),
+    /// Scanned safety QR payload.
+    Qr(&'a str),
 }
 
 /// The existing local receipt state is retained on any failure.
@@ -41,6 +47,9 @@ pub enum SharedVaultReadError {
     /// An independently reviewed trust anchor is missing for the response.
     #[error("Verify the deployment and the shared vault's author keys before opening it.")]
     ReviewRequired,
+    /// The comparison failed or the response used different keys from the saved pin.
+    #[error("The shared vault trust check failed. Review the keys with their owner.")]
+    TrustMismatch,
     /// The encrypted receipt transaction failed.
     #[error("The verified receipt state could not be saved on this device.")]
     Storage,
@@ -53,6 +62,112 @@ impl From<StoreError> for SharedVaultReadError {
 }
 
 impl PersonalServer {
+    /// Derive independent comparison material for the installed Account and a proposed peer.
+    ///
+    /// # Errors
+    /// Requires the current local Account material and a different, valid peer Account.
+    pub fn shared_vault_safety(
+        &self,
+        store: &Store,
+        peer: &SyncSharedVaultKeyPublication,
+    ) -> Result<SharedVaultSafety, SharedVaultReadError> {
+        let local = record(store).map_err(PersonalSyncError::from)?;
+        let retained = RetainedAccount::load(store, &local).map_err(PersonalSyncError::from)?;
+        if peer.account_id == local.account_id || peer.account_id.get_version_num() != 7 {
+            return Err(SharedVaultReadError::InvalidEvidence);
+        }
+        Ok(SharedVaultSafety {
+            number: safety_number(
+                local.account_id,
+                &retained.signing_public,
+                &retained.kem_public,
+                peer.account_id,
+                &peer.signing_public_key,
+                &peer.kem_public_key,
+            ),
+            qr: safety_qr(
+                local.account_id,
+                &retained.signing_public,
+                &retained.kem_public,
+                peer.account_id,
+                &peer.signing_public_key,
+                &peer.kem_public_key,
+            ),
+        })
+    }
+
+    /// Pin a peer for future deliveries after checking an independent safety comparison.
+    ///
+    /// # Errors
+    /// Rejects invalid comparison material and any replacement of a previous pin.
+    pub fn confirm_shared_vault_author(
+        &self,
+        store: &Store,
+        peer: &SyncSharedVaultKeyPublication,
+        proof: SharedVaultSafetyProof<'_>,
+    ) -> Result<(), SharedVaultReadError> {
+        let _operation = self
+            .operation
+            .try_lock()
+            .map_err(|_| PersonalSyncError::from(PersonalServerError::Busy))?;
+        let local = record(store).map_err(PersonalSyncError::from)?;
+        let retained = RetainedAccount::load(store, &local).map_err(PersonalSyncError::from)?;
+        if peer.account_id == local.account_id || peer.account_id.get_version_num() != 7 {
+            return Err(SharedVaultReadError::InvalidEvidence);
+        }
+        let compared = match proof {
+            SharedVaultSafetyProof::Number(expected) => {
+                expected
+                    == safety_number(
+                        local.account_id,
+                        &retained.signing_public,
+                        &retained.kem_public,
+                        peer.account_id,
+                        &peer.signing_public_key,
+                        &peer.kem_public_key,
+                    )
+            }
+            SharedVaultSafetyProof::Qr(scanned) => verify_safety_qr(
+                local.account_id,
+                &retained.signing_public,
+                &retained.kem_public,
+                peer.account_id,
+                &peer.signing_public_key,
+                &peer.kem_public_key,
+                scanned,
+            )
+            .is_ok(),
+        };
+        if !compared || !store.pin_shared_vault_account(&local.origin, local.account_id, peer)? {
+            return Err(SharedVaultReadError::TrustMismatch);
+        }
+        Ok(())
+    }
+
+    /// Pin the audit verification key confirmed through an independent deployment channel.
+    ///
+    /// # Errors
+    /// A different key cannot replace an existing pin. The installed Account determines the origin.
+    pub fn confirm_shared_vault_deployment(
+        &self,
+        store: &Store,
+        independently_verified_key: &[u8; 32],
+    ) -> Result<(), SharedVaultReadError> {
+        let _operation = self
+            .operation
+            .try_lock()
+            .map_err(|_| PersonalSyncError::from(PersonalServerError::Busy))?;
+        let local = record(store).map_err(PersonalSyncError::from)?;
+        if !store.pin_shared_vault_audit_key(
+            &local.origin,
+            local.account_id,
+            independently_verified_key,
+        )? {
+            return Err(SharedVaultReadError::TrustMismatch);
+        }
+        Ok(())
+    }
+
     /// Read current Shared vault keys with native Device authority and commit
     /// the verified receipt high-water marks before releasing the key set.
     /// Key material stays in Rust and must never cross IPC.
@@ -65,7 +180,6 @@ impl PersonalServer {
         store: Arc<Store>,
         organization: Uuid,
         vault: Uuid,
-        trust: &ReviewedSharedVaultTrust<'_>,
     ) -> Result<BTreeMap<u32, VaultKey>, SharedVaultReadError> {
         let team = self.team_settings(store.clone(), &organization.to_string()).await?;
         let membership = Uuid::parse_str(&team.membership_id)
@@ -75,9 +189,6 @@ impl PersonalServer {
             .try_lock()
             .map_err(|_| PersonalSyncError::from(PersonalServerError::Busy))?;
         let current = self.bootstrap_inner(&store, false, None).await?;
-        if current.identity.origin != trust.origin {
-            return Err(SharedVaultReadError::ReviewRequired);
-        }
         let descriptor = current
             .bootstrap
             .session
@@ -118,18 +229,19 @@ impl PersonalServer {
             signing_public_key: retained.signing_public,
             kem_public_key: retained.kem_public,
         };
-        open_delivery(&store, trust, &delivery, &recipient, &kem)
+        open_delivery(&store, &current.identity.origin, &delivery, &recipient, &kem)
     }
 }
 
 fn open_delivery(
     store: &Store,
-    trust: &ReviewedSharedVaultTrust<'_>,
+    origin: &str,
     delivery: &SyncSharedVaultKeyDelivery,
     recipient: &SyncSharedVaultKeyPublication,
     kem: &AccountKemKeyPair,
 ) -> Result<BTreeMap<u32, VaultKey>, SharedVaultReadError> {
-    store.verify_shared_vault_receipts(trust.origin, delivery, |known| {
+    store.verify_shared_vault_receipts(origin, delivery, |trust, known| {
+        let audit_key = trust.audit_key.ok_or(SharedVaultReadError::ReviewRequired)?;
         let mut keys = BTreeMap::new();
         let mut pins = Vec::with_capacity(delivery.keys.len());
         for (entry, (_, previous)) in delivery.keys.iter().zip(known) {
@@ -143,14 +255,18 @@ fn open_delivery(
             if !matches_recipient(entry.recipient) {
                 return Err(SharedVaultReadError::InvalidEvidence);
             }
-            let author_trusted = if entry.author.account_id == delivery.account_id {
-                entry.author.membership_id == delivery.membership_id
-                    && matches_recipient(entry.author)
+            if entry.author.account_id == delivery.account_id {
+                if !matches_recipient(entry.author) {
+                    return Err(SharedVaultReadError::InvalidEvidence);
+                }
             } else {
-                trust.authors.contains(&entry.author)
-            };
-            if !author_trusted {
-                return Err(SharedVaultReadError::ReviewRequired);
+                let pinned = trust
+                    .authors
+                    .get(&entry.author.account_id)
+                    .ok_or(SharedVaultReadError::ReviewRequired)?;
+                if *pinned != (entry.author.signing_public_key, entry.author.kem_public_key) {
+                    return Err(SharedVaultReadError::TrustMismatch);
+                }
             }
             let context = SharedVaultAuthorityContext {
                 wrap: SharedVaultWrapContext {
@@ -167,7 +283,7 @@ fn open_delivery(
             };
             let (key, pin) = entry
                 .authority_receipt
-                .open(&context, &entry.wrapped_vault_key, trust.audit_key, *previous, kem)
+                .open(&context, &entry.wrapped_vault_key, &audit_key, *previous, kem)
                 .map_err(|_| SharedVaultReadError::InvalidEvidence)?;
             keys.insert(entry.epoch, key);
             pins.push(pin);
@@ -219,11 +335,7 @@ mod tests {
         let vault_id = Uuid::now_v7();
         let admission = Uuid::now_v7();
         let audit = Ed25519SigningKey::from_bytes(&[7; 32]).unwrap();
-        let trust = ReviewedSharedVaultTrust {
-            origin: "https://teams.example.test",
-            audit_key: &audit.public_key(),
-            authors: &[author],
-        };
+        let origin = "https://teams.example.test";
         let entry = |epoch, sequence, byte| {
             let wrap = SharedVaultWrapContext {
                 operation: SharedVaultWrapOperation::Admit,
@@ -262,28 +374,48 @@ mod tests {
             admission_id: admission,
             keys: vec![initial.clone()],
         };
-        let unreviewed = ReviewedSharedVaultTrust { authors: &[], ..trust };
+        assert!(
+            store
+                .pin_shared_vault_audit_key(origin, recipient.account_id, &audit.public_key())
+                .unwrap()
+        );
         assert!(matches!(
-            open_delivery(&store, &unreviewed, &delivery, &recipient, &recipient_kem),
+            open_delivery(&store, origin, &delivery, &recipient, &recipient_kem),
             Err(SharedVaultReadError::ReviewRequired)
         ));
-        let opened = open_delivery(&store, &trust, &delivery, &recipient, &recipient_kem).unwrap();
+        assert!(store.pin_shared_vault_account(origin, recipient.account_id, &author).unwrap());
+        let opened = open_delivery(&store, origin, &delivery, &recipient, &recipient_kem).unwrap();
         assert!(opened[&1].as_bytes() == &[10; 32]);
         drop(store);
         store = Store::open(&path, &local_key).unwrap();
+        assert!(matches!(
+            open_delivery(
+                &store,
+                "https://different.example.test",
+                &delivery,
+                &recipient,
+                &recipient_kem
+            ),
+            Err(SharedVaultReadError::ReviewRequired)
+        ));
+        delivery.keys[0].author.kem_public_key = [55; 32];
+        assert!(matches!(
+            open_delivery(&store, origin, &delivery, &recipient, &recipient_kem),
+            Err(SharedVaultReadError::TrustMismatch)
+        ));
         let mut later = entry(2, 11, 12);
         later.authority_receipt = initial.authority_receipt.clone();
         delivery.keys = vec![entry(1, 10, 11), later];
         assert!(matches!(
-            open_delivery(&store, &trust, &delivery, &recipient, &recipient_kem),
+            open_delivery(&store, origin, &delivery, &recipient, &recipient_kem),
             Err(SharedVaultReadError::InvalidEvidence)
         ));
         delivery.keys = vec![initial];
-        assert!(open_delivery(&store, &trust, &delivery, &recipient, &recipient_kem).is_ok());
+        assert!(open_delivery(&store, origin, &delivery, &recipient, &recipient_kem).is_ok());
         for sequence in [8, 9] {
             delivery.keys = vec![entry(1, sequence, 12)];
             assert!(matches!(
-                open_delivery(&store, &trust, &delivery, &recipient, &recipient_kem),
+                open_delivery(&store, origin, &delivery, &recipient, &recipient_kem),
                 Err(SharedVaultReadError::InvalidEvidence)
             ));
         }

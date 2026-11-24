@@ -989,4 +989,21 @@ pub(crate) const MIGRATIONS: &[&str] = &[
         PRIMARY KEY(origin,account_id,organization_id,vault_id,admission_id,epoch)
     ) STRICT, WITHOUT ROWID;
     "#,
+    // 29: keep deployment and reviewed Account trust separate from receipt delivery.
+    r#"
+    CREATE TABLE shared_vault_audit_pins (
+        origin TEXT NOT NULL,
+        account_id BLOB NOT NULL CHECK(length(account_id)=16),
+        audit_key BLOB NOT NULL CHECK(length(audit_key)=32),
+        PRIMARY KEY(origin,account_id)
+    ) STRICT, WITHOUT ROWID;
+    CREATE TABLE shared_vault_account_pins (
+        origin TEXT NOT NULL,
+        account_id BLOB NOT NULL CHECK(length(account_id)=16),
+        peer_id BLOB NOT NULL CHECK(length(peer_id)=16 AND peer_id!=account_id),
+        signing_key BLOB NOT NULL CHECK(length(signing_key)=32),
+        kem_key BLOB NOT NULL CHECK(length(kem_key)=32),
+        PRIMARY KEY(origin,account_id,peer_id)
+    ) STRICT, WITHOUT ROWID;
+    "#,
 ];
