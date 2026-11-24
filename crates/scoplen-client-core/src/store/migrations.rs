@@ -975,4 +975,18 @@ pub(crate) const MIGRATIONS: &[&str] = &[
         OR (OLD.response IS NOT NULL AND NEW.response IS NOT OLD.response)
     BEGIN SELECT RAISE(ABORT,'Original import cannot be replaced'); END;
     "#,
+    // 28: Shared-vault receipt freshness survives restart and stays scoped to an admission.
+    r#"
+    CREATE TABLE shared_vault_receipts (
+        origin TEXT NOT NULL,
+        account_id BLOB NOT NULL CHECK(length(account_id)=16),
+        organization_id BLOB NOT NULL CHECK(length(organization_id)=16),
+        vault_id BLOB NOT NULL CHECK(length(vault_id)=16),
+        admission_id BLOB NOT NULL CHECK(length(admission_id)=16),
+        epoch INTEGER NOT NULL CHECK(epoch BETWEEN 1 AND 4294967295),
+        sequence BLOB NOT NULL CHECK(length(sequence)=8 AND sequence!=zeroblob(8)),
+        wrap_digest BLOB NOT NULL CHECK(length(wrap_digest)=32),
+        PRIMARY KEY(origin,account_id,organization_id,vault_id,admission_id,epoch)
+    ) STRICT, WITHOUT ROWID;
+    "#,
 ];

@@ -369,7 +369,7 @@ impl SyncContext {
         super::super::background::guard(self.run.as_ref()).map_err(Into::into)
     }
 
-    async fn request(
+    pub(super) async fn request(
         &self,
         manager: &PersonalServer,
         path: &str,

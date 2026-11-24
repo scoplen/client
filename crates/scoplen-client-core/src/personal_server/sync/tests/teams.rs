@@ -236,7 +236,7 @@ fn install(peer: &Peer, store: &Arc<Store>, modes: Vec<Mode>) {
     });
 }
 
-fn resource(account: uuid::Uuid, name: &str) -> OrganizationResource {
+pub(super) fn resource(account: uuid::Uuid, name: &str) -> OrganizationResource {
     OrganizationResource {
         id: scoplen_model::new_uuid_v7().unwrap(),
         etag: "\"one\"".into(),
@@ -263,7 +263,7 @@ fn json(body: Vec<u8>) -> Reply {
     }
 }
 
-fn resource_reply(resource: &OrganizationResource) -> Reply {
+pub(super) fn resource_reply(resource: &OrganizationResource) -> Reply {
     let mut reply = json(resource.to_json().unwrap());
     reply.headers.push(("etag", resource.etag.clone()));
     reply

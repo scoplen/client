@@ -24,7 +24,9 @@ use crate::store::{
 const BODY_LIMIT: usize = 4 * 1024 * 1024;
 
 mod inventory;
+mod shared_vault;
 pub use inventory::{PersonalInventoryIntent, PersonalInventoryProgress};
+pub use shared_vault::{ReviewedSharedVaultTrust, SharedVaultReadError};
 
 /// Failures preserve both retained identity and the previous verified bootstrap.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]

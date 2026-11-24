@@ -14,6 +14,7 @@ pub(crate) mod openssh;
 pub(crate) mod personal;
 pub(crate) mod portable;
 pub(crate) mod profiles;
+pub(crate) mod shared_vault;
 pub(crate) mod sync;
 pub(crate) mod team_access_requests;
 pub(crate) mod team_assets;

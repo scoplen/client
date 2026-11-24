@@ -611,7 +611,7 @@ async fn rotation_is_distinct_from_invalid_identity_and_preserves_snapshot() {
             0 => session.vaults[0].key_epoch = 2,
             1 => session.vaults[0].rotation_pending = true,
             2 => session.vaults[0].id = scoplen_model::new_uuid_v7().unwrap(),
-            _ => session.vaults[0].kind = VaultKind::Shared,
+            _ => session.vaults[0].kind = VaultKind::Shared { organization: uuid::Uuid::now_v7() },
         }
         peer.reply("/sync/v1/session", Reply::cbor(session.to_cbor().unwrap()));
         let expected = if field < 2 {
@@ -824,6 +824,7 @@ fn retained_identity_and_cached_snapshot_are_revalidated() {
 mod history;
 mod inventory;
 mod notification;
+mod shared_vault;
 
 mod refresh;
 use inventory::InventoryPeer;
