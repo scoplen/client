@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Named membership lifecycle through public HTTPS using fresh independently registered Accounts.
 
-use crate::personal_server::{TeamFailure, TeamOperationKind, TeamOperationView};
+use crate::personal_server::{
+    SharedVaultReviewError, TeamFailure, TeamOperationKind, TeamOperationView, TeammateKeyReview,
+    TeammateKeyReviewTarget, read_teammate_safety_qr,
+};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use scoplen_crypto::{DpopProof, DpopTarget, DpopToken};
 
 use super::*;
@@ -59,6 +63,20 @@ async fn prepare_acceptance(
         .prepare_team_acceptance(store.clone(), link, &preview.etag, password)
         .await
         .expect("protect original acceptance")
+}
+
+fn teammate_target(organization: &str, membership: &str) -> TeammateKeyReviewTarget {
+    TeammateKeyReviewTarget {
+        organization: organization.parse().expect("verified Organization ID"),
+        membership: membership.parse().expect("verified Membership ID"),
+    }
+}
+
+fn scan_peer_qr(review: &TeammateKeyReview, path: &Path) -> String {
+    let image = review.safety_qr_image().expect("render peer QR");
+    let png = STANDARD.decode(image.strip_prefix("data:image/png;base64,").unwrap()).unwrap();
+    std::fs::write(path, png).expect("write exchanged PNG to the disposable fixture");
+    read_teammate_safety_qr(path).expect("scan the other Device's PNG locally")
 }
 
 /// Discard only the delivered success projection, modelling loss before local confirmation.
@@ -176,12 +194,25 @@ async fn roundtrip(deployment: PasswordDeployment, directory: &Path) {
     let recipient_store = recipient_device.store(&recipient_lease);
     let owner_identity = record(&owner_store).unwrap();
     let recipient_identity = record(&recipient_store).unwrap();
+    assert_ne!(owner_identity.account_id, recipient_identity.account_id);
+    assert_ne!(owner_store.device_id(), recipient_store.device_id());
     let owner_keys = owner.load_sync_bootstrap(&owner_store).unwrap().unwrap();
     let recipient_keys = recipient.load_sync_bootstrap(&recipient_store).unwrap().unwrap();
     let team = create_team(&owner, &owner_store, "Membership lifecycle").await;
     let other = create_team(&owner, &owner_store, "Owner independent team").await;
     let personal_team =
         create_team(&recipient, &recipient_store, "Recipient independent team").await;
+
+    let owner_settings = owner.team_settings(owner_store.clone(), &team.id).await.unwrap();
+    let target_owner = teammate_target(&team.id, &owner_settings.membership_id);
+    assert!(matches!(
+        recipient.prepare_teammate_key_review(recipient_store.clone(), target_owner).await,
+        Err(SharedVaultReviewError::NotAllowed)
+    ));
+    assert!(matches!(
+        owner.prepare_teammate_key_review(owner_store.clone(), target_owner).await,
+        Err(SharedVaultReviewError::NotAllowed)
+    ));
 
     let invitation = owner
         .prepare_team_invitation(
@@ -232,6 +263,53 @@ async fn roundtrip(deployment: PasswordDeployment, directory: &Path) {
     let members = owner.team_members(owner_store.clone(), &team.id, None).await.unwrap();
     let member =
         members.items.into_iter().find(|member| member.username == recipient_name).unwrap();
+    let target_recipient = teammate_target(&team.id, &member.id);
+    let foreign = teammate_target(&other.id, &member.id);
+    assert!(matches!(
+        owner.prepare_teammate_key_review(owner_store.clone(), foreign).await,
+        Err(SharedVaultReviewError::NotAllowed)
+    ));
+    let owner_review = owner
+        .prepare_teammate_key_review(owner_store.clone(), target_recipient)
+        .await
+        .expect("owner reads the teammate's publication before vault admission");
+    let recipient_review = recipient
+        .prepare_teammate_key_review(recipient_store.clone(), target_owner)
+        .await
+        .expect("ordinary member reads the owner's publication before vault admission");
+    assert!(owner_review.safety.number == recipient_review.safety.number);
+    assert!(owner_review.safety.qr == recipient_review.safety.qr);
+    let owner_proof = scan_peer_qr(&owner_review, &directory.join("owner-safety.png"));
+    let recipient_proof = scan_peer_qr(&recipient_review, &directory.join("recipient-safety.png"));
+    assert!(matches!(
+        recipient
+            .confirm_teammate_key_review(
+                recipient_store.clone(),
+                target_owner,
+                &recipient_review.review_id,
+                "00000",
+            )
+            .await,
+        Err(SharedVaultReviewError::TrustMismatch)
+    ));
+    owner
+        .confirm_teammate_key_review(
+            owner_store.clone(),
+            target_recipient,
+            &owner_review.review_id,
+            &recipient_proof,
+        )
+        .await
+        .expect("owner verifies the QR received from the teammate");
+    recipient
+        .confirm_teammate_key_review(
+            recipient_store.clone(),
+            target_owner,
+            &recipient_review.review_id,
+            &owner_proof,
+        )
+        .await
+        .expect("ordinary member verifies the QR received from the owner");
     assert_eq!(
         owner
             .update_team_member(
@@ -256,6 +334,21 @@ async fn roundtrip(deployment: PasswordDeployment, directory: &Path) {
         )
         .await
         .expect("suspend through current Cedar authority");
+    assert!(matches!(
+        owner
+            .confirm_teammate_key_review(
+                owner_store.clone(),
+                target_recipient,
+                &owner_review.review_id,
+                &recipient_proof,
+            )
+            .await,
+        Err(SharedVaultReviewError::NotAllowed)
+    ));
+    assert!(matches!(
+        recipient.prepare_teammate_key_review(recipient_store.clone(), target_owner).await,
+        Err(SharedVaultReviewError::NotAllowed)
+    ));
     assert_eq!(
         owner.remove_team_member(owner_store.clone(), &team.id, &member.id, &member.etag).await,
         Err(TeamFailure::MembershipConflict.into())

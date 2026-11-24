@@ -773,6 +773,17 @@ Confirm and save keys rereads the teammate's publication and saves a matching
 comparison on this device. A changed publication requires a fresh comparison.
 Sharing folders still uses the team's separate access controls.
 
+The opt-in `live_named_team_membership_lifecycle` test uses two independently
+registered Accounts and Devices on a disposable loopback HTTPS deployment with
+native team creation enabled. Supply `SCOPLEN_LIVE_ACCOUNT_DEPLOYMENT` as the
+path to a private JSON descriptor with `disposable` set to `true`, the
+`https://localhost:<port>` origin and an absolute `ca_certificate` path.
+Run on both SQLite and PostgreSQL with the same immutable shared revision.
+
+```text
+cargo test --locked -p scoplen-client-core --features live-server-integration live_named_team_membership_lifecycle
+```
+
 Join team accepts a public invitation link and its separate eight-character password. Rust
 checks the signed-in Account's exact deployment and recipient-authorized preview before
 acceptance. Administrators invite an existing username with built-in roles, inspect or revoke
