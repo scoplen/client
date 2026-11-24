@@ -10,6 +10,7 @@ import { TeamAuthoring } from "./team-authoring";
 import { TeamSshSetup } from "./team-ssh-setup";
 import { TeamAccessRequests } from "./team-access-requests";
 import { TeamGrants } from "./team-grants";
+import { TeamSharedFolders } from "./team-shared-folders";
 
 export function TeamSettings({
   authenticated,
@@ -44,6 +45,8 @@ export function TeamSettings({
   const [sshSetup, setSshSetup] = useState<TeamSummary | null>(null);
   const [requests, setRequests] = useState<TeamSummary | null>(null);
   const [grants, setGrants] = useState<TeamSummary | null>(null);
+  const [sharedFolders, setSharedFolders] = useState<TeamSummary | null>(null);
+  const sharedFoldersOpener = useRef<HTMLButtonElement | null>(null);
   const requestsOpener = useRef<HTMLButtonElement | null>(null);
   const grantsOpener = useRef<HTMLButtonElement | null>(null);
   const sshOpener = useRef<HTMLButtonElement | null>(null);
@@ -364,6 +367,17 @@ export function TeamSettings({
                   variant="secondary"
                   disabled={locked || !authenticated}
                   onClick={(event) => {
+                    sharedFoldersOpener.current = event.currentTarget;
+                    setSharedFolders(team);
+                  }}
+                >
+                  {t("teams.sharedFolders.title")}
+                </Button>
+                <Button
+                  className="mt-3 ml-2"
+                  variant="secondary"
+                  disabled={locked || !authenticated}
+                  onClick={(event) => {
                     accessOpener.current = event.currentTarget;
                     setAccessRules(team);
                   }}
@@ -427,6 +441,16 @@ export function TeamSettings({
           onClose={() => {
             setAssets(null);
             assetsOpener.current?.focus();
+          }}
+        />
+      ) : null}
+      {sharedFolders ? (
+        <TeamSharedFolders
+          key={sharedFolders.id}
+          team={sharedFolders}
+          onClose={() => {
+            setSharedFolders(null);
+            sharedFoldersOpener.current?.focus();
           }}
         />
       ) : null}

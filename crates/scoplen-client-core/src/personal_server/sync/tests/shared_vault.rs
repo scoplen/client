@@ -2,6 +2,7 @@
 
 use scoplen_api::sync::{
     SyncSharedVaultKey, SyncSharedVaultKeyDelivery, SyncSharedVaultKeyPublication,
+    SyncVaultRecipient,
 };
 use scoplen_crypto::{
     SharedVaultAuthorityContext, SharedVaultAuthorityReceipt, SharedVaultKeyWrap,
@@ -134,11 +135,62 @@ async fn shared_vault_device_read_requires_enrolled_trust_and_honors_withdrawal(
         ),
         Err(SharedVaultReadError::TrustMismatch)
     ));
+    assert_eq!(
+        manager.shared_vaults_for_review(store.clone(), team.id).await.unwrap(),
+        vec![vault.to_string()]
+    );
+    let target =
+        SharedVaultReviewTarget { organization: team.id, vault, membership: author.membership_id };
+    let lookup = format!("/sync/v1/vaults/{vault}/recipients/{}", target.membership);
+    let publication = SyncVaultRecipient {
+        membership_id: author.membership_id,
+        account_id: author.account_id,
+        recipient_key_revision: author.revision,
+        signing_public_key: author.signing_public_key,
+        kem_public_key: author.kem_public_key,
+    };
+    peer.reply(&lookup, Reply::cbor(publication.to_cbor().unwrap()));
+    let foreign = SharedVaultReviewTarget { organization: Uuid::now_v7(), ..target };
+    assert!(matches!(
+        manager.prepare_shared_vault_recipient_review(store.clone(), foreign).await,
+        Err(SharedVaultReviewError::NotAllowed)
+    ));
+    let reviewed =
+        manager.prepare_shared_vault_recipient_review(store.clone(), target).await.unwrap();
+    assert_eq!(reviewed.safety_number, number);
+    let changed =
+        SyncVaultRecipient { recipient_key_revision: author.revision + 1, ..publication.clone() };
+    peer.reply(&lookup, Reply::cbor(changed.to_cbor().unwrap()));
+    assert!(matches!(
+        manager
+            .confirm_shared_vault_recipient_review(
+                store.clone(),
+                target,
+                &reviewed.review_id,
+                &scanned
+            )
+            .await,
+        Err(SharedVaultReviewError::ReviewChanged)
+    ));
+    peer.reply(&lookup, Reply::cbor(publication.to_cbor().unwrap()));
+    assert!(matches!(
+        manager
+            .confirm_shared_vault_recipient_review(
+                store.clone(),
+                target,
+                &reviewed.review_id,
+                "00000"
+            )
+            .await,
+        Err(SharedVaultReviewError::TrustMismatch)
+    ));
+    assert!(matches!(
+        manager.read_shared_vault_keys(store.clone(), team.id, vault).await,
+        Err(SharedVaultReadError::ReviewRequired)
+    ));
     manager
-        .confirm_shared_vault_author(&store, &author, SharedVaultSafetyProof::Number(&number))
-        .unwrap();
-    manager
-        .confirm_shared_vault_author(&store, &author, SharedVaultSafetyProof::Qr(&scanned))
+        .confirm_shared_vault_recipient_review(store.clone(), target, &reviewed.review_id, &scanned)
+        .await
         .unwrap();
     let replacement = SyncSharedVaultKeyPublication { kem_public_key: [65; 32], ..author };
     let replacement_review = manager.shared_vault_safety(&store, &replacement).unwrap();
@@ -154,6 +206,18 @@ async fn shared_vault_device_read_requires_enrolled_trust_and_honors_withdrawal(
     let store = local(&dir);
     let opened = manager.read_shared_vault_keys(store.clone(), team.id, vault).await.unwrap();
     assert!(opened[&1].as_bytes() == key.as_bytes());
+    peer.reply(&lookup, Reply { status: 404, ..Reply::cbor(vec![]) });
+    assert!(matches!(
+        manager
+            .confirm_shared_vault_recipient_review(
+                store.clone(),
+                target,
+                &reviewed.review_id,
+                &number
+            )
+            .await,
+        Err(SharedVaultReviewError::NotAllowed)
+    ));
     peer.reply(&path, Reply { status: 404, ..Reply::cbor(vec![]) });
     assert!(matches!(
         manager.read_shared_vault_keys(store, team.id, vault).await,

@@ -22,6 +22,10 @@ const commands = vi.hoisted(() => ({
   submitTeamOperation: vi.fn(),
   refreshTeamAssets: vi.fn(),
   teamAssets: vi.fn(),
+  sharedVaultsForReview: vi.fn(),
+  teamMembers: vi.fn(),
+  prepareSharedVaultRecipientReview: vi.fn(),
+  confirmSharedVaultRecipientReview: vi.fn(),
 }));
 vi.mock("../src/account-profiles", () => ({ useProfileCommands: () => commands }));
 
@@ -53,6 +57,7 @@ beforeEach(() => {
     status: "ok",
     data: { view: "mine", items: [], nextCursor: null },
   });
+  commands.sharedVaultsForReview.mockResolvedValue({ status: "ok", data: [] });
 });
 afterEach(() => cleanup());
 
@@ -71,6 +76,81 @@ async function ready() {
     expect((screen.getByRole("button", { name: "Refresh teams" }) as HTMLButtonElement).disabled).toBe(false),
   );
 }
+
+it("confirms the selected member from Shared folders and requires a new review after a change", async () => {
+  const user = userEvent.setup();
+  const folder = "0199a653-8392-7355-8b91-70ab85182e40";
+  const member = "0199a653-8392-7355-8b91-70ab85182e41";
+  const safety = "01234".repeat(12);
+  commands.sharedVaultsForReview.mockResolvedValue({ status: "ok", data: [folder] });
+  commands.teamMembers.mockResolvedValue({
+    status: "ok",
+    data: {
+      items: [
+        { id: member, organizationId: team.id, username: "ana", status: "active", roles: ["member"], isSelf: false },
+        {
+          id: "suspended",
+          organizationId: team.id,
+          username: "bob",
+          status: "suspended",
+          roles: ["member"],
+          isSelf: false,
+        },
+      ],
+      nextCursor: null,
+    },
+  });
+  commands.prepareSharedVaultRecipientReview
+    .mockResolvedValueOnce({ status: "ok", data: { reviewId: "stale", safetyNumber: safety } })
+    .mockResolvedValueOnce({ status: "ok", data: { reviewId: "current", safetyNumber: safety } });
+  commands.confirmSharedVaultRecipientReview
+    .mockResolvedValueOnce({ status: "error", error: "reviewChanged" })
+    .mockResolvedValueOnce({ status: "ok", data: null });
+  fixture();
+  await ready();
+  await user.click(screen.getByRole("button", { name: "Refresh teams" }));
+  const opener = await screen.findByRole("button", { name: "Shared folders" });
+  await user.click(opener);
+  const dialog = await screen.findByRole("dialog", { name: "Shared folders" });
+  const chooser = await within(dialog).findByRole("combobox", { name: "Team member" });
+  await waitFor(() => expect((chooser as HTMLButtonElement).disabled).toBe(false));
+  await user.click(chooser);
+  expect(screen.queryByRole("option", { name: "bob" })).toBeNull();
+  await user.click(await screen.findByRole("option", { name: "ana" }));
+  await user.click(within(dialog).getByRole("button", { name: "Read member keys" }));
+  expect(await within(dialog).findByText(Array.from({ length: 12 }, () => "01234").join(" "))).toBeTruthy();
+  expect(commands.confirmSharedVaultRecipientReview).not.toHaveBeenCalled();
+  await user.type(within(dialog).getByRole("textbox", { name: "Safety value from the member" }), safety);
+  await user.click(within(dialog).getByRole("button", { name: "Confirm member keys" }));
+  expect((await within(dialog).findByRole("alert")).textContent).toContain("Read their keys again.");
+  expect(within(dialog).queryByRole("textbox", { name: "Safety value from the member" })).toBeNull();
+  await user.click(within(dialog).getByRole("button", { name: "Read member keys" }));
+  const confirmation = await within(dialog).findByRole("textbox", { name: "Safety value from the member" });
+  expect((confirmation as HTMLInputElement).value).toBe("");
+  await user.type(confirmation, safety);
+  await user.click(within(dialog).getByRole("button", { name: "Confirm member keys" }));
+  expect(await within(dialog).findByText("Member keys confirmed on this device.")).toBeTruthy();
+  expect(commands.prepareSharedVaultRecipientReview).toHaveBeenNthCalledWith(2, team.id, folder, member);
+  expect(commands.confirmSharedVaultRecipientReview).toHaveBeenNthCalledWith(
+    2,
+    team.id,
+    folder,
+    member,
+    "current",
+    safety,
+  );
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(document.activeElement).toBe(opener));
+});
+
+it("leaves teams without available shared folders on the native empty state", async () => {
+  fixture();
+  await ready();
+  await userEvent.click(screen.getByRole("button", { name: "Refresh teams" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Shared folders" }));
+  expect(await screen.findByText("This team has no shared folders available to this device.")).toBeTruthy();
+  expect(commands.teamMembers).not.toHaveBeenCalled();
+});
 
 it("opens the selected team's request surface only from its settings action and returns keyboard focus", async () => {
   fixture();

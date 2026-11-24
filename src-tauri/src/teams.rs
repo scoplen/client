@@ -5,18 +5,84 @@ use std::sync::Arc;
 
 use scoplen_client_core::{
     personal_server::{
-        PersonalServer, PersonalServerError, TeamAssetsView, TeamCreationView, TeamError,
-        TeamFailure, TeamInvitationPageView, TeamInvitationView, TeamMemberPageView,
-        TeamMemberView, TeamOperationKind, TeamOperationView, TeamPageView, TeamSettingsView,
+        PersonalServer, PersonalServerError, SharedVaultRecipientReview, SharedVaultReviewError,
+        SharedVaultReviewTarget, TeamAssetsView, TeamCreationView, TeamError, TeamFailure,
+        TeamInvitationPageView, TeamInvitationView, TeamMemberPageView, TeamMemberView,
+        TeamOperationKind, TeamOperationView, TeamPageView, TeamSettingsView,
     },
     store::Store,
 };
 use tauri::Manager as _;
+use uuid::Uuid;
 
 use crate::profile_context::ProfileRequest;
 
 fn store(context: &ProfileRequest) -> Result<Arc<Store>, TeamError> {
     context.store().ok_or_else(|| PersonalServerError::Storage.into())
+}
+
+fn review_id(value: &str) -> Result<Uuid, SharedVaultReviewError> {
+    let id = Uuid::parse_str(value).map_err(|_| SharedVaultReviewError::InvalidEvidence)?;
+    if id.get_version_num() != 7 || id.to_string() != value {
+        return Err(SharedVaultReviewError::InvalidEvidence);
+    }
+    Ok(id)
+}
+
+fn review_target(
+    organization: &str,
+    vault: &str,
+    membership: &str,
+) -> Result<SharedVaultReviewTarget, SharedVaultReviewError> {
+    Ok(SharedVaultReviewTarget {
+        organization: review_id(organization)?,
+        vault: review_id(vault)?,
+        membership: review_id(membership)?,
+    })
+}
+
+/// List this team's current Shared folders in the admitted Device session.
+#[tauri::command]
+#[specta::specta]
+pub async fn shared_vaults_for_review(
+    context: ProfileRequest,
+    personal: tauri::State<'_, PersonalServer>,
+    organization_id: String,
+) -> Result<Vec<String>, SharedVaultReviewError> {
+    let store = context.store().ok_or(SharedVaultReviewError::Unavailable)?;
+    personal.shared_vaults_for_review(store, review_id(&organization_id)?).await
+}
+
+/// Prepare the current safety number for the selected Shared folder recipient.
+#[tauri::command]
+#[specta::specta]
+pub async fn prepare_shared_vault_recipient_review(
+    context: ProfileRequest,
+    personal: tauri::State<'_, PersonalServer>,
+    organization_id: String,
+    vault_id: String,
+    membership_id: String,
+) -> Result<SharedVaultRecipientReview, SharedVaultReviewError> {
+    let store = context.store().ok_or(SharedVaultReviewError::Unavailable)?;
+    let target = review_target(&organization_id, &vault_id, &membership_id)?;
+    personal.prepare_shared_vault_recipient_review(store, target).await
+}
+
+/// Confirm the supplied independent comparison against a fresh publication read.
+#[tauri::command]
+#[specta::specta]
+pub async fn confirm_shared_vault_recipient_review(
+    context: ProfileRequest,
+    personal: tauri::State<'_, PersonalServer>,
+    organization_id: String,
+    vault_id: String,
+    membership_id: String,
+    original_review: String,
+    proof: String,
+) -> Result<(), SharedVaultReviewError> {
+    let store = context.store().ok_or(SharedVaultReviewError::Unavailable)?;
+    let target = review_target(&organization_id, &vault_id, &membership_id)?;
+    personal.confirm_shared_vault_recipient_review(store, target, &original_review, &proof).await
 }
 
 /// Read this team's complete current projection without starting a request.

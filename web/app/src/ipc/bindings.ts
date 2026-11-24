@@ -603,6 +603,12 @@ export function makeCommands(__TAURI_INVOKE: typeof import("@tauri-apps/api/core
 	teamInvitations: (organizationId: string, cursor: string | null) => typedError<TeamInvitationPageView, TeamError>(__TAURI_INVOKE("team_invitations", { organizationId, cursor })),
 	/**  Read one current administrative member page only on request. */
 	teamMembers: (organizationId: string, cursor: string | null) => typedError<TeamMemberPageView, TeamError>(__TAURI_INVOKE("team_members", { organizationId, cursor })),
+	/**  List this team's current Shared folders in the admitted Device session. */
+	sharedVaultsForReview: (organizationId: string) => typedError<string[], SharedVaultReviewError>(__TAURI_INVOKE("shared_vaults_for_review", { organizationId })),
+	/**  Prepare the current safety number for the selected Shared folder recipient. */
+	prepareSharedVaultRecipientReview: (organizationId: string, vaultId: string, membershipId: string) => typedError<SharedVaultRecipientReview, SharedVaultReviewError>(__TAURI_INVOKE("prepare_shared_vault_recipient_review", { organizationId, vaultId, membershipId })),
+	/**  Confirm the supplied independent comparison against a fresh publication read. */
+	confirmSharedVaultRecipientReview: (organizationId: string, vaultId: string, membershipId: string, originalReview: string, proof: string) => typedError<null, SharedVaultReviewError>(__TAURI_INVOKE("confirm_shared_vault_recipient_review", { organizationId, vaultId, membershipId, originalReview, proof })),
 	/**  Revoke the captured invitation without a hidden refresh or replay. */
 	revokeTeamInvitation: (organizationId: string, invitationId: string, etag: string) => typedError<null, TeamError>(__TAURI_INVOKE("revoke_team_invitation", { organizationId, invitationId, etag })),
 	/**  Apply exactly the reviewed role/status edit and precondition. */
@@ -3436,6 +3442,29 @@ export type SessionTransferState =
 "interrupted" |
 /**  Publication may have happened; explicit acknowledgement is required. */
 "unknown";
+
+/**  Renderable comparison material. Account keys and enrollment remain in Rust. */
+export type SharedVaultRecipientReview = {
+	/**  Binds confirmation to the reviewed publication and the exact local context. */
+	reviewId: string,
+	/**  The canonical 60-digit safety number. */
+	safetyNumber: string,
+};
+
+/**  Bounded failures from Shared folder trust review. */
+export type SharedVaultReviewError =
+/**  This profile could not contact or authenticate to its configured deployment. */
+"unavailable" |
+/**  The current Device cannot review that Membership in the selected vault. */
+"notAllowed" |
+/**  The current publication or authority differs from the review. */
+"reviewChanged" |
+/**  The independent comparison failed or conflicts with an existing key pin. */
+"trustMismatch" |
+/**  The response or local identity was not usable. */
+"invalidEvidence" |
+/**  The local encrypted store refused the pin. */
+"storage";
 
 /**  How a new host authenticates. */
 export type SignIn =

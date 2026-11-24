@@ -25,8 +25,12 @@ const BODY_LIMIT: usize = 4 * 1024 * 1024;
 
 mod inventory;
 mod shared_vault;
+mod shared_vault_review;
 pub use inventory::{PersonalInventoryIntent, PersonalInventoryProgress};
 pub use shared_vault::{SharedVaultReadError, SharedVaultSafety, SharedVaultSafetyProof};
+pub use shared_vault_review::{
+    SharedVaultRecipientReview, SharedVaultReviewError, SharedVaultReviewTarget,
+};
 
 /// Failures preserve both retained identity and the previous verified bootstrap.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]

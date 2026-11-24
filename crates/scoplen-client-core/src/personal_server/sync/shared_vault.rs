@@ -110,6 +110,15 @@ impl PersonalServer {
             .operation
             .try_lock()
             .map_err(|_| PersonalSyncError::from(PersonalServerError::Busy))?;
+        self.pin_shared_vault_author(store, peer, proof)
+    }
+
+    pub(super) fn pin_shared_vault_author(
+        &self,
+        store: &Store,
+        peer: &SyncSharedVaultKeyPublication,
+        proof: SharedVaultSafetyProof<'_>,
+    ) -> Result<(), SharedVaultReadError> {
         let local = record(store).map_err(PersonalSyncError::from)?;
         let retained = RetainedAccount::load(store, &local).map_err(PersonalSyncError::from)?;
         if peer.account_id == local.account_id || peer.account_id.get_version_num() != 7 {
