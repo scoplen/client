@@ -9,6 +9,9 @@ authors.workspace = true
 repository.workspace = true
 publish = false
 
+[features]
+macos-keychain-test-fixture = []
+
 [dependencies]
 base64 = "0.22.1"
 getrandom = "0.3.4"

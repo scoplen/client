@@ -15,6 +15,8 @@ use zeroize::Zeroizing;
 
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(all(target_os = "macos", feature = "macos-keychain-test-fixture"))]
+pub use macos::authorize_test_login_keychain_helper;
 #[cfg(target_os = "macos")]
 pub use macos::suppress_keychain_prompts;
 #[cfg(windows)]

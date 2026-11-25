@@ -30,6 +30,15 @@ impl Fixture {
         assert!(data.store().is_some());
         Self { data, directory }
     }
+
+    fn authorize_helper(&self) {
+        #[cfg(target_os = "macos")]
+        scoplen_client_platform::keystore::authorize_test_login_keychain_helper(
+            self.directory.path(),
+            Path::new(env!("CARGO_BIN_EXE_spl")),
+        )
+        .expect("authorize the exact helper on the disposable login Keychain slot");
+    }
 }
 
 impl Drop for Fixture {
@@ -87,6 +96,7 @@ fn help_version_usage_and_missing_data_never_initialize_a_store() {
 #[test]
 fn actual_local_process_reviews_publishes_regenerates_and_keeps_the_desktop_lease_usable() {
     let fixture = Fixture::new();
+    fixture.authorize_helper();
     let directory = fixture.directory.path();
     let desktop =
         AccountProfiles::new(fixture.data.clone(), Arc::new(PersonalSyncRuntime::default()))
@@ -159,6 +169,7 @@ fn actual_local_process_requires_exact_nonempty_utf8_passphrase_files_and_accept
     let directory = fixture.directory.path();
     let secret = " exact local passphrase \n";
     fixture.data.set_passphrase(secret).unwrap();
+    fixture.authorize_helper();
     let passphrase = directory.join("local passphrase.txt");
     for contents in [vec![], vec![0xff], b"exact local passphrase".to_vec()] {
         std::fs::write(&passphrase, contents).unwrap();
@@ -217,6 +228,7 @@ fn a_differently_signed_helper_cannot_export_a_fresh_desktop_store() {
     use scoplen_client_platform::keystore::MacKeychain;
 
     let fixture = Fixture::new();
+    fixture.authorize_helper();
     let directory = fixture.directory.path();
     let slot = local_key_store(directory).unwrap();
     let original = slot.load().unwrap().expect("the writer created the native key");

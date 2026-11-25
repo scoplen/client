@@ -619,6 +619,8 @@ async fn publish_generation(
     wrapper: &Path,
 ) -> Result<PathBuf> {
     if let Some(helper) = helper {
+        #[cfg(target_os = "macos")]
+        scoplen_client_platform::keystore::authorize_test_login_keychain_helper(scratch, helper)?;
         let output = tokio::time::timeout(
             Duration::from_secs(60),
             tokio::process::Command::new(helper)

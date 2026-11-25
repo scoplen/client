@@ -29,6 +29,13 @@ const AUTH_FAILED: i32 = -25293;
 /// build with the keychain entitlement.
 const MISSING_ENTITLEMENT: i32 = -34018;
 
+#[cfg(feature = "macos-keychain-test-fixture")]
+#[allow(unsafe_code)]
+#[path = "macos_fixture_access.rs"]
+mod fixture_access;
+#[cfg(feature = "macos-keychain-test-fixture")]
+pub use fixture_access::authorize_test_login_keychain_helper;
+
 /// Suppress Keychain dialogs for the lifetime of a noninteractive console command.
 /// This policy is process-wide and is intended only for the standalone helper.
 ///
