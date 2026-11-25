@@ -71,16 +71,31 @@ impl Transport {
 
     #[cfg(test)]
     pub fn fixture(certificate: reqwest::Certificate, timeout: Duration) -> Self {
+        Self::fixture_with_loopback(certificate, timeout, None)
+    }
+
+    #[cfg(test)]
+    pub(super) fn fixture_with_loopback(
+        certificate: reqwest::Certificate,
+        timeout: Duration,
+        loopback: Option<std::net::SocketAddr>,
+    ) -> Self {
         let _ = rustls::crypto::ring::default_provider().install_default();
         let builder = || {
-            Client::builder()
+            let builder = Client::builder()
                 .https_only(true)
                 .no_proxy()
                 .redirect(reqwest::redirect::Policy::none())
                 .retry(reqwest::retry::never())
                 .tls_version_min(reqwest::tls::Version::TLS_1_3)
                 .tls_certs_merge([certificate.clone()])
-                .timeout(timeout)
+                .timeout(timeout);
+            if let Some(address) = loopback {
+                assert!(address.ip().is_loopback());
+                builder.resolve("example.com", address)
+            } else {
+                builder
+            }
         };
         Self {
             client: builder().build().unwrap(),

@@ -14,6 +14,7 @@ mod host_grant_ssh;
 mod isolation;
 mod password_change;
 mod personal_inventory_ssh;
+mod shared_credential;
 mod team_inventory;
 mod team_inventory_import;
 mod team_membership;
