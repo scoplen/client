@@ -1221,6 +1221,15 @@ SPL_SMOKE_TEST=1 target/release/bundle/macos/Scoplen.app/Contents/MacOS/scoplen
 
 Scoplen keeps its local data in the application data directory (`~/Library/Application Support/com.scoplen.client` on macOS, `%APPDATA%\com.scoplen.client` on Windows). The store is a SQLCipher database encrypted with a random 256-bit key. That key is held in the macOS Keychain (only on this device, after the first unlock) or, on Windows, wrapped by a TPM-held key or by DPAPI for the current user. With a local passphrase, the key is additionally wrapped with a key derived from the passphrase by Argon2id; forgetting the passphrase makes the data unrecoverable. If the key is lost, Scoplen keeps the unreadable store under a new name and can start with empty data.
 
+On a Windows machine with a storage-ready TPM, run the following hardware check from the
+client repository. It creates a disposable Local profile, checks the database key's TPM
+wrapping method, and uses a separate `spl` process to read its test Host. The fixture removes
+its native key slot and temporary directory on exit.
+
+```powershell
+cargo test --locked -p scoplen-client-app --test config_generate hardware_tpm_wrapped_database_reopens_in_the_cli -- --ignored --exact
+```
+
 Network access follows explicit SSH actions, Account registration/sign-in, admitted-device
 authentication, and Personal sync after explicit key verification. Rust derives the password
 verifier locally and sends it only to the chosen server over verified HTTPS. Account-entry

@@ -221,6 +221,36 @@ fn actual_local_process_requires_exact_nonempty_utf8_passphrase_files_and_accept
     assert!(listing.status.success());
 }
 
+#[cfg(windows)]
+#[test]
+#[ignore = "requires a Windows machine with a working hardware TPM"]
+fn hardware_tpm_wrapped_database_reopens_in_the_cli() {
+    use std::io::Read as _;
+
+    let fixture = Fixture::new();
+    let directory = fixture.directory.path();
+    let mut method = [0; 1];
+    std::fs::File::open(directory.join("local-key.protected"))
+        .unwrap()
+        .read_exact(&mut method)
+        .unwrap();
+    // The persisted method distinguishes TPM wrapping (2) from the DPAPI fallback (1).
+    assert_eq!(method, [2], "this run requires a TPM-wrapped database key");
+    let host = Inventory::new(fixture.data.store().unwrap())
+        .add_host(NewHost {
+            name: Some("TPM fixture".into()),
+            address: "tpm.example.test".into(),
+            port: None,
+            username: "fixture".into(),
+            sign_in: SignIn::Password { password: uuid::Uuid::now_v7().to_string() },
+        })
+        .unwrap();
+
+    let review = run(directory, &["config", "generate", "--profile", "local", "--dry-run"]);
+    assert!(review.status.success(), "{}", String::from_utf8_lossy(&review.stderr));
+    assert!(text(&review).contains(&format!("Host={}", host.summary.id)));
+}
+
 #[cfg(target_os = "macos")]
 #[test]
 fn a_differently_signed_helper_cannot_export_a_fresh_desktop_store() {
