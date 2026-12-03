@@ -98,7 +98,8 @@ All notable changes to the Scoplen desktop client are recorded here.
 
 - Find exact case-sensitive text in each terminal's retained scrollback and read-only
   saved output. Add Previous/Next, local keyboard shortcuts and focus return while
-  preserving the terminal, connection and independent pane queries.
+  preserving the terminal, connection and independent pane queries. Find uses the
+  session header so matches stay visible throughout the terminal.
 
 - Save and explicitly reopen mixed terminal/tunnel or tunnel-only Workspaces with
   selected saved Local, Remote and Dynamic definitions and their captured Logins.

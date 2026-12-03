@@ -889,8 +889,8 @@ export function SessionTerminal({
         }
       }}
     >
-      <header className="flex shrink-0 flex-col gap-2 px-4 py-2.5">
-        <div className="flex min-w-0 items-center gap-3">
+      <header className="relative flex shrink-0 flex-col gap-2 px-4 py-2.5">
+        <div className="flex min-w-0 items-center gap-3" inert={findOpen}>
           <HostEgg seed={profileId} size="1.75rem" mood={face.mood} active={face.active} attention={face.attention} />
           <div className="min-w-0">
             <h2 id={titleId} className="ui-display truncate text-base">
@@ -910,7 +910,7 @@ export function SessionTerminal({
             </p>
           </div>
         </div>
-        <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-1" inert={findOpen}>
           <Button
             variant="ghost"
             aria-expanded={findOpen}
@@ -1007,6 +1007,16 @@ export function SessionTerminal({
             {t("session.close")}
           </Button>
         </div>
+        <SessionSearch
+          open={findOpen}
+          active={active}
+          terminal={terminal}
+          input={findInput}
+          onClose={() => {
+            setFindOpen(false);
+            if (selected.current) terminal.current?.focusInput();
+          }}
+        />
       </header>
       {active && requestsOpen && state === "failed" && policyDenial && !closingView ? (
         <TeamAccessRequests
@@ -1127,16 +1137,6 @@ export function SessionTerminal({
             className="relative h-full min-h-0 overflow-hidden rounded-xl border-(length:--scoplen-border-width) border-border p-3 shadow-(--scoplen-shadow-card) transition-colors duration-(--duration-state)"
             style={{ background: colors.background }}
           >
-            <SessionSearch
-              open={findOpen}
-              active={active}
-              terminal={terminal}
-              input={findInput}
-              onClose={() => {
-                setFindOpen(false);
-                if (selected.current) terminal.current?.focusInput();
-              }}
-            />
             <div
               className="relative h-full min-h-0"
               onContextMenu={(event) =>

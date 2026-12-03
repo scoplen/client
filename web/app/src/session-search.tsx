@@ -58,7 +58,7 @@ export function SessionSearch({
     <form
       role="search"
       aria-label={t("session.find.open")}
-      className="absolute inset-x-3 top-3 z-10 max-h-[calc(100%_-_1.5rem)] overflow-y-auto rounded-lg border border-border bg-raised p-3 shadow-(--scoplen-shadow-card)"
+      className="absolute inset-0 overflow-y-auto bg-background px-4 py-1.5"
       onSubmit={(event) => {
         event.preventDefault();
         find();
@@ -80,7 +80,7 @@ export function SessionSearch({
         <Field
           ref={input}
           label={t("session.find.query")}
-          className="min-w-0 flex-[1_1_14rem]"
+          className="min-w-0 flex-[1_1_9rem]"
           value={query}
           aria-describedby={result === "idle" ? hintId : `${hintId} ${resultId}`}
           aria-invalid={result === "error" || undefined}
@@ -91,7 +91,7 @@ export function SessionSearch({
             clear();
           }}
         />
-        <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1">
           <Button variant="ghost" disabled={!query} onClick={() => find(true)}>
             {t("session.find.previous")}
           </Button>
@@ -103,18 +103,18 @@ export function SessionSearch({
           </IconButton>
         </div>
       </div>
-      <p id={hintId} className="mt-2 mb-0 text-xs text-muted-foreground">
-        {t("session.find.hint")}
-      </p>
-      {result !== "idle" ? (
-        <p
-          id={resultId}
-          role={result === "error" ? "alert" : "status"}
-          className={`mt-2 mb-0 text-xs ${result === "error" ? "text-attention" : "text-muted-foreground"}`}
-        >
-          {t(`session.find.${result}`)}
-        </p>
-      ) : null}
+      <div className="mt-1 flex flex-wrap gap-x-3 text-xs text-muted-foreground">
+        {result !== "idle" ? (
+          <p
+            id={resultId}
+            role={result === "error" ? "alert" : "status"}
+            className={result === "error" ? "text-attention" : undefined}
+          >
+            {t(`session.find.${result}`)}
+          </p>
+        ) : null}
+        <p id={hintId}>{t("session.find.hint")}</p>
+      </div>
     </form>
   );
 }

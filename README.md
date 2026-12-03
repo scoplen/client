@@ -367,8 +367,9 @@ Next or Enter to move forward, and Previous or Shift+Enter to move backward. Esc
 or Close find clears the selection and returns focus to the same terminal. Windows
 Ctrl+Shift+F and macOS Command+F open Find in the active pane; ordinary Ctrl+F remains
 available to the remote application. Each pane retains its query across selection
-changes until it closes or the Account changes. Search keeps the connection and
-terminal grid intact; queries are transient and never sent to the remote host.
+changes until it closes or the Account changes. Find uses the session header so matched
+lines stay visible and the terminal grid keeps its size. The connection stays open.
+Queries are transient and never sent to the remote host.
 
 Use Snippets to save single-line commands with Text, Integer and Choice variables,
 tags and an optional folder. From a connected terminal, choose a saved snippet, fill

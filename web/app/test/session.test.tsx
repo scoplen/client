@@ -1822,6 +1822,10 @@ describe("current-pane terminal Find", () => {
     expect(f.matching("session_resize")).toHaveLength(resizeCount);
     expect(screen.queryByRole("dialog")).toBeNull();
     const field = screen.getByRole("textbox", { name: "Find in terminal output" });
+    const header = field.closest("header");
+    expect(header?.contains(screen.getByRole("search"))).toBe(true);
+    expect(header?.contains(element)).toBe(false);
+    expect(header?.querySelector("[inert] button")).toBeTruthy();
     expect(document.activeElement).toBe(field);
     await userEvent.type(field, "Exact [[text].*");
     await userEvent.keyboard("{Enter}");
@@ -1834,6 +1838,7 @@ describe("current-pane terminal Find", () => {
     expect((await element.serialize()).data).not.toContain("Find in terminal output");
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByRole("search")).toBeNull();
+    expect(header?.querySelector("[inert]")).toBeNull();
     expect(document.activeElement).toBe(element);
     expect(element.shadowRoot?.activeElement?.classList.contains("xterm-helper-textarea")).toBe(true);
     expect(view.container.querySelector("scoplen-terminal")).toBe(element);
