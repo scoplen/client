@@ -57,6 +57,8 @@ export function HostsHome({
   const [deleting, setDeleting] = useState<HostSummary | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [toast, setToast] = useState<Toast>(null);
+  const [forgetting, setForgetting] = useState<RecentSession | null>(null);
+  const forgetTrigger = useRef<HTMLButtonElement | null>(null);
   const [reconnectBusy, setReconnectBusy] = useState<Id | null>(null);
   const search = useRef<HTMLInputElement>(null);
 
@@ -106,6 +108,8 @@ export function HostsHome({
             : t("hosts.recentSessions.reconnectFailed");
         setToast({ message });
       }
+    } catch {
+      setToast({ message: t("hosts.recentSessions.reconnectFailed") });
     } finally {
       setReconnectBusy(null);
     }
@@ -121,6 +125,23 @@ export function HostsHome({
     } catch {
       setToast({ message: t("session.output.unavailable") });
     } finally {
+      setReconnectBusy(null);
+    }
+  };
+
+  const forgetSession = async () => {
+    if (!forgetting || reconnectBusy) return;
+    setReconnectBusy(forgetting.id);
+    try {
+      const result = await api.forgetSession(forgetting.id);
+      if (result.status === "ok") forgetTrigger.current = null;
+      setToast({
+        message: t(result.status === "ok" ? "hosts.recentSessions.forgotten" : "hosts.recentSessions.forgetFailed"),
+      });
+    } catch {
+      setToast({ message: t("hosts.recentSessions.forgetFailed") });
+    } finally {
+      setForgetting(null);
       setReconnectBusy(null);
     }
   };
@@ -204,6 +225,10 @@ export function HostsHome({
                   onSelect={setSelected}
                   onReconnect={onConnect ? reconnect : undefined}
                   onViewOutput={onViewOutput ? viewOutput : undefined}
+                  onForget={(session, button) => {
+                    forgetTrigger.current = button;
+                    setForgetting(session);
+                  }}
                   reconnectBusy={reconnectBusy}
                 />
               ) : null}
@@ -297,6 +322,18 @@ export function HostsHome({
         destructive
       />
 
+      <Confirm
+        open={forgetting !== null}
+        onOpenChange={(open) => !open && !reconnectBusy && setForgetting(null)}
+        title={t("hosts.recentSessions.forgetTitle", { name: forgetting?.hostName ?? "" })}
+        body={<p className="m-0">{t("hosts.recentSessions.forgetBody")}</p>}
+        confirmLabel={t("hosts.recentSessions.forgetConfirm")}
+        finalFocus={() => (forgetTrigger.current?.isConnected ? forgetTrigger.current : search.current)}
+        cancelLabel={t("delete.cancel")}
+        onConfirm={() => void forgetSession()}
+        busy={reconnectBusy !== null}
+        destructive
+      />
       {toast ? (
         <Notice
           message={toast.message}
@@ -354,10 +391,12 @@ function RecentSessionSection({
   onSelect,
   onReconnect,
   onViewOutput,
+  onForget,
   reconnectBusy,
 }: {
   sessions: Loaded<RecentSession[]>;
   onSelect: (id: Id) => void;
+  onForget: (session: RecentSession, button: HTMLButtonElement) => void;
   onReconnect?: (id: Id) => void;
   onViewOutput?: (id: Id) => void;
   reconnectBusy: Id | null;
@@ -393,6 +432,7 @@ function RecentSessionSection({
               onSelect={onSelect}
               onReconnect={onReconnect}
               onViewOutput={onViewOutput}
+              onForget={onForget}
               reconnectBusy={reconnectBusy}
             />
           ))}
@@ -407,10 +447,12 @@ function RecentSessionRow({
   onSelect,
   onReconnect,
   onViewOutput,
+  onForget,
   reconnectBusy,
 }: {
   session: RecentSession;
   onSelect: (id: Id) => void;
+  onForget: (session: RecentSession, button: HTMLButtonElement) => void;
   onReconnect?: (id: Id) => void;
   onViewOutput?: (id: Id) => void;
   reconnectBusy: Id | null;
@@ -479,6 +521,16 @@ function RecentSessionRow({
           className="mr-1 focus-visible:opacity-100 md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100"
         >
           <RotateCcw aria-hidden="true" className="size-4" />
+        </IconButton>
+      ) : null}
+      {session.endedAt !== null && session.outcome !== null ? (
+        <IconButton
+          label={t("hosts.recentSessions.forget", { name: session.hostName })}
+          onClick={(event) => onForget(session, event.currentTarget)}
+          disabled={reconnectBusy !== null}
+          className="mr-1 focus-visible:opacity-100 md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100"
+        >
+          <Trash2 aria-hidden="true" className="size-4" />
         </IconButton>
       ) : null}
     </li>

@@ -696,7 +696,9 @@ and repeats the normal current Login, host-key and credential checks while retai
 Rendered output is checkpointed every five seconds and before an orderly tab or application
 close, in the encrypted local store only. A snapshot is limited to 1 MiB; retained snapshots
 together are limited to 64 MiB, evicting the oldest output while retaining Recent entries.
-Forgetting or pruning history removes its output atomically. An interrupted application can
+In Hosts > Recent, choose **Forget session** beside an ended session and confirm to permanently
+remove that record and its saved output from this device. Other sessions for the same Host remain
+available. Pruning history also removes the corresponding output atomically. An interrupted application can
 recover its last durable checkpoint. A save failure keeps the tab/window open with an explicit
 Close without saving option; it does not interrupt ordinary live SSH. Workspace restoration
 and remote-process resumption remain separate capabilities.

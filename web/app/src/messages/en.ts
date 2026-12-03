@@ -1108,6 +1108,13 @@ export const en = {
   "hosts.recentSessions.failed": "Failed",
   "hosts.recentSessions.reconnect": "Reconnect {name}",
   "hosts.recentSessions.reconnectFailed": "This session could not be reconnected.",
+  "hosts.recentSessions.forget": "Forget session for {name}",
+  "hosts.recentSessions.forgetTitle": "Forget this session for {name}?",
+  "hosts.recentSessions.forgetBody":
+    "This permanently removes the session record and any saved output from this device.",
+  "hosts.recentSessions.forgetConfirm": "Forget session",
+  "hosts.recentSessions.forgotten": "Session removed from Recent.",
+  "hosts.recentSessions.forgetFailed": "Could not remove the session. Check Recent and try again.",
   "hosts.empty.group": "This group has no hosts.",
   "hosts.noMatch": "No hosts match \u201c{query}\u201d.",
   "hosts.noMatch.clear": "Clear search",

@@ -88,6 +88,7 @@ export interface ConfirmProps {
   busy?: boolean;
   /** Destructive confirmations get the attention color. */
   destructive?: boolean;
+  finalFocus?: ComponentProps<typeof AlertDialog.Popup>["finalFocus"];
 }
 
 /**
@@ -104,12 +105,13 @@ export function Confirm({
   onConfirm,
   busy,
   destructive,
+  finalFocus,
 }: ConfirmProps) {
   return (
     <AlertDialog.Root open={open} onOpenChange={onOpenChange}>
       <AlertDialog.Portal>
         <AlertDialog.Backdrop className={backdrop} />
-        <AlertDialog.Popup className={popup}>
+        <AlertDialog.Popup className={popup} finalFocus={finalFocus}>
           <div className="px-6 pt-5 pb-5">
             <AlertDialog.Title className="ui-display m-0 text-lg">{title}</AlertDialog.Title>
             <AlertDialog.Description render={<div />} className="mt-2 text-sm">

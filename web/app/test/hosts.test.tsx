@@ -155,6 +155,63 @@ describe("the host list", () => {
     expect(onConnect).not.toHaveBeenCalled();
   });
 
+  it("keeps a rejected reconnect lookup local and opens the session on explicit retry", async () => {
+    const api = sampleInventory(sampleHosts());
+    const lookup = vi.spyOn(api, "reconnectSession").mockRejectedValueOnce(new Error("internal IPC detail"));
+    const onConnect = vi.fn();
+    show(api, "en", onConnect);
+    await userEvent.click(await screen.findByRole("button", { name: "Recent" }));
+    const reconnect = await screen.findByRole("button", { name: "Reconnect prod-api-01" });
+
+    await userEvent.click(reconnect);
+    expect(await screen.findByText("This session could not be reconnected.")).toBeTruthy();
+    expect(screen.queryByText(/internal IPC detail/)).toBeNull();
+    expect(lookup).toHaveBeenCalledExactlyOnceWith("s-api-1");
+    expect(onConnect).not.toHaveBeenCalled();
+
+    await userEvent.click(reconnect);
+    await waitFor(() =>
+      expect(onConnect).toHaveBeenCalledExactlyOnceWith({ kind: "personal", profileId: "l-1" }, "prod-api-01 · deploy"),
+    );
+    expect(lookup).toHaveBeenCalledTimes(2);
+  });
+
+  it("forgets only the confirmed ended session and refreshes Recent from the core", async () => {
+    const api = sampleInventory(sampleHosts());
+    const forget = vi.spyOn(api, "forgetSession");
+    show(api);
+    await userEvent.click(await screen.findByRole("button", { name: "Recent" }));
+    const list = await screen.findByRole("list", { name: "Recent sessions" });
+    const trigger = within(list).getByRole("button", { name: "Forget session for prod-api-01" });
+    expect(within(list).queryByRole("button", { name: "Forget session for prod-db-01" })).toBeNull();
+    await userEvent.click(trigger);
+    let confirm = await screen.findByRole("alertdialog", { name: "Forget this session for prod-api-01?" });
+    expect(within(confirm).getByText(/saved output from this device/)).toBeTruthy();
+    await userEvent.click(within(confirm).getByRole("button", { name: "Cancel" }));
+    expect(forget).not.toHaveBeenCalled();
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+    await userEvent.click(trigger);
+    confirm = await screen.findByRole("alertdialog");
+    await userEvent.click(within(confirm).getByRole("button", { name: "Forget session" }));
+    expect(forget).toHaveBeenCalledExactlyOnceWith("s-api-1");
+    expect(await screen.findByText("Session removed from Recent.")).toBeTruthy();
+    await waitFor(() => expect(within(list).queryByText("prod-api-01")).toBeNull());
+    expect(within(list).getByText("prod-db-01")).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("searchbox", { name: "Search hosts" })));
+  });
+
+  it("keeps the ended session available after a forget failure", async () => {
+    const api = sampleInventory(sampleHosts());
+    vi.spyOn(api, "forgetSession").mockResolvedValue({ status: "error", error: { kind: "activeSession" } });
+    show(api);
+    await userEvent.click(await screen.findByRole("button", { name: "Recent" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Forget session for prod-api-01" }));
+    const confirm = await screen.findByRole("alertdialog");
+    await userEvent.click(within(confirm).getByRole("button", { name: "Forget session" }));
+    expect(await screen.findByText("Could not remove the session. Check Recent and try again.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Forget session for prod-api-01" })).toBeTruthy();
+  });
+
   it("shows the team source and reconnects it without opening a Personal host with the same identifier", async () => {
     const api = sampleInventory(sampleHosts());
     const target: SessionTarget = {
