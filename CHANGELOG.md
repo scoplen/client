@@ -5,6 +5,9 @@ All notable changes to the Scoplen desktop client are recorded here.
 ## Unreleased
 
 - Keep keyboard focus in Files when a previewed file disappears and respect a control selected while the listing refreshes.
+- Keep the current SSH shell open when clipboard access fails during Copy, Copy all or Paste.
+- Preserve a terminal input failure in Recent when the tab is closed during cleanup.
+- Explain a full terminal input queue and how to recover in a new shell after the connection closes.
 - Open the joined team's current assets directly after accepting an invitation.
 
 - Generate standard OpenSSH configuration with the `spl config generate` console helper.

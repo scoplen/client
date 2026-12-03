@@ -331,6 +331,8 @@ struct SessionEntry {
     intent: watch::Sender<Intent>,
     receiver: Option<watch::Receiver<Intent>>,
     active: Option<ActiveAttempt>,
+    // A later tab close may replace the failure intent before history is persisted.
+    failed_transport: Option<Uuid>,
     checkpoint: Option<CheckpointOwner>,
     transfers: TransferQueue<SelectedTransfer>,
     transfer_notify: Arc<Notify>,
@@ -578,6 +580,7 @@ impl SessionManager {
                 intent,
                 receiver: Some(receiver),
                 active: None,
+                failed_transport: None,
                 checkpoint: None,
                 transfers: TransferQueue::default(),
                 transfer_notify: Arc::new(Notify::new()),
@@ -719,6 +722,9 @@ impl SessionManager {
         if intent != Intent::Retry
             && let Some(transport) = entry.active.as_ref().map(|active| active.id)
         {
+            if intent == Intent::Fail && *entry.intent.borrow() == Intent::None {
+                entry.failed_transport = Some(transport);
+            }
             interrupt_transfers(entry, transport);
         }
         if intent != Intent::Retry
@@ -1561,6 +1567,7 @@ impl SessionManager {
             }
             entry.intent.send_replace(Intent::None);
             entry.phase = Phase::Running;
+            entry.failed_transport = None;
             entry.checkpoint = None;
             entry.policy_denial = None;
             entry.active = Some(ActiveAttempt {
@@ -1863,6 +1870,23 @@ impl SessionManager {
             }
         }
         history_changed(history.id(), HistoryChange::Opened);
+        let finish_history = || {
+            let outcome = {
+                let sessions = self
+                    .sessions
+                    .lock()
+                    .map_err(|_| AttemptError::Local("session manager is unavailable".into()))?;
+                let entry = sessions
+                    .get(session_id)
+                    .ok_or_else(|| AttemptError::Local("session is closed".into()))?;
+                if entry.failed_transport == Some(transport) {
+                    RecentSessionOutcome::Failed
+                } else {
+                    RecentSessionOutcome::Closed
+                }
+            };
+            history.finish(outcome).map_err(|error| AttemptError::Local(error.to_string()))
+        };
         let plan = match team_plan {
             Some(plan) => plan,
             None => resolve_target_preparation_plan(store, personal, target)?,
@@ -1896,11 +1920,7 @@ impl SessionManager {
             .await;
         let mut connection = match connection {
             Ok(connection) => connection,
-            Err(_) if control.is_cancelled() => {
-                return history
-                    .finish(RecentSessionOutcome::Closed)
-                    .map_err(|error| AttemptError::Local(error.to_string()));
-            }
+            Err(_) if control.is_cancelled() => return finish_history(),
             Err(error) => return Err(error.into()),
         };
         let agent_forwarding = forwarded_agent.is_some();
@@ -2038,9 +2058,7 @@ impl SessionManager {
         })?;
         let _ = connection.close().await;
         result?;
-        history
-            .finish(RecentSessionOutcome::Closed)
-            .map_err(|error| AttemptError::Local(error.to_string()))
+        finish_history()
     }
 }
 

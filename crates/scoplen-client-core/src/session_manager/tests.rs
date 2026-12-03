@@ -1959,6 +1959,57 @@ async fn stop_during_initial_preparation_keeps_manual_retry_and_closes_each_rece
 }
 
 #[tokio::test]
+async fn closing_a_tab_during_failure_cleanup_preserves_the_first_history_outcome() {
+    for (first, expected) in
+        [(Intent::Fail, RecentSessionOutcome::Failed), (Intent::Stop, RecentSessionOutcome::Closed)]
+    {
+        let (_dir, store) = store();
+        let inventory = Inventory::new(store.clone());
+        let host = inventory
+            .add_host(NewHost {
+                name: None,
+                address: "127.0.0.1".into(),
+                port: Some(1),
+                username: "fixture".into(),
+                sign_in: SignIn::Password { password: Uuid::now_v7().to_string() },
+            })
+            .unwrap();
+        let manager = SessionManager::default();
+        manager.reserve("logical", true).unwrap();
+        manager
+            .run(
+                "logical",
+                &host.logins[0].id,
+                None,
+                true,
+                store,
+                |event| {
+                    match event {
+                        SessionEvent::Starting { .. } => {}
+                        SessionEvent::Preparation { .. } => {
+                            if first == Intent::Stop {
+                                manager.stop("logical")?;
+                            }
+                            manager.fail("logical")?;
+                            manager.close("logical")?;
+                        }
+                        _ => panic!("tab closed during preparation"),
+                    }
+                    Ok(())
+                },
+                |_, _| panic!("cancelled before network"),
+                |_, _| {},
+            )
+            .await
+            .unwrap();
+        let recent = inventory.recent_sessions().unwrap();
+        assert_eq!(recent.len(), 1);
+        assert_eq!(recent[0].outcome, Some(expected));
+        assert!(recent[0].ended_at.is_some());
+    }
+}
+
+#[tokio::test]
 async fn aborting_the_owner_removes_its_session_and_closes_pending_prompts() {
     let (_dir, store) = store();
     let manager = Arc::new(SessionManager::default());

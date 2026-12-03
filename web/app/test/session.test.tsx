@@ -1083,6 +1083,30 @@ describe("saved terminal output", () => {
       });
   }
 
+  it("keeps saved output read-only and dismisses a denied clipboard write", async () => {
+    const f = fixture();
+    const view = render(
+      sessionView("en", true, undefined, undefined, {
+        savedOutput: { version: 1, columns: 80, rows: 24, data: "retained line" },
+      }),
+    );
+    const terminal = view.container.querySelector<ScoplenTerminalElement>("scoplen-terminal")!;
+    await waitFor(() => expect(new TextDecoder().decode(terminal.getOutput())).toBe("retained line"));
+    terminal.clipboard = {
+      readText: vi.fn(),
+      writeText: vi.fn().mockRejectedValue(new Error("private clipboard detail")),
+    };
+    await act(async () => expect(await terminal.copyAll()).toBe(false));
+    expect(screen.getByRole("alert").textContent).toBe(en["session.clipboardUnavailable"]);
+    await userEvent.click(screen.getByRole("button", { name: en["session.files.upload.dismiss"] }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(terminal.readOnly).toBe(true);
+    expect(screen.getByRole("status").textContent).toBe(en["session.output.offline"]);
+    expect(f.matching("session_reserve_transport")).toHaveLength(0);
+    expect(f.matching("session_fail_transport")).toHaveLength(0);
+    expect(f.matching("session_input")).toHaveLength(0);
+  });
+
   it("opens read-only offline even in StrictMode and connects only after explicit Reconnect", async () => {
     const f = fixture();
     const view = render(
@@ -1653,6 +1677,66 @@ it.each(["trust", "passphrase", "command"])(
     await second.ready();
     expect(screen.getByRole("status").textContent).toContain("Connected");
     expect(f.connections).toHaveLength(1);
+  },
+);
+
+it.each(["en", "zh-Hans"] as const)("keeps the shell connected after a denied clipboard read in %s", async (locale) => {
+  const messages = locale === "en" ? en : zhHans;
+  const f = fixture();
+  const view = render(
+    <ContextMenuProvider editLabels={{ cut: "Cut", copy: "Copy", paste: "Paste", selectAll: "Select all" }}>
+      {sessionView(locale)}
+    </ContextMenuProvider>,
+  );
+  const c = await connect(f);
+  await c.ready();
+  const terminal = view.container.querySelector<ScoplenTerminalElement>("scoplen-terminal")!;
+  const readText = vi.fn().mockRejectedValueOnce(new Error("private clipboard detail")).mockResolvedValue("ok");
+  terminal.clipboard = { readText, writeText: vi.fn() };
+  const paste = async () => {
+    fireEvent.contextMenu(terminal);
+    await userEvent.click(screen.getByRole("menuitem", { name: messages["menu.paste"] }));
+  };
+  await paste();
+  expect(screen.getByRole("status").textContent).toBe(messages["session.connected"]);
+  expect(screen.getByRole("alert").textContent).toBe(messages["session.clipboardUnavailable"]);
+  expect(screen.queryByText(/private clipboard detail/)).toBeNull();
+  expect(f.matching("session_input")).toHaveLength(0);
+  await paste();
+  await waitFor(() => expect(f.matching("session_input")).toHaveLength(1));
+  expect(f.matching("session_input")[0]?.args).toMatchObject({
+    sessionId: c.sessionId,
+    transportId: c.transportId,
+    data: [111, 107],
+  });
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(f.matching("session_fail_transport")).toHaveLength(0);
+  expect(f.matching("session_close_transport")).toHaveLength(0);
+  expect(f.matching("session_retry_transport")).toHaveLength(0);
+});
+
+it.each(["en", "zh-Hans"] as const)(
+  "explains input backpressure and waits for explicit reconnect in %s",
+  async (locale) => {
+    const messages = locale === "en" ? en : zhHans;
+    const f = fixture();
+    const view = render(sessionView(locale));
+    const c = await connect(f);
+    await c.ready();
+    const terminal = view.container.querySelector("scoplen-terminal")!;
+    act(() => {
+      for (let i = 0; i < 2; i++) {
+        terminal.dispatchEvent(new CustomEvent("terminal-error", { detail: new TerminalBackpressureError(32) }));
+      }
+    });
+    expect(screen.getByRole("alert").textContent).toBe(messages["session.inputQueueFull"]);
+    expect(f.matching("session_fail_transport")).toHaveLength(1);
+    const reconnect = screen.getByRole("button", { name: messages["session.reconnect"] });
+    expect(reconnect).toHaveProperty("disabled", true);
+    await c.emit({ kind: "closed" });
+    expect(f.matching("session_retry_transport")).toHaveLength(0);
+    await userEvent.click(reconnect);
+    expect(f.matching("session_retry_transport")).toHaveLength(1);
   },
 );
 

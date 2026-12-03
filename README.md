@@ -361,6 +361,10 @@ Interactive SSH sessions become ready after authentication and shell setup,
 even when the server sends no initial output. Terminal input and PTY resizing
 are available without waiting for a welcome message or prompt.
 
+If the terminal cannot access the clipboard when you choose Copy, Copy all or Paste,
+it displays a message and keeps the current SSH shell open. Check clipboard
+permissions and retry the action. You can also dismiss the message and keep typing.
+
 Choose Find in a terminal's header to search that pane's retained output, including
 read-only output opened from Recent. Find matches exact, case-sensitive text. Use
 Next or Enter to move forward, and Previous or Shift+Enter to move backward. Escape
@@ -660,6 +664,10 @@ current saved login, and prompts again when a one-time key passphrase is needed.
 Each attempt uses a new transport identifier and records a separate Recent
 entry. Closing the tab cancels its pending connection.
 
+If the terminal input queue fills, the tab closes the connection and explains how to recover.
+Some input may already have reached the host. Use Reconnect to open a new shell and check
+the result before retrying a command.
+
 A terminal that has connected successfully retries confirmed network failures after
 1, 2, 4, 8, and 16 seconds, with at most five automatic attempts. Thirty continuous
 seconds connected reset the budget; choosing Reconnect starts a fresh budget.
@@ -674,8 +682,9 @@ queued input is discarded and remote processes are not restored.
 
 Accepted SSH connection attempts appear in Recent using device-local history.
 Normal completion and an explicit close during connection preparation record
-`Closed`; connection errors and externally dropped connection tasks record
-`Failed`. Closing a tab releases its transport registration.
+`Closed`. Connection errors, terminal input failures and externally dropped connection
+tasks record `Failed`. Closing a tab releases its transport registration and preserves
+an input failure already recorded for that attempt. A manual reconnect gets a separate history entry.
 An ended terminal in Recent can be started again through the normal Connect
 entry point using its current saved login. The lookup opens no connection and
 does not write history; the new attempt runs the usual host-key checks and

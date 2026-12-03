@@ -161,6 +161,7 @@ export function SessionTerminal({
   const [offline, setOffline] = useState(!!savedOutput);
   const [restored, setRestored] = useState(!savedOutput);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [clipboardUnavailable, setClipboardUnavailable] = useState(false);
   const [closeFailed, setCloseFailed] = useState(false);
   const [closingView, setClosingView] = useState(false);
   const closing = useRef(false);
@@ -312,6 +313,7 @@ export function SessionTerminal({
             return;
           switch (event.kind) {
             case "starting":
+              setClipboardUnavailable(false);
               beginForwards(event.transportId);
               checkpointTransport.current = event.transportId;
               if (firstTransport.current) firstTransport.current = false;
@@ -495,6 +497,10 @@ export function SessionTerminal({
   );
   const { colors } = useTerminalColors();
   const terminal = useRef<ScoplenTerminalElement>(null);
+  const runClipboardAction = (action: "copySelection" | "paste" | "copyAll") => {
+    setClipboardUnavailable(false);
+    void terminal.current?.[action]();
+  };
   const findInput = useRef<HTMLInputElement>(null);
   const mac = /Mac/.test(navigator.platform);
   const openFind = () => {
@@ -1070,6 +1076,22 @@ export function SessionTerminal({
       {automatic ? (
         <p className="mx-4 mt-0 mb-2 text-xs text-muted-foreground">{t("session.reconnecting.newShell")}</p>
       ) : null}
+      {clipboardUnavailable ? (
+        <div className="mx-4 mb-2 flex flex-wrap items-center gap-2">
+          <p role="alert" className="m-0 min-w-0 flex-1 text-sm text-attention">
+            {t("session.clipboardUnavailable")}
+          </p>
+          <Button
+            variant="ghost"
+            onClick={() => {
+              setClipboardUnavailable(false);
+              returnInputFocus();
+            }}
+          >
+            {t("session.files.upload.dismiss")}
+          </Button>
+        </div>
+      ) : null}
       {hasOutput && error ? (
         <p role="alert" className="mx-4 mt-0 mb-2 text-sm whitespace-pre-wrap text-attention">
           {error}
@@ -1144,16 +1166,16 @@ export function SessionTerminal({
                   {
                     label: t("menu.copy"),
                     shortcut: `${shortcutModifier}C`,
-                    onSelect: () => void terminal.current?.copySelection(),
+                    onSelect: () => runClipboardAction("copySelection"),
                   },
                   {
                     label: t("menu.paste"),
                     shortcut: `${shortcutModifier}V`,
                     disabled: state !== "connected",
-                    onSelect: () => void terminal.current?.paste(),
+                    onSelect: () => runClipboardAction("paste"),
                   },
                   "separator",
-                  { label: t("menu.copyAll"), onSelect: () => void terminal.current?.copyAll() },
+                  { label: t("menu.copyAll"), onSelect: () => runClipboardAction("copyAll") },
                   { label: t("menu.clear"), onSelect: () => terminal.current?.clearOutput() },
                   ...(onOpenColors
                     ? ["separator" as const, { label: t("session.colors"), onSelect: onOpenColors }]
@@ -1175,7 +1197,15 @@ export function SessionTerminal({
                 }}
                 onTerminalError={(terminalError) => {
                   if (!mounted.current) return;
-                  interruptTransport(true, terminalError.message);
+                  if (terminalError.code === "clipboard") {
+                    setClipboardUnavailable(true);
+                    return;
+                  }
+                  if (localEnd.current) return;
+                  interruptTransport(
+                    true,
+                    terminalError.code === "backpressure" ? t("session.inputQueueFull") : terminalError.message,
+                  );
                 }}
               />
               {state !== "connected" && !hasOutput ? (

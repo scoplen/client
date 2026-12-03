@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use scoplen_client_core::connection::preparation::{PreparationEvent, PreparationResponse};
-use scoplen_client_core::inventory::{Inventory, NewHost, SignIn};
+use scoplen_client_core::inventory::{Inventory, NewHost, RecentSessionOutcome, SignIn};
 use scoplen_client_core::repository::{
     AccessProfile, AccessProfileChange, Credential, CredentialChange, Edit, Repository,
 };
@@ -22,11 +22,12 @@ use tokio::sync::watch;
 use tokio::task::JoinSet;
 use uuid::Uuid;
 
-const MODES: [&str; 9] = [
+const MODES: [&str; 10] = [
     "reconnect",
     "reconnect-input",
     "reconnect-resize",
     "normal-exit",
+    "input-failure",
     "stop-backoff",
     "stop-preparation",
     "exhaustion",
@@ -37,7 +38,11 @@ const MODES: [&str; 9] = [
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = env::args().collect::<Vec<_>>();
     if args.len() != 5 || !MODES.contains(&args[1].as_str()) {
-        return Err("usage: ssh_session_reconnect_smoke <reconnect|reconnect-input|reconnect-resize|normal-exit|stop-backoff|stop-preparation|exhaustion|config-change|auth-change> <host> <port> <password-file>".into());
+        return Err(format!(
+            "usage: ssh_session_reconnect_smoke <{}> <host> <port> <password-file>",
+            MODES.join("|")
+        )
+        .into());
     }
     tokio::runtime::Builder::new_current_thread().enable_all().build()?.block_on(run(&args))
 }
@@ -111,7 +116,7 @@ async fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
                         let mut starts = starts.lock().unwrap();
                         assert!(!starts.contains(&transport_id));
                         starts.push(transport_id);
-                        assert_eq!(automatic, starts.len() > 1);
+                        assert_eq!(automatic, starts.len() > 1 && mode != "input-failure");
                         if mode == "stop-preparation" && automatic {
                             manager.stop("fixture-terminal")?;
                         }
@@ -197,6 +202,13 @@ async fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
                         manager.close("fixture-terminal")?;
                     }
                     SessionEvent::Failed { exhausted, .. } => {
+                        if mode == "input-failure" {
+                            assert!(!exhausted && !failed.swap(true, Ordering::SeqCst));
+                            let recent = Inventory::new(store.clone()).recent_sessions().unwrap();
+                            assert_eq!(recent.len(), 1);
+                            assert_eq!(recent[0].outcome, Some(RecentSessionOutcome::Failed));
+                            return manager.retry("fixture-terminal");
+                        }
                         assert!(
                             matches!(mode, "exhaustion" | "config-change" | "auth-change"),
                             "unexpected manager failure in {mode}"
@@ -233,6 +245,8 @@ async fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
                             &transport.to_string(),
                             b"exit\n".to_vec(),
                         )?;
+                    } else if mode == "input-failure" {
+                        manager.fail("fixture-terminal")?;
                     } else {
                         cut.send_replace(1);
                         if mode == "reconnect-input" {
@@ -285,6 +299,14 @@ async fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let starts = starts.lock().unwrap();
     let retries = retries.lock().unwrap();
     match mode {
+        "input-failure" => {
+            assert_eq!(ready.load(Ordering::SeqCst), 2);
+            assert!(retries.is_empty());
+            let recent = Inventory::new(store.clone()).recent_sessions().unwrap();
+            assert_eq!(recent.len(), 2);
+            assert_eq!(recent[0].outcome, Some(RecentSessionOutcome::Closed));
+            assert_eq!(recent[1].outcome, Some(RecentSessionOutcome::Failed));
+        }
         "normal-exit" => {
             assert_eq!(ready.load(Ordering::SeqCst), 1);
             assert!(retries.is_empty());
@@ -314,9 +336,12 @@ async fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     }
     assert_eq!(
         failed.load(Ordering::SeqCst),
-        matches!(mode, "exhaustion" | "config-change" | "auth-change")
+        matches!(mode, "exhaustion" | "config-change" | "auth-change" | "input-failure")
     );
-    assert_eq!(closed.load(Ordering::SeqCst), !failed.load(Ordering::SeqCst));
+    assert_eq!(
+        closed.load(Ordering::SeqCst),
+        mode == "input-failure" || !failed.load(Ordering::SeqCst)
+    );
     let recent = store.recent_sessions(20)?;
     assert_eq!(recent.len(), starts.len());
     assert!(recent.iter().all(|entry| entry.ended_at.is_some()));

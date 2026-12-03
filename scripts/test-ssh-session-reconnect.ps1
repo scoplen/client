@@ -19,7 +19,9 @@ try {
         throw 'build reconnect fixture failed'
     }
     $suffix = if ($IsWindows) { '.exe' } else { '' }
-    $targetRoot = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path (Get-Location) 'target' }
+    $metadata = & cargo metadata --locked --format-version 1 --no-deps | ConvertFrom-Json
+    Check-LastExit 'read configured Cargo target directory'
+    $targetRoot = $metadata.target_directory
     $smoke = Join-Path $targetRoot "debug/examples/ssh_session_reconnect_smoke$suffix"
     & docker run --rm -d --name $container -p '127.0.0.1::2222' `
         -e 'USER_NAME=smoke' -e "USER_PASSWORD=$password" -e 'PASSWORD_ACCESS=true' `
@@ -47,7 +49,7 @@ try {
         Start-Sleep -Milliseconds 500
     }
     if (-not $ready) { throw 'OpenSSH fixture did not become ready' }
-    foreach ($mode in @('normal-exit', 'reconnect', 'reconnect-input', 'reconnect-resize', 'stop-backoff', 'stop-preparation', 'config-change', 'auth-change', 'exhaustion')) {
+    foreach ($mode in @('normal-exit', 'input-failure', 'reconnect', 'reconnect-input', 'reconnect-resize', 'stop-backoff', 'stop-preparation', 'config-change', 'auth-change', 'exhaustion')) {
         & $smoke $mode '127.0.0.1' $port $passwordFile
         Check-LastExit "$mode real SSH session manager"
     }

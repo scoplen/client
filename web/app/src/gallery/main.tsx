@@ -194,6 +194,7 @@ mockIPC(
       return { state: "open", protection: "keystoreAndPassphrase" };
     if (cmd === "remove_local_passphrase" || cmd === "start_with_empty_local_data")
       return { state: "open", protection: "keystore" };
+    if (cmd === "session_forward_list") return [];
     if (cmd === "session_connect") {
       const transportId = crypto.randomUUID();
       queueMicrotask(() => {

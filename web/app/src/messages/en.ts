@@ -712,6 +712,9 @@ export const en = {
   "session.connected": "Connected",
   "session.closed": "Session closed",
   "session.failed": "Connection failed",
+  "session.clipboardUnavailable": "Clipboard unavailable. Check clipboard permissions and try again.",
+  "session.inputQueueFull":
+    "The terminal closed the connection because its input queue filled up. Some input may have reached the host. Reconnect to open a new shell and check before retrying a command.",
   "session.close": "Close session",
   "session.reconnect": "Reconnect",
   "session.reconnecting": "Reconnecting",

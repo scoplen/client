@@ -612,6 +612,9 @@ export const zhHans: Messages = {
   "session.connected": "已连接",
   "session.closed": "会话已关闭",
   "session.failed": "连接失败",
+  "session.clipboardUnavailable": "无法访问剪贴板。请检查剪贴板权限后重试。",
+  "session.inputQueueFull":
+    "终端输入队列已满，连接已关闭。主机可能已收到部分输入。请重新连接以打开新的 shell，确认执行结果后再重试命令。",
   "session.close": "关闭会话",
   "session.reconnect": "重新连接",
   "session.reconnecting": "正在重新连接",
