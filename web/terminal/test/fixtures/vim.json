@@ -1,0 +1,26 @@
+{
+  "columns": 64,
+  "rows": 8,
+  "phases": [
+    {
+      "input": "",
+      "output": "shell> "
+    },
+    {
+      "input": "vim -Nu /tmp/vimrc -i NONE /tmp/rows\r",
+      "output": "vim -Nu /tmp/vimrc -i NONE /tmp/rows\r\n\u001b[?1049h\u001b[22;0;0t\u001b[>4;2m\u001b[?1h\u001b=\u001b[?2004h\u001b[?1004h\u001b[1;8r\u001b[?12h\u001b[?12l\u001b[22;2t\u001b[22;1t\u001b[27m\u001b[23m\u001b[29m\u001b[m\u001b[H\u001b[2J\u001b[14t\u001b[16t\u001b[?25l\u001b[27m\u001b[23m\u001b[29m\u001b[m\u001b[H\u001b[2J\u001b[1;1Hrow 01\r\nrow 02\r\nrow 03\r\nrow 04\r\nrow 05\r\nrow 06\r\nrow 07\u001b[?25h\u001b[1;1H\u001b[?25l\u001b[8;1HEDITOR READY"
+    },
+    {
+      "input": "\u001b[Occupdated row\u001b:echo join(['ED','ITED'],'')\r",
+      "output": "\u001b[1;1H\u001b[?25h\u001b[?4m\u001b[?25lupdated row\u001b[?25h\b\u001b[?25l\u001b[8;1H\u001b[K\u001b[8;1H:echo join(['ED','ITED'],'')\rEDITED\u001b[8;7H\u001b[K"
+    },
+    {
+      "input": ":wq\r",
+      "output": "\u001b[1;11H\u001b[?25h\u001b[?25l\u001b[8;1H\u001b[K\u001b[8;1H:wq\r\u001b[?2004l\u001b[>4;m\"/tmp/rows\" 30L, 215B written\r\u001b[23;2t\u001b[23;1t\r\r\n\u001b[?1004l\u001b[?2004l\u001b[?1l\u001b>\u001b[?1049l\u001b[23;0;0t\u001b[?25h\u001b[>4;mshell> "
+    },
+    {
+      "input": "head -1 /tmp/rows; test \"$BEFORE\" = \"$$\" && echo resumed\r",
+      "output": "head -1 /tmp/rows; test \"$BEFORE\" = \"$$\" && echo resumed\r\nupdated row\r\nresumed\r\nshell> "
+    }
+  ]
+}

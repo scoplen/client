@@ -1,0 +1,26 @@
+{
+  "columns": 64,
+  "rows": 8,
+  "phases": [
+    {
+      "input": "",
+      "output": "shell> "
+    },
+    {
+      "input": "less -PsPAGER /tmp/rows\r",
+      "output": "less -PsPAGER /tmp/rows\r\n\u001b[?1049h\u001b[22;0;0t\u001b[8;1H\u001b[?1h\u001b=\rrow 01\r\nrow 02\r\nrow 03\r\nrow 04\r\nrow 05\r\nrow 06\r\nrow 07\r\n\u001b[7mPAGER\u001b[27m\u001b[K"
+    },
+    {
+      "input": " ",
+      "output": "\r\u001b[Krow 08\r\nrow 09\r\nrow 10\r\nrow 11\r\nrow 12\r\nrow 13\r\nrow 14\r\n\u001b[7mPAGER\u001b[27m\u001b[K"
+    },
+    {
+      "input": "q",
+      "output": "\r\u001b[K\u001b[?1l\u001b>\u001b[?1049l\u001b[23;0;0tshell> "
+    },
+    {
+      "input": "test \"$BEFORE\" = \"$$\" && printf 'same shell\\n'\r",
+      "output": "test \"$BEFORE\" = \"$$\" && printf 'same shell\\n'\r\nsame shell\r\nshell> "
+    }
+  ]
+}

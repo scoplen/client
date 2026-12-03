@@ -10,8 +10,9 @@ emulation with bounded output retention and scrollback, search, copy and paste,
 profiles, Unicode 15 character widths, rendered-state serialization, accessible
 fallback rendering, explicitly confirmed broadcast input, and a DOM-free IME
 composition bridge. `TerminalWorkspace` provides tabs and split-pane layout state
-without pretending to create a connection. WebGL, image protocols, platform-wide
-IME verification, and the compatibility suite remain planned work.
+without pretending to create a connection. Recorded OpenSSH sessions cover
+paging through a file in `less`, editing and saving in Vim, and returning to the
+original shell.
 
 The package build copies xterm's CSS into `dist`; each custom element loads it
 inside its shadow root so renderer styles apply without leaking into the host
@@ -227,7 +228,7 @@ The following are deliberately not claimed by this slice:
 - WebGL renderer;
 - SIXEL and iTerm2 image protocols;
 - IME behavior verified on every desktop platform;
-- `vttest`, `esctest`, and recorded full-screen program compatibility runs.
+- `vttest`, `esctest`, and compatibility recordings for other full-screen programs.
 
 The xterm.js core can render an accessible DOM surface with screen-reader mode
 enabled. If a host cannot initialize the renderer, the element keeps the
@@ -257,3 +258,27 @@ pnpm --dir web/terminal build
 
 Typecheck and test commands build the package first so public-package tests work
 on a fresh checkout.
+
+The compatibility tests replay recordings from a 64-column, 8-row OpenSSH PTY
+through the public terminal element. The `less` case checks paging with Space
+and quitting with `q`. The Vim case replaces the first line, saves with `:wq`,
+and reads the edited file from the shell. Both cases check that the original
+shell is still running. Run them from the client repository root.
+
+```bash
+pnpm --filter @scoplen/terminal test test/less-compatibility.test.ts test/vim-compatibility.test.ts
+```
+
+Compare the fixtures with fresh recordings.
+
+```bash
+node web/terminal/scripts/record-less.mjs
+node web/terminal/scripts/record-vim.mjs
+```
+
+Recording requires Docker with Linux containers and access to the pinned base
+image and Alpine package on the first build. The test session uses a temporary
+key and connects over loopback inside an isolated container. The Vim fixture
+uses a minimal configuration without cursor-position, version, or color probes
+and records the terminal's focus report. To update a recording, pass `--write`,
+review the fixture diff, and rerun the playback test.
