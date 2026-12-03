@@ -4,6 +4,7 @@ All notable changes to the Scoplen desktop client are recorded here.
 
 ## Unreleased
 
+- Keep keyboard focus in Files when a previewed file disappears and respect a control selected while the listing refreshes.
 - Open the joined team's current assets directly after accepting an invitation.
 
 - Generate standard OpenSSH configuration with the `spl config generate` console helper.

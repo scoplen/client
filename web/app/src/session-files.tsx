@@ -116,6 +116,7 @@ export function SessionFiles({
   const mounted = useRef(true);
   const previewFocus = useRef<{ owner: string; path: string } | null>(null);
   const previewButtons = useRef(new Map<string, HTMLButtonElement>());
+  const closeFilesButton = useRef<HTMLButtonElement>(null);
   const dropList = useRef<HTMLDivElement>(null);
   const translator = useRef(t);
   const currentPath = locations[locations.length - 1]!.path;
@@ -192,11 +193,10 @@ export function SessionFiles({
     if (previewOpen || activity !== null) return;
     const frame = requestAnimationFrame(() => {
       const target = previewFocus.current;
-      const element = target ? previewButtons.current.get(target.path) : null;
-      if (element?.isConnected && !element.disabled) {
-        element.focus();
-        previewFocus.current = null;
-      }
+      previewFocus.current = null;
+      if (!target || (document.activeElement && document.activeElement !== document.body)) return;
+      const element = previewButtons.current.get(target.path);
+      (element?.isConnected && !element.disabled ? element : closeFilesButton.current)?.focus();
     });
     return () => cancelAnimationFrame(frame);
   }, [active, previewOwner, previewOpen, activity]);
@@ -433,7 +433,7 @@ export function SessionFiles({
           >
             <RefreshCw aria-hidden="true" className="size-4" />
           </IconButton>
-          <IconButton label={t("session.files.close")} onClick={onClose}>
+          <IconButton ref={closeFilesButton} label={t("session.files.close")} onClick={onClose}>
             <X aria-hidden="true" className="size-4" />
           </IconButton>
         </div>

@@ -576,6 +576,10 @@ changing tabs or ending the connection discards the text. Runnable transfers tak
 paused or unknown-result items do not prevent preview. Remote handle and path metadata and EOF
 are checked, but SFTP v3 provides neither an immutable snapshot nor atomic no-follow opening.
 
+When you close the preview, keyboard focus returns to the file's Preview button. If the
+file is gone from the refreshed listing, focus returns to Close files. Selecting another
+control while the directory loads keeps focus on that control.
+
 Edit locally creates a working copy of one complete UTF-8 file up to 256 KiB at a location
 you choose, then opens the platform text editor. This is an ordinary local file outside
 Scoplen's encrypted storage. Files detects saved changes without uploading them. Choose

@@ -301,6 +301,41 @@ it("restores preview focus to the rebuilt action after a delayed directory respo
   await waitFor(() => expect(document.activeElement).toBe(newAction));
 });
 
+it("returns focus to Files when the previewed file disappears and leaves it there after refresh", async () => {
+  fileCommands.list
+    .mockResolvedValueOnce({ status: "ok", data: { entries: [file] } })
+    .mockResolvedValueOnce({ status: "ok", data: { entries: [] } })
+    .mockResolvedValue({ status: "ok", data: { entries: [file] } });
+  render(view());
+  await userEvent.click(await screen.findByRole("button", { name: "Preview raw.bin" }));
+  await screen.findByLabelText("Remote file text");
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Close files" })));
+  const refresh = screen.getByRole("button", { name: "Refresh files" });
+  await userEvent.click(refresh);
+  await screen.findByRole("button", { name: "Preview raw.bin" });
+  await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+  expect(document.activeElement).toBe(refresh);
+});
+
+it("keeps the chosen control focused while the directory refreshes after preview", async () => {
+  const reloaded = deferred<Listed>();
+  fileCommands.list
+    .mockResolvedValueOnce({ status: "ok", data: { entries: [file] } })
+    .mockReturnValueOnce(reloaded.promise);
+  render(view());
+  await userEvent.click(await screen.findByRole("button", { name: "Preview raw.bin" }));
+  await screen.findByLabelText("Remote file text");
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => expect(fileCommands.list).toHaveBeenCalledTimes(2));
+  const close = screen.getByRole("button", { name: "Close files" });
+  close.focus();
+  await act(async () => reloaded.resolve({ status: "ok", data: { entries: [file] } }));
+  await screen.findByRole("button", { name: "Preview raw.bin" });
+  await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+  expect(document.activeElement).toBe(close);
+});
+
 it("blocks preview behind runnable queue work but allows it with only paused or unknown items", async () => {
   fileCommands.list.mockResolvedValue({ status: "ok", data: { entries: [file] } });
   const rendered = render(view());
