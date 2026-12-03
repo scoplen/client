@@ -5,7 +5,7 @@ import type { Channel } from "@tauri-apps/api/core";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { StrictMode, type ComponentProps } from "react";
-import { AppearanceProvider } from "@scoplen/ui";
+import { AppearanceProvider, ContextMenuProvider } from "@scoplen/ui";
 import { I18nProvider } from "../src/i18n";
 import { TerminalColorsProvider } from "../src/terminal-colors";
 import { SessionTerminal } from "../src/session";
@@ -21,6 +21,7 @@ import type {
 } from "../src/ipc/bindings";
 import { ForwardsContext, type ForwardController } from "../src/use-forwards";
 import type { ScoplenTerminalElement } from "@scoplen/terminal";
+import { TerminalBackpressureError } from "@scoplen/terminal";
 import { en } from "../src/messages/en";
 import { zhHans } from "../src/messages/zh-Hans";
 import { AccountProfilesBoundary } from "../src/account-profiles";

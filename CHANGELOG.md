@@ -10,6 +10,7 @@ All notable changes to the Scoplen desktop client are recorded here.
 - Preserve a terminal input failure in Recent when the tab is closed during cleanup.
 - Explain a full terminal input queue and how to recover in a new shell after the connection closes.
 - Forget an ended session from Hosts → Recent to remove its record and saved output from this device.
+
 - Open the joined team's current assets directly after accepting an invitation.
 
 - Generate standard OpenSSH configuration with the `spl config generate` console helper.
