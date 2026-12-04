@@ -12,14 +12,21 @@ const build = [
   "rm /tmp/esctest.tgz",
 ].join(" && ");
 
+const cases = [
+  "(DECRCTests|SCORCTests)[.]test_SaveRestoreCursor_AltVsMain",
+  "DECSET_DECAWM_Tests[.]test_DECSET_DECAWM_CursorAtRightMargin",
+  "DECDSRTests[.]test_DECDSR_DECXCPR",
+].join("|");
 const session = [
   "set -eu",
   "stty rows 25 cols 80",
   "cd /opt/esctest2/esctest",
-  "TERM=xterm-256color LC_ALL=C python3 esctest.py --expected-terminal=xterm --max-vt-level=4 --stop-on-failure --no-print-logs --include='^(DECRCTests|SCORCTests)[.]test_SaveRestoreCursor_AltVsMain$' --logfile=/tmp/result.log",
+  "TERM=xterm-256color LC_ALL=C python3 esctest.py --expected-terminal=xterm --max-vt-level=4 --stop-on-failure --no-print-logs --include='^(" +
+    cases +
+    ")$' --logfile=/tmp/result.log",
   "cat /tmp/result.log",
   // The upstream process also exits successfully after a failed or empty selection.
-  "grep -Fxq '*** 2 tests passed, 0 known bugs, 0 tests failed ***' /tmp/result.log",
+  "grep -Fxq '*** 4 tests passed, 0 known bugs, 0 tests failed ***' /tmp/result.log",
 ].join("\n");
 
 await pipeSshPty("esctest", build, session);

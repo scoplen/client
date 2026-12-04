@@ -350,6 +350,11 @@ terminal element sends its replies back to the running program.
 | Cursor at row 5, column 1 with page-relative addressing | `CSI 5 ; 1 R` |
 | Cursor at row 5, column 1 in a scrolling region starting on page row 4, with origin mode enabled | `CSI 5 ; 1 R` |
 
+Both the standard cursor query (`CSI 6 n`) and the DEC extended query
+(`CSI ? 6 n`) use the active origin and the visible screen columns. After a
+program fills the last column, the reported cursor stays there until another
+character wraps. The DEC reply uses `CSI ? row ; column R`.
+
 Applications can switch between 80 and 132 columns with VT100 DECCOLM.
 Each switch clears the page, homes the cursor and emits `terminal-resize`.
 A program resetting column mode on a pane fitted to another width keeps that width.
@@ -395,6 +400,8 @@ The OpenSSH fixture runs the DEC and SCO variants of
 Each test saves a different cursor in the main and alternate screens, switches
 back to each screen and checks the restored position. The package tests also
 check that leaving a full-screen application restores the shell text.
+The same SSH run checks the reported cursor column through a pending wrap
+and the DEC extended position reply for the terminal's advertised model.
 
 The test container downloads the unmodified GPL-2.0 upstream tool at the
 revision below and verifies its archive SHA-256. Run from the client repository
