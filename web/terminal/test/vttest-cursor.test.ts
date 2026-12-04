@@ -191,7 +191,69 @@ it("shifts text inside the editing row and discards cells beyond the right margi
   expect(copied.trimEnd()).toBe(" ".repeat(76) + "A  B\nother row");
 });
 
-type Visit = (keys: string, marker: string, expectedColumns?: number) => Promise<string>;
+function pressKey(code: string, key: string, keyCode: number, extra: KeyboardEventInit = {}) {
+  terminal.focusInput();
+  const target = terminal.shadowRoot?.activeElement;
+  if (!(target instanceof HTMLTextAreaElement)) throw new Error("terminal input was not focused");
+  const init = { code, key, keyCode, location: 3, bubbles: true, composed: true, cancelable: true, ...extra };
+  if (target.dispatchEvent(new KeyboardEvent("keydown", init))) {
+    const charCode = key === "Enter" ? 13 : key.length === 1 ? key.charCodeAt(0) : 0;
+    if (charCode) target.dispatchEvent(new KeyboardEvent("keypress", { ...init, charCode }));
+  }
+  target.dispatchEvent(new KeyboardEvent("keyup", init));
+}
+
+it("distinguishes application keypad Enter and operators from ordinary typing", async () => {
+  let replies = "";
+  terminal.sink = (bytes) => {
+    replies += decoder.decode(bytes);
+  };
+  pressKey("NumpadEnter", "Enter", 13);
+  emit(encoder.encode("\x1b="));
+  await terminal.serialize();
+  for (const [code, key, keyCode] of [
+    ["NumpadEnter", "Enter", 13],
+    ["NumpadMultiply", "*", 106],
+    ["NumpadAdd", "+", 107],
+    ["NumpadComma", ",", 108],
+    ["NumpadSubtract", "-", 109],
+    ["NumpadDivide", "/", 111],
+    ["NumpadEqual", "=", 187],
+  ] as const)
+    pressKey(code, key, keyCode);
+  pressKey("Enter", "Enter", 13, { location: 0 });
+  pressKey("NumpadEnter", "Enter", 13, { modifierNumLock: true });
+  emit(encoder.encode("\x1b>"));
+  await terminal.serialize();
+  pressKey("NumpadEnter", "Enter", 13);
+  await vi.waitFor(() => expect(replies).toBe("\r\x1bOM\x1bOj\x1bOk\x1bOl\x1bOm\x1bOo\x1bOX\r\r\r"));
+});
+
+it("leaves keypad modifiers, composition and read-only input to their existing handlers", async () => {
+  const replies: string[] = [];
+  terminal.sink = (bytes) => {
+    replies.push(decoder.decode(bytes));
+  };
+  emit(encoder.encode("\x1b[?66h"));
+  await terminal.serialize();
+  for (const extra of [
+    { shiftKey: true },
+    { ctrlKey: true },
+    { altKey: true },
+    { metaKey: true },
+    { isComposing: true },
+  ]) {
+    pressKey("NumpadEnter", "Enter", 13, extra);
+  }
+  pressKey("NumpadEnter", "Enter", 13);
+  await vi.waitFor(() => expect(replies.filter((value) => value === "\x1bOM")).toHaveLength(1));
+  terminal.readOnly = true;
+  pressKey("NumpadEnter", "Enter", 13);
+  await terminal.serialize();
+  expect(replies.filter((value) => value === "\x1bOM")).toHaveLength(1);
+});
+
+type Visit = (keys: string | (() => void), marker: string, expectedColumns?: number) => Promise<string>;
 
 async function withVttest(run: (visit: Visit) => Promise<void>) {
   const runner = spawn(process.execPath, ["scripts/run-vttest.mjs"], { stdio: ["pipe", "pipe", "inherit"] });
@@ -201,9 +263,10 @@ async function withVttest(run: (visit: Visit) => Promise<void>) {
   });
   let freshOutput = "";
   let copied = "";
-  async function visit(keys: string, marker: string, expectedColumns = 80) {
+  async function visit(keys: string | (() => void), marker: string, expectedColumns = 80) {
     freshOutput = "";
-    if (keys) await terminal.send(encoder.encode(keys));
+    if (typeof keys === "function") keys();
+    else if (keys) await terminal.send(encoder.encode(keys));
     const deadline = Date.now() + 120_000;
     for (;;) {
       // Successive pages can display the same prompt and even the same picture.
@@ -261,6 +324,22 @@ async function withVttest(run: (visit: Visit) => Promise<void>) {
 }
 
 if (process.env.SCOPLEN_TEST_VTTEST === "1") {
+  it("recognizes keypad Enter and minus in the upstream ANSI keypad modes", { timeout: 180_000 }, async () => {
+    await withVttest(async (visit) => {
+      await visit("5\r", "Numeric Keypad");
+      await visit("5\r", "ANSI Numeric mode");
+      for (const next of ["ANSI Application mode", "VT52 Numeric mode"]) {
+        await visit(() => pressKey("NumpadEnter", "Enter", 13), "(ENTER key)");
+        await visit(() => pressKey("NumpadSubtract", "-", 109), "(Minus key)");
+        await visit("\t", next);
+      }
+      await visit("\t", "VT52 Application mode");
+      await visit("\t", "Push <RETURN>");
+      await visit("\r", "Numeric Keypad");
+      await visit("0\r", "Test of terminal reports");
+    });
+  });
+
   it(
     "answers the upstream vttest status and cursor-position queries over a live SSH PTY",
     { timeout: 180_000 },
