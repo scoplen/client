@@ -64,9 +64,25 @@ it("restores the shell text and saved cursor after leaving a full-screen applica
   await vi.waitFor(() => expect(replies).toBe("\x1b[1;8R"));
 });
 
+it("reports the last visible column until the next character wraps", async () => {
+  let replies = "";
+  terminal.sink = (bytes) => {
+    replies += new TextDecoder().decode(bytes);
+  };
+  const queries = "\x1b[6n\x1b[?6n";
+  for (const width of [80, 132]) {
+    replies = "";
+    const mode = width === 80 ? "" : "\x1b[?3h";
+    receive(encoder.encode(mode + "\x1b[2;" + (width - 1) + "HA" + queries + "B" + queries + "C" + queries));
+    await terminal.serialize();
+    const margin = "\x1b[2;" + width + "R\x1b[?2;" + width + "R";
+    await vi.waitFor(() => expect(replies).toBe(margin + margin + "\x1b[3;2R\x1b[?3;2R"));
+  }
+});
+
 if (process.env.SCOPLEN_TEST_ESCTEST === "1") {
   it(
-    "passes upstream DEC and SCO cursor restore across main and alternate screens over SSH",
+    "passes upstream cursor reporting, wrapping and saved-position checks over SSH",
     { timeout: 180_000 },
     async () => {
       const runner = spawn(process.execPath, ["scripts/run-esctest.mjs"], { stdio: ["pipe", "pipe", "inherit"] });
@@ -87,7 +103,9 @@ if (process.env.SCOPLEN_TEST_ESCTEST === "1") {
         expect(await result, trace).toBe(0);
         expect(trace).toContain("DECRCTests.test_SaveRestoreCursor_AltVsMain");
         expect(trace).toContain("SCORCTests.test_SaveRestoreCursor_AltVsMain");
-        expect(trace).toContain("*** 2 tests passed, 0 known bugs, 0 tests failed ***");
+        expect(trace).toContain("DECSET_DECAWM_Tests.test_DECSET_DECAWM_CursorAtRightMargin");
+        expect(trace).toContain("DECDSRTests.test_DECDSR_DECXCPR");
+        expect(trace).toContain("*** 4 tests passed, 0 known bugs, 0 tests failed ***");
       } finally {
         runner.stdin.end();
         await result;

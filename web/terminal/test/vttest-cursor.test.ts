@@ -31,14 +31,17 @@ it("reports positions from the active origin across margin, buffer and reset cha
   };
   async function check(move: string, row: number, column: number) {
     replies = "";
-    emit(encoder.encode(move + "\x1b[6n"));
+    emit(encoder.encode(move + "\x1b[6n\x1b[?6n"));
     await terminal.serialize();
-    await vi.waitFor(() => expect(replies).toBe("\x1b[" + row + ";" + column + "R"));
+    const position = row + ";" + column + "R";
+    await vi.waitFor(() => expect(replies).toBe("\x1b[" + position + "\x1b[?" + position));
   }
 
   await check("\x1b[5;1H", 5, 1);
   await check("\x1b[?6h\x1b[4;18r\x1b[5;1H", 5, 1);
   await check("\x1b[18;4r", 5, 1); // Reversed margins leave the region intact.
+  await check("\x1b[5;80HX", 5, 80); // The pending wrap is inside the active region.
+  await check("Y", 6, 2);
   await check("\x1b[?6l\x1b[8;5H", 8, 5);
   await check("\x1b[?6h\x1b[?1049h\x1b[7;20r\x1b[4;6H", 4, 6);
   await check("\x1b[?1049l\x1b[?6h\x1b[6;3H", 6, 3);
