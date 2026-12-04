@@ -370,3 +370,25 @@ $env:SCOPLEN_TEST_VTTEST = "1"
 pnpm --filter @scoplen/terminal test test/vttest-cursor.test.ts
 Remove-Item Env:SCOPLEN_TEST_VTTEST
 ```
+
+### Main and alternate screen cursors
+
+Applications can request the current text grid with `CSI 18 t`. The reply is
+`CSI 8 ; rows ; columns t`. It follows the size of the pane and VT100 column
+mode changes.
+
+The OpenSSH fixture runs the DEC and SCO variants of
+`test_SaveRestoreCursor_AltVsMain` from the xterm maintainer's esctest2.
+Each test saves a different cursor in the main and alternate screens, switches
+back to each screen and checks the restored position. The package tests also
+check that leaving a full-screen application restores the shell text.
+
+The test container downloads the unmodified GPL-2.0 upstream tool at the
+revision below and verifies its archive SHA-256. Run from the client repository
+root with Docker using Linux containers. [Upstream source](https://github.com/ThomasDickey/esctest2/tree/82893b9fcf97cedc5c856d70dc2fbfde8a3bc6bb)
+
+```powershell
+$env:SCOPLEN_TEST_ESCTEST = "1"
+pnpm --filter @scoplen/terminal test test/esctest-alternate.test.ts
+Remove-Item Env:SCOPLEN_TEST_ESCTEST
+```

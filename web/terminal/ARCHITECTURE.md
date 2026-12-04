@@ -93,7 +93,10 @@ WebGL, inline image protocols and cross-platform IME verification remain open.
 The live `vttest` gate covers VT100 Device Status Reports and all six screens
 of the cursor-movement menu with 80- and 132-column modes. The terminal uses
 xterm's DECCOLM implementation. A grid wider than the pane scrolls inside the
-element. The remaining `vttest` menus and `esctest` remain open C4 outcomes.
+element. The esctest2 gate covers DEC and SCO saved cursor positions across the
+main and alternate screens. The window report for the text area's rows and
+columns uses xterm's current grid. Other window reports remain disabled. The
+remaining upstream conformance cases are open C4 outcomes.
 
 Unicode widths come from checked-in Unicode 15.0.0 UCD intervals with no additional
 runtime dependency. The provider preserves
