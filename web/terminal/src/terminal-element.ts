@@ -991,7 +991,7 @@ export class ScoplenTerminalElement extends HTMLElementBase {
     if (this.handleApplicationKeypad(event) || event.isComposing || event.metaKey) {
       return;
     }
-    const bytes = keyBytes(event);
+    const bytes = keyBytes(event, this.terminal?.modes.applicationCursorKeysMode ?? false);
     if (!bytes) {
       return;
     }
@@ -1030,16 +1030,17 @@ export class ScoplenTerminalElement extends HTMLElementBase {
   };
 }
 
-function keyBytes(event: KeyboardEvent): TerminalBytes | null {
+function keyBytes(event: KeyboardEvent, applicationCursorKeys: boolean): TerminalBytes | null {
+  const cursorPrefix = applicationCursorKeys && !event.shiftKey && !event.altKey && !event.ctrlKey ? "\x1bO" : "\x1b[";
   const named: Record<string, string> = {
     Enter: "\r",
     Backspace: "\x7f",
     Tab: "\t",
     Escape: "\x1b",
-    ArrowUp: "\x1b[A",
-    ArrowDown: "\x1b[B",
-    ArrowRight: "\x1b[C",
-    ArrowLeft: "\x1b[D",
+    ArrowUp: cursorPrefix + "A",
+    ArrowDown: cursorPrefix + "B",
+    ArrowRight: cursorPrefix + "C",
+    ArrowLeft: cursorPrefix + "D",
     Home: "\x1b[H",
     End: "\x1b[F",
     Delete: "\x1b[3~",

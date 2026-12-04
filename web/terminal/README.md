@@ -385,6 +385,10 @@ Main-keyboard Enter still sends carriage return. NumLock overrides application
 mode, and `ESC >` restores numeric mode. The live **Keyboard → Numeric Keypad**
 check validates Enter and minus in both ANSI modes.
 
+The four unmodified arrow keys honor the remote program's cursor-key mode
+whether you Tab into the terminal or call `focusInput()`. The live **Keyboard →
+Cursor Keys** check exercises all four directions in normal and application mode.
+
 Run from the client repository root with Docker using Linux containers.
 The fixture builds the upstream 20251205 archive with its pinned SHA-256 and
 starts the SSH session with a temporary key in a network-isolated container.
