@@ -30,6 +30,16 @@ export const DEFAULT_MAX_OUTPUT_BYTES = 1024 * 1024;
 export const DEFAULT_MAX_INPUT_BYTES = 64 * 1024;
 export const DEFAULT_MAX_PENDING_WRITES = 32;
 
+const APPLICATION_KEYPAD = new Map([
+  ["NumpadEnter", "M"],
+  ["NumpadMultiply", "j"],
+  ["NumpadAdd", "k"],
+  ["NumpadComma", "l"],
+  ["NumpadSubtract", "m"],
+  ["NumpadDivide", "o"],
+  ["NumpadEqual", "X"],
+]);
+
 const DEFAULT_PROFILE: TerminalProfile = {
   cursorBlink: false,
   cursorStyle: "block",
@@ -643,6 +653,7 @@ export class ScoplenTerminalElement extends HTMLElementBase {
       terminal.unicode.activeVersion = "15";
       terminal.open(this.terminalHost);
       this.terminal = terminal;
+      terminal.attachCustomKeyEventHandler((event) => !this.handleApplicationKeypad(event));
       this.cursorReports = installCursorReports(terminal);
       this.searchAddon = new SearchAddon();
       terminal.loadAddon(this.searchAddon);
@@ -951,11 +962,33 @@ export class ScoplenTerminalElement extends HTMLElementBase {
     this.dispatchEvent(new CustomEvent<TerminalError>("terminal-error", { detail: normalized }));
   }
 
+  private handleApplicationKeypad(event: KeyboardEvent): boolean {
+    const terminal = this.terminal;
+    if (
+      !terminal?.modes.applicationKeypadMode ||
+      event.location !== KeyboardEvent.DOM_KEY_LOCATION_NUMPAD ||
+      event.type === "keyup" ||
+      event.isComposing ||
+      event.keyCode === 229 ||
+      event.getModifierState("NumLock") ||
+      event.shiftKey ||
+      event.ctrlKey ||
+      event.altKey ||
+      event.metaKey
+    )
+      return false;
+    const suffix = APPLICATION_KEYPAD.get(event.code);
+    if (!suffix) return false;
+    event.preventDefault();
+    if (event.type === "keydown") terminal.input("\x1bO" + suffix, true);
+    return true;
+  }
+
   private readonly onKeyDown = (event: KeyboardEvent): void => {
     if (cameFromXtermHelper(event) || (this.terminal && event.target !== this)) {
       return;
     }
-    if (event.isComposing || event.metaKey) {
+    if (this.handleApplicationKeypad(event) || event.isComposing || event.metaKey) {
       return;
     }
     const bytes = keyBytes(event);

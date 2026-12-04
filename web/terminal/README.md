@@ -378,6 +378,13 @@ the reference line. Deleting one more character on each successive row leaves
 a stepped right edge. The check compares these single-width pages at 80 and
 132 columns. The separate double-width character page still needs verification.
 
+When a program selects ANSI application keypad mode (`ESC =` or `CSI ? 66 h`),
+unmodified keypad Enter sends `ESC O M`. The keypad operators `* + , - / =`
+send `ESC O` followed by `j k l m o X`, respectively.
+Main-keyboard Enter still sends carriage return. NumLock overrides application
+mode, and `ESC >` restores numeric mode. The live **Keyboard → Numeric Keypad**
+check validates Enter and minus in both ANSI modes.
+
 Run from the client repository root with Docker using Linux containers.
 The fixture builds the upstream 20251205 archive with its pinned SHA-256 and
 starts the SSH session with a temporary key in a network-isolated container.

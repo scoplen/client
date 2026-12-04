@@ -99,7 +99,9 @@ xterm's DECCOLM implementation. A grid wider than the pane scrolls inside the
 element. Cursor reports use the active origin and clamp xterm's pending-wrap
 position to the last visible column. The esctest2 gate covers both report forms,
 the right margin, and DEC and SCO saved cursors across the main and alternate
-screens. The window report for the text area's rows and
+screens. xterm exposes the active application keypad mode. The element encodes
+unmodified keypad Enter and operator keys in that mode and passes the result
+through xterm's input path. The window report for the text area's rows and
 columns uses xterm's current grid. Other window reports remain disabled. The
 remaining upstream conformance cases are open C4 outcomes.
 
