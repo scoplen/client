@@ -90,8 +90,9 @@ emulator and does not claim full-screen program compatibility.
 ## Capability boundaries
 
 WebGL, inline image protocols and cross-platform IME verification remain open.
-The live `vttest` gate covers VT100 Device Status Reports. The remaining
-`vttest` menus and `esctest` conformance runs are outstanding C4 outcomes.
+The live `vttest` gate covers VT100 Device Status Reports and the first two
+cursor-movement frames at 80 columns. Later movement screens, 132-column
+operation, the other `vttest` menus and `esctest` remain open C4 outcomes.
 
 Unicode widths come from checked-in Unicode 15.0.0 UCD intervals with no additional
 runtime dependency. The provider preserves

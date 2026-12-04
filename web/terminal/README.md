@@ -338,7 +338,7 @@ session against the same screens.
 pnpm --filter @scoplen/terminal test test/htop-compatibility.test.ts
 ```
 
-### VT100 status and cursor-position reports
+### VT100 cursor movement and status reports
 
 The live check opens an 80-column, 24-row OpenSSH PTY and selects **Test of
 terminal reports → Device Status Report** in upstream `vttest`. The public
@@ -349,6 +349,11 @@ terminal element sends its replies back to the running program.
 | Terminal status (DSR 5) | `CSI 0 n` |
 | Cursor at row 5, column 1 with page-relative addressing | `CSI 5 ; 1 R` |
 | Cursor at row 5, column 1 in a scrolling region starting on page row 4, with origin mode enabled | `CSI 5 ; 1 R` |
+
+The **Test of cursor movements** check compares all 24 rows of the first two
+screens to the expected outer border, centered frame and text. The fixture
+sets both widths to 80 columns. The later movement screens, including
+autowrap, and the 132-column layout still need separate verification.
 
 Run from the client repository root with Docker using Linux containers.
 The fixture builds the upstream 20251205 archive with its pinned SHA-256 and
