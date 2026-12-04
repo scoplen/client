@@ -1,0 +1,42 @@
+{
+  "columns": 64,
+  "rows": 8,
+  "phases": [
+    {
+      "input": "",
+      "output": "shell> "
+    },
+    {
+      "input": "emacs -Q -nw -l /tmp/record.el /tmp/rows\r",
+      "output": "emacs -Q -nw -l /tmp/record.el /tmp/rows\r\n\u001b[?1049h\u001b[22;0;0t\u001b[?12;25h\u001b[?1h\u001b=\u001b[H\u001b[2J\u001b[>0c"
+    },
+    {
+      "input": "\u001b[>0;276;0c",
+      "output": "\u001b]11;?\u001b\\"
+    },
+    {
+      "input": "\u001b]11;rgb:1111/1818/2727\u001b\\",
+      "output": "\u001b[>4;1m\u001b[?2004h\u001b[?1004h"
+    },
+    {
+      "input": "\u001b[O",
+      "output": "\u001b[H\u001b[2J\u001b[7d\u001b[?25l\u001b[30m\u001b[48;5;250m-=--:---  F1  \u001b[39;49m\u001b[1m\u001b[30m\u001b[48;5;250m*scratch*   \u001b[0m\u001b[39;49m\u001b[30m\u001b[48;5;250m   All   L1     (Lisp Interaction ElDo\u001b[39;49m\r\n\u001b[A\u001b[2d\u001b[?12l\u001b[?25h\u001b[?12;25h\u001b[H\u001b[2J\u001b[8d\u001b[?25lEDITOR READY\u001b[K\u001b[H\u001b[?12l\u001b[?25h\u001b[?12;25h\u001b[8d\u001b[?25lEDITOR READY\u001b[K\u001b[Hrow 01\u001b[K\r\nrow 02\u001b[K\r\nrow 03\u001b[K\r\nrow 04\u001b[K\r\nrow 05\u001b[K\r\nrow 06\u001b[K\r\n\u001b[30m\u001b[48;5;250m Emacs: \u001b[39;49m\u001b[1m\u001b[30m\u001b[48;5;250mrows        \u001b[0m\u001b[39;49m\u001b[30m\u001b[48;5;250m                                            \u001b[39;49m\r\n\u001b[A\u001b[H"
+    },
+    {
+      "input": "\u000e\u0001\u000bnew second row",
+      "output": "\u001b[?12l\u001b[?25h\u001b[?12;25h\u001b]52;c;cm93IDAy\u0007\u001b[8d\u001b[K\u001b[2d\u001b[?25lnew second row"
+    },
+    {
+      "input": "\u0018\u0013",
+      "output": "\u001b[?12l\u001b[?25h\u001b[?12;25h\u001b[8;1H\u001b[?25lSaving file /tmp/rows...\u001b[2;15H\u001b[?12l\u001b[?25h\u001b[?12;25h\u001b[8;1H\u001b[?25lWrote /tmp/rows\u001b[K"
+    },
+    {
+      "input": "\u0018\u0003",
+      "output": "\u001b[2;15H\u001b[?12l\u001b[?25h\u001b[?12;25h\u001b[8;1H\u001b[K\u001b[?1004l\u001b[?2004l\u001b[>4m\u001b[?1l\u001b>\u001b[?12l\u001b[?25h\u001b[?1049l\u001b[23;0;0t\u001b[39;49m\rshell> "
+    },
+    {
+      "input": "head -2 /tmp/rows; test \"$BEFORE\" = \"$$\" && echo resumed\r",
+      "output": "head -2 /tmp/rows; test \"$BEFORE\" = \"$$\" && echo resumed\r\nrow 01\r\nnew second row\r\nresumed\r\nshell> "
+    }
+  ]
+}

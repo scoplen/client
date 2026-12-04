@@ -310,3 +310,12 @@ original shell. Run the recorder and playback from the client repository root.
 node web/terminal/scripts/record-screen.mjs
 pnpm --filter @scoplen/terminal test test/screen-compatibility.test.ts
 ```
+
+The Emacs case opens a file with `emacs -nw`, edits and saves the second line,
+and reads it back from the original shell. Run the playback from the client
+repository root. Set `SCOPLEN_TEST_RECORD_EMACS=1` to check a fresh OpenSSH
+recording against the same screens. Emacs can redraw differently between keys.
+
+```bash
+pnpm --filter @scoplen/terminal test test/emacs-compatibility.test.ts
+```
