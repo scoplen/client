@@ -191,6 +191,33 @@ it("shifts text inside the editing row and discards cells beyond the right margi
   expect(copied.trimEnd()).toBe(" ".repeat(76) + "A  B\nother row");
 });
 
+function pressHostKey(key: string, extra: KeyboardEventInit = {}) {
+  terminal.focus();
+  expect(document.activeElement).toBe(terminal);
+  expect(terminal.shadowRoot?.activeElement).toBeNull();
+  terminal.dispatchEvent(new KeyboardEvent("keydown", { key, code: key, bubbles: true, cancelable: true, ...extra }));
+}
+
+it("sends the active cursor-key mode when the terminal host has focus", async () => {
+  let replies = "";
+  terminal.sink = (bytes) => {
+    replies += decoder.decode(bytes);
+  };
+  for (const [mode, prefix] of [
+    ["\x1b[?1l", "\x1b["],
+    ["\x1b[?1h", "\x1bO"],
+    ["\x1b[?1l", "\x1b["],
+  ]) {
+    emit(encoder.encode(mode));
+    await terminal.serialize();
+    replies = "";
+    for (const key of ["ArrowUp", "ArrowDown", "ArrowRight", "ArrowLeft"]) pressHostKey(key);
+    for (const modifier of [{ shiftKey: true }, { altKey: true }, { ctrlKey: true }]) pressHostKey("ArrowUp", modifier);
+    const arrows = ["A", "B", "C", "D"].map((suffix) => prefix + suffix).join("");
+    await vi.waitFor(() => expect(replies).toBe(arrows + "\x1b[A".repeat(3)));
+  }
+});
+
 function pressKey(code: string, key: string, keyCode: number, extra: KeyboardEventInit = {}) {
   terminal.focusInput();
   const target = terminal.shadowRoot?.activeElement;
@@ -324,6 +351,21 @@ async function withVttest(run: (visit: Visit) => Promise<void>) {
 }
 
 if (process.env.SCOPLEN_TEST_VTTEST === "1") {
+  it("recognizes host-focused arrow keys in both upstream ANSI cursor modes", { timeout: 180_000 }, async () => {
+    await withVttest(async (visit) => {
+      await visit("5\r", "Cursor Keys");
+      await visit("4\r", "Cursor key mode RESET");
+      for (const next of ["Cursor key mode SET", "VT52 Mode"]) {
+        for (const direction of ["Up", "Down", "Right", "Left"])
+          await visit(() => pressHostKey("Arrow" + direction), "(" + direction + " arrow key)");
+        await visit("\t", next);
+      }
+      await visit("\t", "Push <RETURN>");
+      await visit("\r", "Cursor Keys");
+      await visit("0\r", "Test of terminal reports");
+    });
+  });
+
   it("recognizes keypad Enter and minus in the upstream ANSI keypad modes", { timeout: 180_000 }, async () => {
     await withVttest(async (visit) => {
       await visit("5\r", "Numeric Keypad");
