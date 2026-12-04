@@ -350,10 +350,15 @@ terminal element sends its replies back to the running program.
 | Cursor at row 5, column 1 with page-relative addressing | `CSI 5 ; 1 R` |
 | Cursor at row 5, column 1 in a scrolling region starting on page row 4, with origin mode enabled | `CSI 5 ; 1 R` |
 
-The **Test of cursor movements** check compares all 24 rows of the first two
-screens to the expected outer border, centered frame and text. The fixture
-sets both widths to 80 columns. The later movement screens, including
-autowrap, and the 132-column layout still need separate verification.
+Applications can switch between 80 and 132 columns with VT100 DECCOLM.
+Each switch clears the page, homes the cursor and emits `terminal-resize`.
+A program resetting column mode on a pane fitted to another width keeps that width.
+Scroll horizontally within a narrow pane to reach the right margin.
+
+The **Test of cursor movements** check compares all 24 rows of each of the
+six screens. It checks the border and centered frame at both widths, the
+letters at the margins after autowrap and scrolling, cursor controls within
+CSI sequences, and coordinates with leading zeros.
 
 Run from the client repository root with Docker using Linux containers.
 The fixture builds the upstream 20251205 archive with its pinned SHA-256 and

@@ -194,7 +194,7 @@ export class ScoplenTerminalElement extends HTMLElementBase {
     xtermStyles.href = new URL("./xterm.css", import.meta.url).href;
     const style = document.createElement("style");
     style.textContent =
-      ":host{display:block;contain:content;background:var(--scoplen-terminal-background,#111827);color:#f3f4f6;min-height:4rem;position:relative;overflow:hidden}:host(:focus-visible){outline:2px solid #60a5fa;outline-offset:2px}.terminal-host{height:100%;width:100%;min-height:inherit}.terminal-host[hidden]{display:none}.fallback-output{box-sizing:border-box;height:100%;min-height:inherit;margin:0;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:.75rem;font:14px/1.45 ui-monospace,SFMono-Regular,Consolas,monospace}.broadcast-indicator{position:absolute;right:.5rem;top:.5rem;border:1px solid #fbbf24;background:#422006;color:#fde68a;padding:.125rem .375rem;font:600 11px/1.4 ui-sans-serif,system-ui,sans-serif;letter-spacing:.02em}.broadcast-indicator[hidden]{display:none}.xterm{height:100%;width:100%;min-height:inherit}.xterm .xterm-viewport{background-color:transparent!important}";
+      ":host{display:block;contain:content;background:var(--scoplen-terminal-background,#111827);color:#f3f4f6;min-height:4rem;position:relative;overflow:hidden}:host(:focus-visible){outline:2px solid #60a5fa;outline-offset:2px}.terminal-host{height:100%;width:100%;min-height:inherit;overflow:auto}.terminal-host[hidden]{display:none}.fallback-output{box-sizing:border-box;height:100%;min-height:inherit;margin:0;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:.75rem;font:14px/1.45 ui-monospace,SFMono-Regular,Consolas,monospace}.broadcast-indicator{position:absolute;right:.5rem;top:.5rem;border:1px solid #fbbf24;background:#422006;color:#fde68a;padding:.125rem .375rem;font:600 11px/1.4 ui-sans-serif,system-ui,sans-serif;letter-spacing:.02em}.broadcast-indicator[hidden]{display:none}.xterm{height:100%;width:100%;min-height:inherit}.xterm .xterm-viewport{background-color:transparent!important}";
     this.terminalHost = document.createElement("div");
     this.terminalHost.className = "terminal-host";
     this.terminalHost.setAttribute("part", "terminal");
@@ -652,7 +652,14 @@ export class ScoplenTerminalElement extends HTMLElementBase {
       terminal.loadAddon(this.serializeAddon);
       terminal.options.disableStdin = this._readOnly;
       this.terminalDisposables = [
+        terminal.parser.registerCsiHandler({ prefix: "?", final: "h" }, (params) => {
+          if (params.includes(3)) terminal.options.windowOptions = { setWinLines: true };
+          return false;
+        }),
         terminal.onResize(({ cols, rows }) => {
+          // An explicit wide-mode request can start at any width, but startup
+          // resets from programs such as GNU Screen must preserve a fitted pane.
+          terminal.options.windowOptions = { setWinLines: cols === 80 || cols === 132 };
           this.dispatchEvent(new CustomEvent<TerminalSize>("terminal-resize", { detail: { columns: cols, rows } }));
         }),
         terminal.onData((data) => {
@@ -731,6 +738,8 @@ export class ScoplenTerminalElement extends HTMLElementBase {
       ...this._profile,
       allowProposedApi: true,
       screenReaderMode: true,
+      // xterm 6 uses this option for the VT100 80/132-column switch (DECCOLM).
+      windowOptions: { setWinLines: true },
       scrollOnUserInput: true,
       logLevel: "off",
     };
