@@ -319,3 +319,12 @@ recording against the same screens. Emacs can redraw differently between keys.
 ```bash
 pnpm --filter @scoplen/terminal test test/emacs-compatibility.test.ts
 ```
+
+The Midnight Commander case opens a file in each pane with F3. It checks both
+files in the built-in viewer, returns to the panels and exits to the original
+shell. Set `SCOPLEN_TEST_RECORD_MC=1` to replay a fresh OpenSSH session. Each
+recording carries its own container hostname in the terminal's directory reports.
+
+```bash
+pnpm --filter @scoplen/terminal test test/mc-compatibility.test.ts
+```

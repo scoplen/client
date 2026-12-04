@@ -1,0 +1,38 @@
+{
+  "columns": 64,
+  "rows": 8,
+  "phases": [
+    {
+      "input": "",
+      "output": "shell> "
+    },
+    {
+      "input": "mc -a -b -d -u /tmp/w/left /tmp/w/right\r",
+      "output": "mc -a -b -d -u /tmp/w/left /tmp/w/right\r\n\u001b[?1049h\u001b[22;0;0t\u001b[1;8r\u001b[4l\u001b[8;1H\u001b(B\u001b[m\u001b[37m\u001b[40m\u001b(B\u001b[m\u001b[39;49m\r\u001b[K\r\u001b[?1049l\u001b[23;0;0t\u001b[?2004h\u001b]7;file://b3eb5e82c3bf/tmp/w/left\u001b\\\u001b]7;file://b3eb5e82c3bf/tmp/w/left\u001b\\\u001b]7;file://b3eb5e82c3bf/tmp/w/left\u001b\\\u001b[?1049h\u001b[22;0;0t\u001b[1;8r\u001b[4l\u001b[?1h\u001b=\u001b(B\u001b[m\u001b[39m\u001b[49m\u001b[1;8r\u001b[H\u001b[2J\u001b[1;1H\u001b[30m\u001b[47m  Left     File     Command     Options     Right\u001b[K\r\n\u001b[39m\u001b[49m+<-\u001b[30m\u001b[47m /tmp/w/left \u001b[39m\u001b[49m----------.[^]>++<- /tmp/w/right ---------.[^]>+\u001b[3;1H|.n  Name   | Size |Modify time||.n  Name   | Size |Modify time|\u001b[4;1H|\u001b[30m\u001b[47m/..        |P--DIR|an  1  2000\u001b[39m\u001b[49m||/..\u001b[8C|P--DIR|an  1  2000|\u001b[5;1H| first.txt |    19|an  1  2000|| second.txt|    20|an  1  2000|\u001b[6;1H|\u001b[11C|\u001b[6C|\u001b[11C||\u001b[11C|\u001b[6C|\u001b[11C|\u001b[7;1H+------------------------------++------------------------------+\u001b[8;2H1\u001b[30m\u001b[47mHelp \u001b[39m\u001b[49m 2\u001b[30m\u001b[47mMenu \u001b[39m\u001b[49m 3\u001b[30m\u001b[47mView \u001b[39m\u001b[49m 4\u001b[30m\u001b[47mEdit \u001b[39m\u001b[49m 5\u001b[30m\u001b[47mCopy \u001b[39m\u001b[49m 6\u001b[30m\u001b[47mRe~ov\u001b[39m\u001b[49m 7\u001b[30m\u001b[47mMkdir\u001b[39m\u001b[49m 8\u001b[30m\u001b[47mDe~te\u001b[39m\u001b[49m 9\u001b[30m\u001b[47mPu~Dn"
+    },
+    {
+      "input": "\u001bOB\u001bOR",
+      "output": "\u001b[6;32H\u001b[1;1H/tmp/w/left/first.txt      \u001b[5C       19/19     \u001b[11C100%\u001b[2;1H\u001b[39m\u001b[49mleft file contents\u001b[K\r\n\u001b[K\n\u001b[K\n\u001b[K\n\u001b[K\n\u001b[K\u001b[8;10H\u001b[30m\u001b[47mUn~ap\u001b[39m\u001b[49m 3\u001b[30m\u001b[47mQuit \u001b[39m\u001b[49m 4\u001b[30m\u001b[47mHex  \u001b[39m\u001b[49m 5\u001b[30m\u001b[47mGoto \u001b[39m\u001b[49m 6\u001b[30m\u001b[47m     \u001b[39m\u001b[49m 7\u001b[30m\u001b[47mSe~ch\u001b[39m\u001b[49m 8\u001b[30m\u001b[47mRaw  \u001b[39m\u001b[49m 9\u001b[30m\u001b[47mFo~at"
+    },
+    {
+      "input": "\u001b[21~",
+      "output": "\u001b]7;file://b3eb5e82c3bf/tmp/w/left\u001b\\\u001b[1;1H  Left     File     Command\u001b[5COptions     Right\u001b[K\r\n\u001b[39m\u001b[49m+<-\u001b[30m\u001b[47m /tmp/w/left \u001b[39m\u001b[49m----------.[^]>++<- /tmp/w/right ---------.[^]>+\u001b[3;1H|.n  Name   | Size |Modify time||.n  Name   | Size |Modify time|\u001b[4;1H|/..\u001b[8C|P--DIR|an  1  2000||/..\u001b[8C|P--DIR|an  1  2000|\u001b[5;1H|\u001b[30m\u001b[47m first.txt |    19|an  1  2000\u001b[39m\u001b[49m|| second.txt|    20|an  1  2000|\u001b[6;1H|\u001b[11C|\u001b[6C|\u001b[11C||\u001b[11C|\u001b[6C|\u001b[11C|\u001b[7;1H+--- 19 B ---------------------++------------------------------+\u001b[8;10H\u001b[30m\u001b[47mMenu \u001b[39m\u001b[49m 3\u001b[30m\u001b[47mView \u001b[39m\u001b[49m 4\u001b[30m\u001b[47mEdit \u001b[39m\u001b[49m 5\u001b[30m\u001b[47mCopy \u001b[39m\u001b[49m 6\u001b[30m\u001b[47mRe~ov\u001b[39m\u001b[49m 7\u001b[30m\u001b[47mMkdir\u001b[39m\u001b[49m 8\u001b[30m\u001b[47mDe~te\u001b[39m\u001b[49m 9\u001b[30m\u001b[47mPu~Dn"
+    },
+    {
+      "input": "\t\u001bOB\u001bOR",
+      "output": "\u001b[6;32H\u001b]7;file://b3eb5e82c3bf/tmp/w/right\u001b\\\u001b[1;1H/tmp/w/right/second.txt    \u001b[5C       20/20     \u001b[11C100%\u001b[2;1H\u001b[39m\u001b[49mright file contents\u001b[K\r\n\u001b[K\n\u001b[K\n\u001b[K\n\u001b[K\n\u001b[K\u001b[8;10H\u001b[30m\u001b[47mUn~ap\u001b[39m\u001b[49m 3\u001b[30m\u001b[47mQuit \u001b[39m\u001b[49m 4\u001b[30m\u001b[47mHex  \u001b[39m\u001b[49m 5\u001b[30m\u001b[47mGoto \u001b[39m\u001b[49m 6\u001b[30m\u001b[47m     \u001b[39m\u001b[49m 7\u001b[30m\u001b[47mSe~ch\u001b[39m\u001b[49m 8\u001b[30m\u001b[47mRaw  \u001b[39m\u001b[49m 9\u001b[30m\u001b[47mFo~at"
+    },
+    {
+      "input": "\u001b[21~",
+      "output": "\u001b]7;file://b3eb5e82c3bf/tmp/w/right\u001b\\\u001b[1;1H  Left     File     Command\u001b[5COptions     Right\u001b[K\r\n\u001b[39m\u001b[49m+<- /tmp/w/left ----------.[^]>++<-\u001b[30m\u001b[47m /tmp/w/right \u001b[39m\u001b[49m---------.[^]>+\u001b[3;1H|.n  Name   | Size |Modify time||.n  Name   | Size |Modify time|\u001b[4;1H|/..\u001b[8C|P--DIR|an  1  2000||/..\u001b[8C|P--DIR|an  1  2000|\u001b[5;1H| first.txt |    19|an  1  2000||\u001b[30m\u001b[47m second.txt|    20|an  1  2000\u001b[39m\u001b[49m|\u001b[6;1H|\u001b[11C|\u001b[6C|\u001b[11C||\u001b[11C|\u001b[6C|\u001b[11C|\u001b[7;1H+--- 19 B ---------------------++--- 20 B ---------------------+\u001b[8;10H\u001b[30m\u001b[47mMenu \u001b[39m\u001b[49m 3\u001b[30m\u001b[47mView \u001b[39m\u001b[49m 4\u001b[30m\u001b[47mEdit \u001b[39m\u001b[49m 5\u001b[30m\u001b[47mCopy \u001b[39m\u001b[49m 6\u001b[30m\u001b[47mRe~ov\u001b[39m\u001b[49m 7\u001b[30m\u001b[47mMkdir\u001b[39m\u001b[49m 8\u001b[30m\u001b[47mDe~te\u001b[39m\u001b[49m 9\u001b[30m\u001b[47mPu~Dn"
+    },
+    {
+      "input": "\u001b[21~",
+      "output": "\u001b[6;64H\u001b[1;1H\u001b[39m\u001b[49m\u001b[K\n\u001b[K\n\u001b[K\n\u001b[K\n\u001b[K\n\u001b[K\n\u001b[K\u001b[8;2H\u001b[K\u001b[1;64H\u001b[?2004l\u001b[?1l\u001b>\u001b[8;1H\u001b(B\u001b[m\u001b[39;49m\r\u001b[K\r\u001b[?1049l\u001b[23;0;0t\u001b[39;49m\r\nshell> "
+    },
+    {
+      "input": "test \"$BEFORE\" = \"$$\" && echo resumed\r",
+      "output": "test \"$BEFORE\" = \"$$\" && echo resumed\r\nresumed\r\nshell> "
+    }
+  ]
+}
