@@ -360,6 +360,11 @@ six screens. It checks the border and centered frame at both widths, the
 letters at the margins after autowrap and scrolling, cursor controls within
 CSI sequences, and coordinates with leading zeros.
 
+The tab-stop page of **Test of screen features** clears the default tab stops,
+sets stops at three-column intervals and clears every other one. The check
+compares the tab-separated row to the space-separated reference. Both have
+markers at columns 7, 13 and every sixth column through 79.
+
 Run from the client repository root with Docker using Linux containers.
 The fixture builds the upstream 20251205 archive with its pinned SHA-256 and
 starts the SSH session with a temporary key in a network-isolated container.

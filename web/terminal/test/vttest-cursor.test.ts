@@ -157,6 +157,19 @@ it("reports the actual column mode after fitting and restoring different grids",
   }
 });
 
+it("moves between configured tab stops and falls back to the right margin", async () => {
+  let replies = "";
+  terminal.sink = (bytes) => {
+    replies += decoder.decode(bytes);
+  };
+  emit(encoder.encode("\x1b[3g\x1b[1;7H\x1bH\x1b[1;13H\x1bH\x1b[1;19H\x1bH"));
+  // Clear column 13. Parameters 1 and 2 leave the horizontal stop at 7 intact.
+  emit(encoder.encode("\x1b[1;13H\x1b[0g\x1b[1;7H\x1b[1g\x1b[2g"));
+  emit(encoder.encode("\x1b[3;1H\t\x1b[6n\t\x1b[6n\t\x1b[6n\x1b[2Z\x1b[6n"));
+  await terminal.serialize();
+  await vi.waitFor(() => expect(replies).toBe("\x1b[3;7R\x1b[3;19R\x1b[3;80R\x1b[3;7R"));
+});
+
 type Visit = (keys: string, marker: string, expectedColumns?: number) => Promise<string>;
 
 async function withVttest(run: (visit: Visit) => Promise<void>) {
@@ -318,6 +331,27 @@ if (process.env.SCOPLEN_TEST_VTTEST === "1") {
       ...blank(15),
       "Push <RETURN>",
       ...blank(4),
+    ]);
+  });
+
+  it("aligns tab-separated columns in the upstream screen-features menu", { timeout: 180_000 }, async () => {
+    let screen = "";
+    await withVttest(async (visit) => {
+      await visit("2\r", "Push <RETURN>");
+      screen = await visit("\r", "Push <RETURN>");
+      // The remaining prompts alternate widths four times, then stay at 80.
+      for (const width of [132, 80, 132, 80]) await visit("\r", "Push <RETURN>", width);
+      for (let page = 0; page < 9; page++) await visit("\r", "Push <RETURN>");
+      await visit("\r", "Test of terminal reports");
+    });
+    const columns = " " + "     *".repeat(13);
+    expect(screen.split("\n")).toEqual([
+      columns,
+      columns,
+      "",
+      "Test of TAB setting/resetting. These two lines",
+      "should look the same. Push <RETURN>",
+      ...Array<string>(19).fill(""),
     ]);
   });
 }
