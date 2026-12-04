@@ -18,7 +18,7 @@ const build = [
   "rm -r /tmp/vttest-20251205 /tmp/vttest.tgz",
   "apk del .vttest-build",
 ].join(" && ");
-const session = "stty rows 24 cols 80 && TERM=xterm-256color LC_ALL=C exec vttest 24x80.80";
+const session = "stty rows 24 cols 80 && TERM=xterm-256color LC_ALL=C exec vttest 24x80.132";
 
 await withSshPty("vttest", build, session, async (child, done) => {
   process.stdin.pipe(child.stdin);

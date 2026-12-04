@@ -76,7 +76,88 @@ it("clamps relative cursor movement to the edges of an 80-column page", async ()
   expect(rows[23]).toBe("4" + " ".repeat(78) + "3");
 });
 
-type Visit = (keys: string, marker: string) => Promise<string>;
+it("executes cursor controls inside CSI and parses coordinates with leading zeros", async () => {
+  let replies = "";
+  terminal.sink = (bytes) => {
+    replies += decoder.decode(bytes);
+  };
+  // BS moves left before CUF moves two columns right. CR resets the column
+  // before CUF completes, and VT advances a row before CUU completes.
+  emit(encoder.encode("\x1b[00000004;00000003H\x1b[2\bC\x1b[6n\x1b[\r8C\x1b[6n\x1b[1\vA\x1b[6n"));
+  await terminal.serialize();
+  await vi.waitFor(() => expect(replies).toBe("\x1b[4;4R\x1b[4;9R\x1b[4;9R"));
+});
+
+it("switches between 80 and 132 columns, clears the page and homes the cursor", async () => {
+  const columns: number[] = [];
+  terminal.addEventListener("terminal-resize", (event) => columns.push(event.detail.columns));
+  let copied = "";
+  terminal.clipboard = {
+    readText: async () => "",
+    writeText: async (text) => {
+      copied = text;
+    },
+  };
+  emit(encoder.encode("\x1b[24;80Hold\x1b[?3hwide\x1b[1;132HZ"));
+  expect((await terminal.serialize()).columns).toBe(132);
+  await terminal.copyAll();
+  expect(copied.trimEnd()).toBe("wide" + " ".repeat(127) + "Z");
+  emit(encoder.encode("\x1b[?3lshort\x1b[8;40;180t\x1b[36t"));
+  const snapshot = await terminal.serialize();
+  expect([snapshot.columns, snapshot.rows]).toEqual([80, 24]);
+  await terminal.copyAll();
+  expect(copied.trimEnd()).toBe("short");
+  expect(columns).toEqual([132, 80]);
+});
+
+it("keeps an ordinary pane width on a grouped reset and accepts a subsequent wide-mode request", async () => {
+  const source = terminal.source;
+  terminal.source = null;
+  await terminal.restore({ version: 1, columns: 64, rows: 8, data: "" });
+  terminal.source = source;
+  let copied = "";
+  terminal.clipboard = {
+    readText: async () => "",
+    writeText: async (text) => {
+      copied = text;
+    },
+  };
+  emit(encoder.encode("\x1b[3;6r\x1b[?6h\x1b[?3;6lX"));
+  expect((await terminal.serialize()).columns).toBe(64);
+  await terminal.copyAll();
+  expect(copied.trimEnd()).toBe("X");
+  emit(encoder.encode("\x1b[?3h"));
+  expect((await terminal.serialize()).columns).toBe(132);
+  emit(encoder.encode("\x1b[?3l"));
+  expect((await terminal.serialize()).columns).toBe(80);
+});
+
+it("reports the actual column mode after fitting and restoring different grids", async () => {
+  let reply = "";
+  const source = terminal.source;
+  const sink = (bytes: TerminalBytes) => {
+    reply += decoder.decode(bytes);
+  };
+  terminal.sink = sink;
+  async function report(sequence: string, state: number) {
+    reply = "";
+    emit(encoder.encode(sequence + "\x1b[?3$p"));
+    await terminal.serialize();
+    await vi.waitFor(() => expect(reply).toBe("\x1b[?3;" + state + "$y"));
+  }
+  await report("", 2);
+  await report("\x1b[?3h", 1);
+  for (const width of [64, 80]) {
+    terminal.source = null;
+    terminal.sink = null;
+    await terminal.restore({ version: 1, columns: width, rows: 24, data: "" });
+    terminal.source = source;
+    terminal.sink = sink;
+    await report(width === 64 ? "\x1b[?3;4l" : "", width === 64 ? 0 : 2);
+  }
+});
+
+type Visit = (keys: string, marker: string, expectedColumns?: number) => Promise<string>;
 
 async function withVttest(run: (visit: Visit) => Promise<void>) {
   const runner = spawn(process.execPath, ["scripts/run-vttest.mjs"], { stdio: ["pipe", "pipe", "inherit"] });
@@ -86,17 +167,29 @@ async function withVttest(run: (visit: Visit) => Promise<void>) {
   });
   let freshOutput = "";
   let copied = "";
-  async function visit(keys: string, marker: string) {
+  async function visit(keys: string, marker: string, expectedColumns = 80) {
     freshOutput = "";
     if (keys) await terminal.send(encoder.encode(keys));
     const deadline = Date.now() + 120_000;
     for (;;) {
       // Successive pages can display the same prompt and even the same picture.
       const wroteMarker = freshOutput.includes(marker);
-      await terminal.serialize();
+      const snapshot = await terminal.serialize();
       await terminal.copyAll();
-      const screen = copied.replaceAll("\r\n", "\n").split("\n").slice(-24).join("\n");
-      if (wroteMarker && screen.includes(marker)) return screen;
+      // Copy joins soft-wrapped rows. The fixture runs in the C locale and
+      // prints one cell per ASCII character, so split those logical lines.
+      const chunks = new RegExp(".{1," + snapshot.columns + "}", "g");
+      const screen = copied
+        .replaceAll("\r\n", "\n")
+        .split("\n")
+        .flatMap((line) => line.match(chunks) ?? [""])
+        .slice(-snapshot.rows)
+        .map((line) => line.trimEnd())
+        .join("\n");
+      if (wroteMarker && screen.includes(marker)) {
+        expect([snapshot.columns, snapshot.rows]).toEqual([expectedColumns, 24]);
+        return screen;
+      }
       if (runner.exitCode !== null || runner.signalCode !== null || Date.now() >= deadline) {
         throw new Error("vttest did not display " + marker + "\n" + screen);
       }
@@ -151,39 +244,80 @@ if (process.env.SCOPLEN_TEST_VTTEST === "1") {
     },
   );
 
-  it("renders the complete vttest cursor-movement frame at 80 columns", { timeout: 180_000 }, async () => {
-    const stars = "*".repeat(80);
-    const plus = "*" + "+".repeat(78) + "*";
-    const empty = "*+" + " ".repeat(76) + "+*";
-    const side = "*+" + " ".repeat(8);
-    const end = " ".repeat(8) + "+*";
-    const frame = side + "E".repeat(60) + end;
-    const message = (text: string) => side + "E " + text.padEnd(56) + " E" + end;
-    const gap = Array<string>(6).fill(empty);
-    const expected = [
-      stars,
-      plus,
-      ...gap,
-      frame,
-      message(""),
-      message("The screen should be cleared,  and have an unbroken bor-"),
-      message("der of *'s and +'s around the edge,   and exactly in the"),
-      message("middle  there should be a frame of E's around this  text"),
-      message("with  one (1) free position around it.    Push <RETURN>"),
-      message(""),
-      frame,
-      ...gap,
-      plus,
-      stars,
-    ];
+  it("renders all six upstream cursor-movement screens at their requested widths", { timeout: 180_000 }, async () => {
+    function expectedFrame(width: number) {
+      const stars = "*".repeat(width);
+      const plus = "*" + "+".repeat(width - 2) + "*";
+      const empty = "*+" + " ".repeat(width - 4) + "+*";
+      const side = "*+" + " ".repeat((width - 64) / 2);
+      const end = " ".repeat((width - 64) / 2) + "+*";
+      const frame = side + "E".repeat(60) + end;
+      const message = (text: string) => side + "E " + text.padEnd(56) + " E" + end;
+      const gap = Array<string>(6).fill(empty);
+      return [
+        stars,
+        plus,
+        ...gap,
+        frame,
+        message(""),
+        message("The screen should be cleared,  and have an unbroken bor-"),
+        message("der of *'s and +'s around the edge,   and exactly in the"),
+        message("middle  there should be a frame of E's around this  text"),
+        message("with  one (1) free position around it.    Push <RETURN>"),
+        message(""),
+        frame,
+        ...gap,
+        plus,
+        stars,
+      ];
+    }
     const frames: string[] = [];
+    const wraps: string[] = [];
+    let controls = "";
+    let zeros = "";
     await withVttest(async (visit) => {
-      // Both vttest widths are fixed at 80 in this PTY.
       frames.push(await visit("1\r", "Push <RETURN>"));
-      frames.push(await visit("\r", "Push <RETURN>"));
-      for (let page = 0; page < 4; page++) await visit("\r", "Push <RETURN>");
+      frames.push(await visit("\r", "Push <RETURN>", 132));
+      for (const width of [80, 132]) wraps.push(await visit("\r", "Push <RETURN>", width));
+      controls = await visit("\r", "Push <RETURN>");
+      zeros = await visit("\r", "Push <RETURN>");
       await visit("\r", "Test of terminal reports");
     });
-    for (const screen of frames) expect(screen.split("\n")).toEqual(expected);
+    for (const [index, width] of [80, 132].entries()) {
+      expect(frames[index]!.split("\n")).toEqual(expectedFrame(width));
+    }
+    const blank = (count: number) => Array<string>(count).fill("");
+    for (const [index, width] of [80, 132].entries()) {
+      expect(wraps[index]!.split("\n")).toEqual([
+        "Test of autowrap, mixing control and print characters.",
+        "The left/right margins should have letters in order:",
+        ...Array.from("IJKLMNOPQRSTUVWXYZ", (letter) => letter + " ".repeat(width - 2) + letter.toLowerCase()),
+        "",
+        "Push <RETURN>",
+        "",
+        "",
+      ]);
+    }
+    expect(controls.split("\n")).toEqual([
+      "Test of cursor-control characters inside ESC sequences.",
+      "Below should be four identical lines:",
+      "",
+      "A B C D E F G H I",
+      "A B C D E F G H I",
+      "A B C D E F G H I",
+      "A B C D E F G H I",
+      "",
+      "Push <RETURN>",
+      ...blank(15),
+    ]);
+    expect(zeros.split("\n")).toEqual([
+      "Test of leading zeros in ESC sequences.",
+      'Two lines below you should see the sentence "This is a correct sentence".',
+      "",
+      "This is a correct sentence",
+      ...blank(15),
+      "Push <RETURN>",
+      ...blank(4),
+    ]);
   });
 }
