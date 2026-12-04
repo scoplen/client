@@ -11,8 +11,10 @@ const image = "linuxserver/openssh-server@sha256:46f115de7c251558297e7e87566fc3f
 export async function recordProgram({ program, pkg, prepare = [], checkpoints }) {
   const name = "scoplen-" + program + "-" + randomUUID();
   const fixture = new URL("../test/fixtures/" + program + ".json", import.meta.url);
-  const update = process.argv[2] === "--write";
-  if (process.argv.length !== (update ? 3 : 2)) throw new Error("usage: node record-" + program + ".mjs [--write]");
+  const mode = process.argv[2];
+  if (process.argv.length > 3 || (mode !== undefined && mode !== "--write" && mode !== "--stdout")) {
+    throw new Error("usage: node record-" + program + ".mjs [--write|--stdout]");
+  }
 
   function docker(args, input) {
     return execFileSync("docker", args, { encoding: "utf8", input, timeout: 120_000 });
@@ -105,7 +107,8 @@ export async function recordProgram({ program, pkg, prepare = [], checkpoints })
     }
     assert.equal(await result, 0, "SSH session did not exit normally");
     const actual = JSON.stringify({ columns: 64, rows: 8, phases }, null, 2) + "\n";
-    if (update) writeFileSync(fixture, actual);
+    if (mode === "--write") writeFileSync(fixture, actual);
+    else if (mode === "--stdout") process.stdout.write(actual);
     else {
       assert.equal(actual, readFileSync(fixture, "utf8"), program + " PTY recording changed");
       process.stdout.write(program + " recording matches all " + phases.length + " PTY checkpoints.\n");

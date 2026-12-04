@@ -262,11 +262,12 @@ on a fresh checkout.
 The compatibility tests replay recordings from a 64-column, 8-row OpenSSH PTY
 through the public terminal element. The `less` case checks paging with Space
 and quitting with `q`. The Vim case replaces the first line, saves with `:wq`,
-and reads the edited file from the shell. Both cases check that the original
-shell is still running. Run them from the client repository root.
+and reads the edited file from the shell. The tmux case switches panes, sends
+input to the active pane, and checks that detaching and reattaching retain
+its output. Each case checks that the original shell is still running.
 
 ```bash
-pnpm --filter @scoplen/terminal test test/less-compatibility.test.ts test/vim-compatibility.test.ts
+pnpm --filter @scoplen/terminal test
 ```
 
 Compare the fixtures with fresh recordings.
@@ -274,6 +275,16 @@ Compare the fixtures with fresh recordings.
 ```bash
 node web/terminal/scripts/record-less.mjs
 node web/terminal/scripts/record-vim.mjs
+```
+
+Run the tmux test with `SCOPLEN_TEST_RECORD_TMUX=1` to also replay a fresh
+OpenSSH recording through the same screen assertions. Tmux can emit different
+control sequences when redraws overlap.
+
+```powershell
+$env:SCOPLEN_TEST_RECORD_TMUX = "1"
+pnpm --filter @scoplen/terminal test test/tmux-compatibility.test.ts
+Remove-Item Env:SCOPLEN_TEST_RECORD_TMUX
 ```
 
 Recording requires Docker with Linux containers and access to the pinned base
