@@ -23,6 +23,7 @@ import {
 } from "./types";
 import { TerminalImeCompositionBridge } from "./ime";
 import { Unicode15Provider } from "./unicode15";
+import { installCursorReports } from "./cursor-reports";
 
 export const TERMINAL_TAG_NAME = "scoplen-terminal";
 export const DEFAULT_MAX_OUTPUT_BYTES = 1024 * 1024;
@@ -158,6 +159,7 @@ export class ScoplenTerminalElement extends HTMLElementBase {
   private searchAddon: SearchAddon | null = null;
   private fitAddon: FitAddon | null = null;
   private serializeAddon: SerializeAddon | null = null;
+  private cursorReports: ReturnType<typeof installCursorReports> | null = null;
   private readonly flushWaiters = new Set<(error: Error) => void>();
   private restoring = false;
   private _readOnly = false;
@@ -268,6 +270,7 @@ export class ScoplenTerminalElement extends HTMLElementBase {
     try {
       await this.flushTerminal();
       terminal.reset();
+      this.cursorReports?.reset();
       terminal.resize(snapshot.columns, snapshot.rows);
       this.outputBytes = toBinary(snapshot.data).slice(-this._maxOutputBytes);
       terminal.write(snapshot.data);
@@ -640,6 +643,7 @@ export class ScoplenTerminalElement extends HTMLElementBase {
       terminal.unicode.activeVersion = "15";
       terminal.open(this.terminalHost);
       this.terminal = terminal;
+      this.cursorReports = installCursorReports(terminal);
       this.searchAddon = new SearchAddon();
       terminal.loadAddon(this.searchAddon);
       this.fitAddon = new FitAddon();
@@ -704,6 +708,8 @@ export class ScoplenTerminalElement extends HTMLElementBase {
     this.flushWaiters.clear();
     this.serializeAddon?.dispose();
     this.serializeAddon = null;
+    this.cursorReports?.dispose();
+    this.cursorReports = null;
     if (typeof cancelAnimationFrame === "function") cancelAnimationFrame(this.fitFrame);
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
@@ -737,7 +743,9 @@ export class ScoplenTerminalElement extends HTMLElementBase {
     if (this.terminal) {
       // xterm's options object also exposes constructor-only dimensions such as
       // `cols` and `rows`; copying it back would make a profile update throw.
+      const previousScrollback = this.terminal.options.scrollback;
       this.terminal.options = { ...this._profile };
+      if (this.terminal.options.scrollback !== previousScrollback) this.cursorReports?.reset();
       // A new font or size changes how many cells fit.
       this.scheduleFit();
     }

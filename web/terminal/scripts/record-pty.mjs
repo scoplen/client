@@ -1,33 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 import assert from "node:assert/strict";
-import { spawn, execFileSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import process from "node:process";
 import { URL } from "node:url";
-
-const image = "linuxserver/openssh-server@sha256:46f115de7c251558297e7e87566fc3fc08544b63e55502b5cf294454db5d29d1";
+import { withSshPty } from "./ssh-pty.mjs";
 
 export async function recordProgram({ program, pkg, prepare = [], checkpoints }) {
-  const name = "scoplen-" + program + "-" + randomUUID();
   const fixture = new URL("../test/fixtures/" + program + ".json", import.meta.url);
   const mode = process.argv[2];
   if (process.argv.length > 3 || (mode !== undefined && mode !== "--write" && mode !== "--stdout")) {
     throw new Error("usage: node record-" + program + ".mjs [--write|--stdout]");
   }
 
-  function docker(args, input) {
-    return execFileSync("docker", args, { encoding: "utf8", input, timeout: 120_000 });
-  }
-
-  const setup = [
-    "set -eu",
-    "for i in $(seq 1 60); do if [ -s /config/ssh_host_keys/ssh_host_ed25519_key.pub ] && [ -f /config/.ssh/authorized_keys ]; then break; fi; sleep 1; done",
-    "ssh-keygen -q -t ed25519 -N '' -f /tmp/recording-key",
-    "cat /tmp/recording-key.pub >> /config/.ssh/authorized_keys",
-    "printf '[127.0.0.1]:2222 ' > /tmp/recording-host",
-    "cut -d ' ' -f 1,2 /config/ssh_host_keys/ssh_host_ed25519_key.pub >> /tmp/recording-host",
-  ].join("\n");
   const session = [
     "set -eu",
     "stty rows 8 cols 64",
@@ -39,45 +23,7 @@ export async function recordProgram({ program, pkg, prepare = [], checkpoints })
     "exec /bin/bash --noprofile --norc --noediting -i",
   ].join("\n");
 
-  let container;
-  let tagged = false;
-  try {
-    // Install the signed Alpine package before starting the network-isolated SSH fixture.
-    docker(["build", "-q", "-t", name, "-"], "FROM " + image + "\nRUN apk add --no-cache " + pkg + "\n");
-    tagged = true;
-    container = docker(["run", "-d", "--rm", "--network", "none", "-e", "USER_NAME=scoplen", name]).trim();
-    docker(["exec", container, "sh", "-c", setup]);
-    const client = [
-      "ssh",
-      "-F",
-      "/dev/null",
-      "-p",
-      "2222",
-      "-i",
-      "/tmp/recording-key",
-      "-o",
-      "IdentitiesOnly=yes",
-      "-o",
-      "BatchMode=yes",
-      "-o",
-      "StrictHostKeyChecking=yes",
-      "-o",
-      "UserKnownHostsFile=/tmp/recording-host",
-      "-o",
-      "HostKeyAlgorithms=ssh-ed25519",
-      "-o",
-      "ConnectionAttempts=10",
-      "-o",
-      "LogLevel=ERROR",
-    ];
-    const proc = spawn("docker", ["exec", "-i", container, ...client, "-tt", "scoplen@127.0.0.1", session], {
-      stdio: ["pipe", "pipe", "inherit"],
-      timeout: 45_000,
-    });
-    const result = new Promise((resolve, reject) => {
-      proc.once("error", reject);
-      proc.once("close", resolve);
-    });
+  await withSshPty(program, "RUN apk add --no-cache " + pkg, session, async (proc, result) => {
     proc.stdout.setEncoding("latin1");
     const stream = proc.stdout[Symbol.asyncIterator]();
     let pending = "";
@@ -113,11 +59,5 @@ export async function recordProgram({ program, pkg, prepare = [], checkpoints })
       assert.equal(actual, readFileSync(fixture, "utf8"), program + " PTY recording changed");
       process.stdout.write(program + " recording matches all " + phases.length + " PTY checkpoints.\n");
     }
-  } finally {
-    try {
-      if (container) docker(["rm", "-fv", container]);
-    } finally {
-      if (tagged) docker(["image", "rm", name]);
-    }
-  }
+  });
 }

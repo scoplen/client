@@ -27,6 +27,12 @@ rendering. xterm.js owns terminal parsing, ANSI state, cursor, selection, and
 scrollback rows. The byte cap is independent of the xterm row cap so a caller
 can bound transport memory even when a profile keeps a larger scrollback.
 
+xterm 6 exposes the cursor row relative to the page. To answer VT100 DSR 6 in
+origin mode, the element observes the scrolling margins through xterm's parser
+API and reports the row relative to the active buffer's top margin. The reply
+uses xterm's input path. Buffer changes, resize, scrollback changes and resets
+follow xterm's margin lifetime.
+
 ## Lifecycle
 
 1. `connectedCallback` creates xterm.js, registers and selects the Unicode 15
@@ -83,10 +89,9 @@ emulator and does not claim full-screen program compatibility.
 
 ## Capability boundaries
 
-This slice intentionally leaves WebGL,
-inline image protocols, cross-platform IME verification, and the
-`vttest`/`esctest` compatibility suite for later C4 outcomes. The package does
-not describe those capabilities as available through a hidden fallback.
+WebGL, inline image protocols and cross-platform IME verification remain open.
+The live `vttest` gate covers VT100 Device Status Reports. The remaining
+`vttest` menus and `esctest` conformance runs are outstanding C4 outcomes.
 
 Unicode widths come from checked-in Unicode 15.0.0 UCD intervals with no additional
 runtime dependency. The provider preserves

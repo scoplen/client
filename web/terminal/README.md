@@ -228,7 +228,7 @@ The following are deliberately not claimed by this slice:
 - WebGL renderer;
 - SIXEL and iTerm2 image protocols;
 - IME behavior verified on every desktop platform;
-- `vttest` and `esctest` conformance runs.
+- the complete `vttest` and `esctest` suites.
 
 The xterm.js core can render an accessible DOM surface with screen-reader mode
 enabled. If a host cannot initialize the renderer, the element keeps the
@@ -336,4 +336,27 @@ session against the same screens.
 
 ```bash
 pnpm --filter @scoplen/terminal test test/htop-compatibility.test.ts
+```
+
+### VT100 status and cursor-position reports
+
+The live check opens an 80-column, 24-row OpenSSH PTY and selects **Test of
+terminal reports → Device Status Report** in upstream `vttest`. The public
+terminal element sends its replies back to the running program.
+
+| Request | Expected reply |
+| --- | --- |
+| Terminal status (DSR 5) | `CSI 0 n` |
+| Cursor at row 5, column 1 with page-relative addressing | `CSI 5 ; 1 R` |
+| Cursor at row 5, column 1 in a scrolling region starting on page row 4, with origin mode enabled | `CSI 5 ; 1 R` |
+
+Run from the client repository root with Docker using Linux containers.
+The fixture builds the upstream 20251205 archive with its pinned SHA-256 and
+starts the SSH session with a temporary key in a network-isolated container.
+[Upstream release archive](https://invisible-island.net/archives/vttest/vttest-20251205.tgz)
+
+```powershell
+$env:SCOPLEN_TEST_VTTEST = "1"
+pnpm --filter @scoplen/terminal test test/vttest-cursor.test.ts
+Remove-Item Env:SCOPLEN_TEST_VTTEST
 ```
