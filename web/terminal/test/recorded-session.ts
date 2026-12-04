@@ -7,7 +7,10 @@ interface Recording {
   phases: { input: string; output: string }[];
 }
 
-export async function expectRecordedSession(fixture: Recording, checkpoints: { keys: string; rows: string[] }[]) {
+export async function expectRecordedSession(
+  fixture: Recording,
+  checkpoints: { keys: string; rows: string[]; afterPhase?: number }[],
+) {
   vi.stubGlobal("matchMedia", () => ({
     matches: false,
     addListener() {},
@@ -51,6 +54,10 @@ export async function expectRecordedSession(fixture: Recording, checkpoints: { k
     emit(Uint8Array.from(fixture.phases[0]!.output, (byte) => byte.charCodeAt(0)));
     for (const checkpoint of checkpoints) {
       if (checkpoint.keys) await terminal.send(encoder.encode(checkpoint.keys));
+      // A program can wait for the renderer's protocol reply before drawing its next screen.
+      if (checkpoint.afterPhase !== undefined) {
+        await vi.waitFor(() => expect(next - 1).toBe(checkpoint.afterPhase));
+      }
       const snapshot = await terminal.serialize();
       expect([snapshot.columns, snapshot.rows]).toEqual([fixture.columns, fixture.rows]);
       expect(await terminal.copyAll()).toBe(true);

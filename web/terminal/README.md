@@ -293,3 +293,11 @@ key and connects over loopback inside an isolated container. The Vim fixture
 uses a minimal configuration without cursor-position, version, or color probes
 and records the terminal's focus report. To update a recording, pass `--write`,
 review the fixture diff, and rerun the playback test.
+
+The Neovim case edits the second line, saves the file, and reads the first two
+lines back in the original shell. From the client repository root, run:
+
+```bash
+node web/terminal/scripts/record-neovim.mjs
+pnpm --filter @scoplen/terminal test test/neovim-compatibility.test.ts
+```

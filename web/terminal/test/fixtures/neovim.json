@@ -1,0 +1,34 @@
+{
+  "columns": 64,
+  "rows": 8,
+  "phases": [
+    {
+      "input": "",
+      "output": "shell> "
+    },
+    {
+      "input": "nvim -u /tmp/nvimrc -i NONE /tmp/rows\r",
+      "output": "nvim -u /tmp/nvimrc -i NONE /tmp/rows\r\n\u001b[?1049h\u001b[22;0;0t\u001b[?1h\u001b=\u001b[H\u001b[2J\u001b[?2004h\u001b[?69$p\u001b[?2026$p\u001b[?2027$p\u001b[?2031$p\u001b[?2048$p\u001b[0m\u001b[4:3m\u001bP$qm\u001b\\\u001b[?u\u001b[c\u001b]11;?\u0007\u001b[5n"
+    },
+    {
+      "input": "\u001b[?69;0$y\u001b[?2026;2$y\u001b[?2027;0$y\u001b[?2031;0$y\u001b[?2048;0$y\u001bP1$r0m\u001b\\\u001b[?1;2c\u001b]11;rgb:1111/1818/2727\u001b\\\u001b[0n",
+      "output": "\u001b[?25h\u001b]11;?\u0007\u001b[5n\u001b[?25l\u001b(B\u001b[m\u001b[H                                                                \r\n                                                                \r\n                                                                \r\n                                                                \r\n                                                                \r\n                                                                \r\n                                                                \r\n                                                                \u001b[1 q\u001b[?1002h\u001b[?1006h\u001b[H\u001b[?25h\u001bP+q5463;524742;73657472676266;73657472676262\u001b\\\u001b[0m\u001b[48;2;1;2;3m\u001bP$qm\u001b\\\u001b[?2026h\u001b[>4;2m\u001b(B\u001b[mrow 01\u001b[K\r\nrow 02\u001b[K\r\nrow 03\u001b[K\r\nrow 04\u001b[K\r\nrow 05\u001b[K\r\nrow 06\u001b[K\r\nrow 07\u001b[K\r\n\u001b[J\u001b[2 q\u001b[2 q\u001b[Hrow 01\u001b[K\r\nrow 02\u001b[K\r\nrow 03\u001b[K\r\nrow 04\u001b[K\r\nrow 05\u001b[K\r\nrow 06\u001b[K\r\nrow 07\u001b[K\r\n\u001b[J\u001b[H\u001b[?2026l\u001b[c\u001b[?2026h\u001b[7BEDITOR READY"
+    },
+    {
+      "input": "\u001b]11;rgb:1111/1818/2727\u001b\\\u001b[0n\u001bP1$r0m\u001b\\\u001b[?1;2cjccchanged second row\u001b:echo join(['ED','ITED'],'')\r",
+      "output": "\u001b[H\u001b[?2026l\u001b[?2026h\nchanged second row\r\u001b[6B\u001b[12X:echo\u001b[Cjoin(['ED','ITED'],'')\u001b[2 q\u001b[?1002l\u001b[?1006l\r\u001b[8;1H\u001b[?2026l\u001b[?2026hEDITED\u001b[22X"
+    },
+    {
+      "input": ":wq\r",
+      "output": "\u001b[2 q\u001b[?1002h\u001b[?1006h\u001b[2;18H\u001b[?2026l\u001bP+q4D73\u001b\\\u001b[?2026h\r\u001b[6B\u001b[6X:wq\u001b[2 q\u001b[?1002l\u001b[?1006l\r\u001b[8;1H\u001b[?2026l\u001b[?2026h\"/tmp/rows\"\u001b[2 q\u001b[?1002h\u001b[?1006h\u001b[C\u001b[?2026l\u001b[?2026h30L, 222B written\u001b[?2026l\u001b[?2026h\u001b[2 q\u001b[?1002l\u001b[?1006l\u001b(B\u001b[m\u001b[?25h\u001b[2 q\u001b[?1l\u001b>\u001b[>4;0m\u001b[?2004l\u001b[?1004l\u001b[c"
+    },
+    {
+      "input": "\u001b[?1;2c",
+      "output": "\u001b[?2026l\u001b[?2026h\r\u001b[8;1H\u001b[?1049l\u001b[23;0;0t\u001b[?2026lshell> "
+    },
+    {
+      "input": "head -2 /tmp/rows; test \"$BEFORE\" = \"$$\" && echo resumed\r",
+      "output": "head -2 /tmp/rows; test \"$BEFORE\" = \"$$\" && echo resumed\r\nrow 01\r\nchanged second row\r\nresumed\r\nshell> "
+    }
+  ]
+}
