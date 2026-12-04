@@ -301,3 +301,12 @@ lines back in the original shell. From the client repository root, run:
 node web/terminal/scripts/record-neovim.mjs
 pnpm --filter @scoplen/terminal test test/neovim-compatibility.test.ts
 ```
+
+GNU Screen 5.0.3 opens two shell windows. The recording writes different text
+in each, switches with Ctrl+A followed by `p` or `n`, closes each window and checks the
+original shell. Run the recorder and playback from the client repository root.
+
+```bash
+node web/terminal/scripts/record-screen.mjs
+pnpm --filter @scoplen/terminal test test/screen-compatibility.test.ts
+```

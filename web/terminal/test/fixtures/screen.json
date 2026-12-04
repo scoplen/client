@@ -1,0 +1,46 @@
+{
+  "columns": 64,
+  "rows": 8,
+  "phases": [
+    {
+      "input": "",
+      "output": "shell> "
+    },
+    {
+      "input": "screen -c /tmp/screenrc -S work\r",
+      "output": "screen -c /tmp/screenrc -S work\r\n\u001b[!p\u001b[?3;4l\u001b[4l\u001b>\u001b[?1049h\u001b[22;0;0t\u001b[4l\u001b[?1h\u001b=\u001b[0m\u001b(B\u001b[1;8r\u001b[H\u001b[2J\u001b[7B\u001b[7m/etc/screenrc: unknown command 'deflogin'\u001b[0m  \b\b\u001b[8;1H\u001b[42C\u001b[1K\u001b[H\u001b[7B\u001b[7m/etc/screenrc: bind: unknown command 'login'\u001b[0m  \b\b\u001b[8;1H\u001b[45C\u001b[1K\u001b[H\u001b[H\u001b[2Jwindow 0\u001b[H\nw0> "
+    },
+    {
+      "input": "echo first-window\r",
+      "output": "echo first-window\u001b[2;1H\nfirst-window\u001b[3;1H\nw0> "
+    },
+    {
+      "input": "\u0001c",
+      "output": "\u001b[H\u001b[2Jwindow 1\u001b[H\nw1> "
+    },
+    {
+      "input": "echo second-window\r",
+      "output": "echo second-window\u001b[2;1H\nsecond-window\u001b[3;1H\nw1> "
+    },
+    {
+      "input": "\u0001pecho current=\"$WINDOW\"\r",
+      "output": "\u001b[H\u001b[2Jwindow\u001b[C0\u001b[2;1Hw0>\u001b[Cecho\u001b[Cfirst-window\u001b[3;1Hfirst-window\u001b[4;1Hw0>\u001b[Cecho current=\"$WINDOW\"\u001b[4;1H\ncurrent=0"
+    },
+    {
+      "input": "\u0001necho current=\"$WINDOW\"\r",
+      "output": "\u001b[5;1H\nw0> \u001b[H\u001b[2Jwindow\u001b[C1\u001b[2;1Hw1>\u001b[Cecho\u001b[Csecond-window\u001b[3;1Hsecond-window\u001b[4;1Hw1>\u001b[Cecho current=\"$WINDOW\"\u001b[4;1H\ncurrent=1"
+    },
+    {
+      "input": "exit\r",
+      "output": "\u001b[5;1H\nw1> exit\u001b[6;1H\nexit\u001b[7;1H\n\u001b[H\u001b[2Jwindow\u001b[C0\u001b[2;1Hw0>\u001b[Cecho\u001b[Cfirst-window\u001b[3;1Hfirst-window\u001b[4;1Hw0>\u001b[Cecho\u001b[Ccurrent=\"$WINDOW\"\u001b[5;1Hcurrent=0\u001b[6;1Hw0>\u001b[C"
+    },
+    {
+      "input": "exit\r",
+      "output": "exit\u001b[6;1H\nexit\u001b[7;1H\n\u001b[?1l\u001b>\u001b[8;1H\r\n\u001b[?1049l\u001b[23;0;0t[screen is terminating]\r\nshell> "
+    },
+    {
+      "input": "test \"$BEFORE\" = \"$$\" && echo same-shell\r",
+      "output": "test \"$BEFORE\" = \"$$\" && echo same-shell\r\nsame-shell\r\nshell> "
+    }
+  ]
+}
