@@ -92,7 +92,9 @@ emulator and does not claim full-screen program compatibility.
 WebGL, inline image protocols and cross-platform IME verification remain open.
 The live `vttest` gate covers VT100 Device Status Reports, all six screens
 of the cursor-movement menu with 80- and 132-column modes, and the custom
-tab-stop page of the screen-features menu. The terminal uses
+tab-stop page of the screen-features menu. At both widths, the VT102 menu
+checks line insertion and deletion within margins, character insertion and
+deletion, and insert mode. The terminal uses
 xterm's DECCOLM implementation. A grid wider than the pane scrolls inside the
 element. The esctest2 gate covers DEC and SCO saved cursor positions across the
 main and alternate screens. The window report for the text area's rows and

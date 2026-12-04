@@ -170,6 +170,24 @@ it("moves between configured tab stops and falls back to the right margin", asyn
   await vi.waitFor(() => expect(replies).toBe("\x1b[3;7R\x1b[3;19R\x1b[3;80R\x1b[3;7R"));
 });
 
+it("shifts text inside the editing row and discards cells beyond the right margin", async () => {
+  let copied = "";
+  terminal.clipboard = {
+    readText: async () => "",
+    writeText: async (text) => {
+      copied = text.replaceAll("\r\n", "\n");
+    },
+  };
+  emit(encoder.encode("\x1b[1;77HABCD\x1b[2;1Hother row\x1b[1;78H\x1b[4hX\x1b[4l"));
+  await terminal.serialize();
+  await terminal.copyAll();
+  expect(copied.trimEnd()).toBe(" ".repeat(76) + "AXBC\nother row");
+  emit(encoder.encode("\x1b[1;78H\x1b[P\x1b[2@"));
+  await terminal.serialize();
+  await terminal.copyAll();
+  expect(copied.trimEnd()).toBe(" ".repeat(76) + "A  B\nother row");
+});
+
 type Visit = (keys: string, marker: string, expectedColumns?: number) => Promise<string>;
 
 async function withVttest(run: (visit: Visit) => Promise<void>) {
@@ -353,5 +371,57 @@ if (process.env.SCOPLEN_TEST_VTTEST === "1") {
       "should look the same. Push <RETURN>",
       ...Array<string>(19).fill(""),
     ]);
+  });
+
+  it("edits lines and characters in the upstream VT102 menu at both widths", { timeout: 180_000 }, async () => {
+    await withVttest(async (visit) => {
+      for (const width of [80, 132]) {
+        const advance = () => visit("\r", "Push <RETURN>", width);
+        const letters = "ABCDEFGHIJKLMNOPQRSTUVWX";
+        const filled = Array.from(letters, (letter) => letter.repeat(width));
+        filled[3] = "Screen accordion test (Insert & Delete Line). Push <RETURN>".padEnd(width, "D");
+        const initial = await visit(width === 80 ? "8\r" : "\r", "Push <RETURN>", width);
+        expect(initial.split("\n")).toEqual(filled);
+        const accordion = (await advance()).split("\n");
+        expect(accordion).toEqual([
+          "A".repeat(width),
+          "Top line: A's, bottom line: X's, this line, nothing more. Push <RETURN>",
+          ...Array<string>(21).fill(""),
+          "X".repeat(width),
+        ]);
+        for (const [top, prompt] of [
+          ["A" + "*".repeat(width - 2) + "B", "Test of 'Insert Mode'. The top line should be 'A*** ... ***B'. "],
+          ["AB", "Test of 'Delete Character'. The top line should be 'AB'. "],
+        ] as const) {
+          expect((await advance()).split("\n")).toEqual([
+            top,
+            "",
+            "",
+            prompt + "Push <RETURN>",
+            ...Array<string>(20).fill(""),
+          ]);
+        }
+        const staggered = Array.from(letters, (letter, index) => letter.repeat(width - index - 1));
+        staggered[3] = "The right column should be staggered ".padEnd(width - 4, "D");
+        staggered[4] = "by one.  Push <RETURN>".padEnd(width - 5, "E");
+        expect((await advance()).split("\n")).toEqual(staggered);
+        await advance(); // The next page also needs double-width glyph rendering.
+        const alphabet = "  " + Array.from("ABCDEFGHIJKLMNOPQRSTUVWXYZ").join(" ");
+        expect((await advance()).split("\n")).toEqual([
+          "If your terminal has the ANSI 'Insert Character' function",
+          "(the VT102 does not), then you should see a line like this",
+          alphabet,
+          "below:",
+          "",
+          alphabet,
+          "",
+          "",
+          "",
+          "Push <RETURN>",
+          ...Array<string>(14).fill(""),
+        ]);
+      }
+      await visit("\r", "Test of terminal reports");
+    });
   });
 }
