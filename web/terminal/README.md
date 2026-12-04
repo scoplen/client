@@ -338,7 +338,7 @@ session against the same screens.
 pnpm --filter @scoplen/terminal test test/htop-compatibility.test.ts
 ```
 
-### VT100 cursor movement and status reports
+### VT100 and VT102 terminal compatibility
 
 The live check opens an 80-column, 24-row OpenSSH PTY and selects **Test of
 terminal reports → Device Status Report** in upstream `vttest`. The public
@@ -364,6 +364,14 @@ The tab-stop page of **Test of screen features** clears the default tab stops,
 sets stops at three-column intervals and clears every other one. The check
 compares the tab-separated row to the space-separated reference. Both have
 markers at columns 7, 13 and every sixth column through 79.
+
+In **Test of VT102 features (Insert/Delete Char/Line)**, line insertion and
+deletion clear the scrolling region while preserving the top and bottom rows.
+Insert mode pushes a final `B` to the right margin, deleting the inserted
+characters leaves `AB`, and inserting blank cells spaces the alphabet like
+the reference line. Deleting one more character on each successive row leaves
+a stepped right edge. The check compares these single-width pages at 80 and
+132 columns. The separate double-width character page still needs verification.
 
 Run from the client repository root with Docker using Linux containers.
 The fixture builds the upstream 20251205 archive with its pinned SHA-256 and
