@@ -1,0 +1,38 @@
+{
+  "columns": 64,
+  "rows": 8,
+  "phases": [
+    {
+      "input": "",
+      "output": "shell> "
+    },
+    {
+      "input": "htop -p \"$WATCHED\"\r",
+      "output": "htop -p \"$WATCHED\"\r\n\u001b[?1049h\u001b[22;0;0t\u001b[1;8r\u001b(B\u001b[m\u001b[4l\u001b[?7h\u001b[?1h\u001b=\u001b[?25l\u001b[39;49m\u001b[?1006;1000h\u001b[39;49m\u001b(B\u001b[m\u001b[H\u001b[2J\u001b[2d\u001b[30m\u001b[42mCommand\u001b[K\r\u001b[3d\u001b[30m\u001b[46msleep 300\u001b[K\r\u001b[8d\u001b[39;49m\u001b(B\u001b[mF1\u001b[30m\u001b[46mHelp  \u001b[39;49m\u001b(B\u001b[mF2\u001b[30m\u001b[46mSetup \u001b[39;49m\u001b(B\u001b[mF3\u001b[30m\u001b[46mSearch\u001b[39;49m\u001b(B\u001b[mF4\u001b[30m\u001b[46mFilter\u001b[39;49m\u001b(B\u001b[mF5\u001b[30m\u001b[46mTree  \u001b[39;49m\u001b(B\u001b[mF6\u001b[30m\u001b[46mSortBy\u001b[39;49m\u001b(B\u001b[mF7\u001b[30m\u001b[46mNice -\u001b[39;49m\u001b(B\u001b[mF8\u001b[30m\u001b[46mNice \u001b[?7l+\u001b[?7h"
+    },
+    {
+      "input": "\u001bOS",
+      "output": "\u001b[39;49m\u001b(B\u001b[m\u001b[?12l\u001b[?25h\u001b[?25l\u001b[?12l\u001b[?25h\rEnter\u001b[30m\u001b[46mDone  \u001b[39;49m\u001b(B\u001b[mEsc\u001b[30m\u001b[46mClear \u001b[39;49m\u001b(B\u001b[m  \u001b[30m\u001b[46m Filter:\u001b[K "
+    },
+    {
+      "input": "Z",
+      "output": "\u001b[39;49m\u001b(B\u001b[m\u001b[?25l\u001b[?12l\u001b[?25h\u001b[?25l\u001b[?12l\u001b[?25h\r\u001b[3d\u001b[K\u001b[8;32H\u001b[30m\u001b[46mZ"
+    },
+    {
+      "input": "\r",
+      "output": "\u001b[39;49m\u001b(B\u001b[m\u001b[?25l\rF1\u001b[30m\u001b[46mHelp  \u001b[39;49m\u001b(B\u001b[mF2\u001b[30m\u001b[46mSetup \u001b[39;49m\u001b(B\u001b[mF3\u001b[30m\u001b[46mSearch\u001b[39;49m\u001b(B\u001b[mF4\u001b[30m\u001b[46mFILTER\u001b[39;49m\u001b(B\u001b[mF5\u001b[30m\u001b[46mTree  \u001b[39;49m\u001b(B\u001b[mF6\u001b[30m\u001b[46mSortBy\u001b[39;49m\u001b(B\u001b[mF7\u001b[30m\u001b[46mNice -\u001b[39;49m\u001b(B\u001b[mF8\u001b[30m\u001b[46mNice \u001b[?7l+\u001b[?7h"
+    },
+    {
+      "input": "\u001bOS\u001b",
+      "output": "\u001b[39;49m\u001b(B\u001b[m\u001b[?12l\u001b[?25h\u001b[?25l\u001b[?12l\u001b[?25h\rEnter\u001b[30m\u001b[46mDone  \u001b[39;49m\u001b(B\u001b[mEsc\u001b[30m\u001b[46mClear \u001b[39;49m\u001b(B\u001b[m  \u001b[30m\u001b[46m Filter: Z\u001b[K\u001b[39;49m\u001b(B\u001b[m\u001b[?25l\r\u001b[3d\u001b[30m\u001b[46msleep 300\u001b[K\r\u001b[8d\u001b[39;49m\u001b(B\u001b[mF1\u001b[30m\u001b[46mHelp  \u001b[39;49m\u001b(B\u001b[mF2\u001b[30m\u001b[46mSetup \u001b[39;49m\u001b(B\u001b[mF3\u001b[30m\u001b[46mSearch\u001b[39;49m\u001b(B\u001b[mF4\u001b[30m\u001b[46mFilter\u001b[39;49m\u001b(B\u001b[mF5\u001b[30m\u001b[46mTree  \u001b[39;49m\u001b(B\u001b[mF6\u001b[30m\u001b[46mSortBy\u001b[39;49m\u001b(B\u001b[mF7\u001b[30m\u001b[46mNice -\u001b[39;49m\u001b(B\u001b[mF8\u001b[30m\u001b[46mNice \u001b[?7l+\u001b[?7h"
+    },
+    {
+      "input": "q",
+      "output": "\u001b[39;49m\u001b(B\u001b[m\r\u001b[J\u001b[?12l\u001b[?25h\u001b[?1006;1000l\u001b[8;1H\u001b[?1049l\u001b[23;0;0t\r\u001b[?1l\u001b>shell> "
+    },
+    {
+      "input": "[ \"$BEFORE\" = \"$$\" ] && kill -0 \"$WATCHED\" && echo alive\r",
+      "output": "[ \"$BEFORE\" = \"$$\" ] && kill -0 \"$WATCHED\" && echo alive\r\nalive\r\nshell> "
+    }
+  ]
+}

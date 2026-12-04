@@ -10,9 +10,9 @@ emulation with bounded output retention and scrollback, search, copy and paste,
 profiles, Unicode 15 character widths, rendered-state serialization, accessible
 fallback rendering, explicitly confirmed broadcast input, and a DOM-free IME
 composition bridge. `TerminalWorkspace` provides tabs and split-pane layout state
-without pretending to create a connection. Recorded OpenSSH sessions cover
-paging through a file in `less`, editing and saving in Vim, and returning to the
-original shell.
+without pretending to create a connection. Recorded OpenSSH sessions cover Vim,
+Neovim, tmux, GNU Screen, htop, `less`, Midnight Commander, and terminal Emacs.
+Each session checks the return to the original shell.
 
 The package build copies xterm's CSS into `dist`; each custom element loads it
 inside its shadow root so renderer styles apply without leaking into the host
@@ -228,7 +228,7 @@ The following are deliberately not claimed by this slice:
 - WebGL renderer;
 - SIXEL and iTerm2 image protocols;
 - IME behavior verified on every desktop platform;
-- `vttest`, `esctest`, and compatibility recordings for other full-screen programs.
+- `vttest` and `esctest` conformance runs.
 
 The xterm.js core can render an accessible DOM surface with screen-reader mode
 enabled. If a host cannot initialize the renderer, the element keeps the
@@ -327,4 +327,13 @@ recording carries its own container hostname in the terminal's directory reports
 
 ```bash
 pnpm --filter @scoplen/terminal test test/mc-compatibility.test.ts
+```
+
+The htop case monitors a single test process. F4 filters it out and Escape
+clears the filter. After quitting, the original shell checks that the process
+is still running. Set `SCOPLEN_TEST_RECORD_HTOP=1` to replay a fresh OpenSSH
+session against the same screens.
+
+```bash
+pnpm --filter @scoplen/terminal test test/htop-compatibility.test.ts
 ```
