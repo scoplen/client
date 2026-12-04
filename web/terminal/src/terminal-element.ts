@@ -653,13 +653,17 @@ export class ScoplenTerminalElement extends HTMLElementBase {
       terminal.options.disableStdin = this._readOnly;
       this.terminalDisposables = [
         terminal.parser.registerCsiHandler({ prefix: "?", final: "h" }, (params) => {
-          if (params.includes(3)) terminal.options.windowOptions = { setWinLines: true };
+          if (params.includes(3))
+            terminal.options.windowOptions = { ...terminal.options.windowOptions, setWinLines: true };
           return false;
         }),
         terminal.onResize(({ cols, rows }) => {
           // An explicit wide-mode request can start at any width, but startup
           // resets from programs such as GNU Screen must preserve a fitted pane.
-          terminal.options.windowOptions = { setWinLines: cols === 80 || cols === 132 };
+          terminal.options.windowOptions = {
+            ...terminal.options.windowOptions,
+            setWinLines: cols === 80 || cols === 132,
+          };
           this.dispatchEvent(new CustomEvent<TerminalSize>("terminal-resize", { detail: { columns: cols, rows } }));
         }),
         terminal.onData((data) => {
@@ -739,7 +743,7 @@ export class ScoplenTerminalElement extends HTMLElementBase {
       allowProposedApi: true,
       screenReaderMode: true,
       // xterm 6 uses this option for the VT100 80/132-column switch (DECCOLM).
-      windowOptions: { setWinLines: true },
+      windowOptions: { getWinSizeChars: true, setWinLines: true },
       scrollOnUserInput: true,
       logLevel: "off",
     };

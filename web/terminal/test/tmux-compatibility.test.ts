@@ -14,11 +14,11 @@ function expectTmuxSession(recording: typeof fixture) {
 
   return expectRecordedSession(recording, [
     { keys: "", rows: ["shell>"] },
-    { keys: attach + "\r", rows: [...original, "tmux pane 0"] },
+    { keys: attach + "\r", afterPhase: 2, rows: [...original, "tmux pane 0"] },
     { keys: "\x02o", rows: [...original, "tmux pane 1"] },
     { keys: "echo HELD\r", rows: changed },
     { keys: "\x02d", rows: [shellCommand, detached, "shell>"] },
-    { keys: attach + "\r", rows: changed },
+    { keys: attach + "\r", afterPhase: 7, rows: changed },
     { keys: "\x02d", rows: [shellCommand, detached, shellCommand, detached, "shell>"] },
     {
       keys: verify + "\r",

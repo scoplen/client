@@ -5,6 +5,7 @@ const attach = "tmux -L recording attach -t work\r";
 const verify = 'test "$BEFORE" = "$$" && echo same-shell\r';
 // xterm.js sends these device and default-color replies before the next keystroke.
 const terminalReplies = "\x1b[?1;2c\x1b[>0;276;0c\x1b]10;rgb:f3f3/f4f4/f6f6\x1b\\\x1b]11;rgb:1111/1818/2727\x1b\\";
+const gridReply = "\x1b[8;8;64t";
 
 await recordProgram({
   program: "tmux",
@@ -32,11 +33,13 @@ await recordProgram({
   checkpoints: [
     ["", "shell> "],
     [attach, "tmux pane 0"],
-    [terminalReplies + "\x02o", "tmux pane 1"],
+    [terminalReplies, "\x1b[18t"],
+    [gridReply + "\x02o", "tmux pane 1"],
     ["echo HELD\r", "\x1b[7;7H"],
     ["\x02d", "shell> "],
     [attach, "tmux pane 1"],
-    [terminalReplies + "\x02d", "shell> "],
+    [terminalReplies, "\x1b[18t"],
+    [gridReply + "\x02d", "shell> "],
     [verify, "same-shell\r\nshell> "],
   ],
 });
