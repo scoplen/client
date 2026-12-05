@@ -14,4 +14,6 @@ checks that snapshot and every descendant commit. A new branch checks every comm
 the fetched default branch, including merges, without rechecking already published history. Later
 pushes and pull requests check their full event range. A signed branch tip cannot hide an unsigned
 intermediate commit. If the default branch was not fetched, the new-branch check fails closed.
+If a checkout lacks the previous push revision, the check fetches its exact SHA from origin
+before comparing the two revisions.
 Run `bash scripts/test-dco.sh` to verify these cases locally.
