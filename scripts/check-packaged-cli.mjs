@@ -74,7 +74,7 @@ function run(executable, args, label, options = {}) {
   for (const line of (result.stderr ?? "").split(/\r?\n/)) {
     const phaseMarker = /^packaged-helper: phase=(fixture|helper|openssh|recheck|cleanup)$/.exec(line);
     const stepMarker =
-      /^packaged-helper: step=(create-directory|local-data-start|local-data-status|passphrase-set|passphrase-create|passphrase-write|inventory-open|inventory-preview|resolve-directory)$/.exec(
+      /^packaged-helper: step=(create-directory|local-data-start|local-data-status|passphrase-set|passphrase-create|passphrase-write|inventory-open|inventory-preview|resolve-directory|authorize-helper|spawn-helper|wait-for-helper|check-helper-output)$/.exec(
         line,
       );
     const categoryMarker =
