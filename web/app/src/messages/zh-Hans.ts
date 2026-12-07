@@ -931,6 +931,8 @@ export const zhHans: Messages = {
   "hosts.favorite.remove": "取消收藏 {name}",
   "hosts.restored": "已恢复",
   "hosts.loading": "正在载入主机",
+  "hosts.connect.failed": "无法准备连接 {name}，没有发起连接。",
+  "hosts.connect.unavailable": "{name} 或其登录已不可用。请检查主机后重试。",
   "hosts.empty.title": "还没有主机",
   "hosts.empty.body": "填上主机地址和登录方式，就能从这里连接它。",
   "hosts.importOpenSsh": "导入 OpenSSH 配置",

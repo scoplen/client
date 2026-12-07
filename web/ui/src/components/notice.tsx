@@ -36,15 +36,15 @@ export function Notice({ message, action, onDismiss, duration = 8000 }: NoticePr
       onPointerLeave={() => setHeld(false)}
       onFocus={() => setHeld(true)}
       onBlur={() => setHeld(false)}
-      className="scoplen-notice fixed bottom-5 left-1/2 z-40 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-3 rounded-full border-(length:--scoplen-border-width) border-border bg-foreground py-1.5 pr-1.5 pl-3 text-sm text-background shadow-(--scoplen-shadow-popover)"
+      className="scoplen-notice fixed bottom-5 left-1/2 z-40 flex w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-3 rounded-2xl border-(length:--scoplen-border-width) border-border bg-foreground py-1.5 pr-1.5 pl-3 text-sm text-background shadow-(--scoplen-shadow-popover) sm:rounded-full"
     >
       <Mark size="1.375rem" className="shrink-0 text-background" />
-      <span className="py-1 pr-2">{message}</span>
+      <span className="min-w-0 py-1 pr-2 break-words">{message}</span>
       {action ? (
         <button
           type="button"
           onClick={action.onAction}
-          className="rounded-full px-3.5 py-1.5 font-medium text-[color-mix(in_srgb,var(--primary)_55%,var(--background))] transition-colors duration-(--duration-micro) hover:bg-[color-mix(in_srgb,var(--background)_14%,transparent)]"
+          className="shrink-0 rounded-full px-3.5 py-1.5 font-medium whitespace-nowrap text-[color-mix(in_srgb,var(--primary)_55%,var(--background))] transition-colors duration-(--duration-micro) hover:bg-[color-mix(in_srgb,var(--background)_14%,transparent)]"
         >
           {action.label}
         </button>
