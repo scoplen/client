@@ -29,9 +29,9 @@ All notable changes to the Scoplen desktop client are recorded here.
   services, reject duplicate tuples without another request, and preserve explicit Stop
   through reconnect. Stop never closes the terminal; uncertain registration or cancellation
   keeps a warning that the remote listener may remain until its owning terminal closes.
-
   The owning terminal's Login tunnels list shows the requested remote listener, the fixed
   local service and the SSH server's control over the actual listening interfaces.
+
 - Explicitly select the read-only Team Snippet library from an Organization terminal,
   with Personal remaining the default library. Require a complete Ready view and
   confirmed matching ACK, review supported typed values once, and send the exact
