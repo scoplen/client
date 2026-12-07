@@ -112,6 +112,7 @@ pub(super) async fn run(
     let mut failures = 0_u32;
     loop {
         let result = server.notification_session(store, run).await;
+        let busy = matches!(&result, Err(PersonalServerError::Busy));
         let (delay, dormant) = match result {
             Ok(session) => {
                 let started = Instant::now();
@@ -136,7 +137,9 @@ pub(super) async fn run(
                 return;
             }
         } else {
-            failures = failures.saturating_add(1);
+            if !busy {
+                failures = failures.saturating_add(1);
+            }
             tokio::select! { _ = sleep(delay) => {}, _ = changes.changed() => {} }
         }
     }

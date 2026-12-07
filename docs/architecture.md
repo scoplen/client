@@ -607,7 +607,8 @@ messages are bounded to 16 KiB before CBOR parsing; text, invalid ordering and o
 close safely. Credentials are sent only in the first binary auth message. Control frames and
 bounded close handshakes remain active. Thirty-second Ping/Pong checks detect a silent socket.
 Each reconnect uses fresh credentials/proof and schedules catch-up, with exponential delays
-capped at 60 seconds. An unavailable socket enables polling every 60 seconds.
+capped at 60 seconds. If a local operation holds the mutex, retry after 250 ms and preserve
+the connection failure count. An unavailable socket enables polling every 60 seconds.
 
 Hints coalesce; they never advance the durable change cursor. Typed revocation invalidates only
 the captured token/generation and fences further requests; a 1008 close alone does not revoke.
