@@ -252,40 +252,55 @@ it.each(["en", "zh-Hans"] as const)(
   },
 );
 
-it.each(["en", "zh-Hans"] as const)("keeps unconfirmed Remote cleanup visible after Stop in %s", async (locale) => {
-  const f = fixture();
-  const catalog = locale === "en" ? en : zhHans;
-  const view = render(sessionView(locale, true, undefined, undefined, { sessionId: "logical-terminal" }));
-  const c = await connect(f);
-  await c.ready();
-  const entry = attachedEntry(c.transportId);
-  const run = entry.run!;
-  if (run.configuration.kind !== "local") throw new Error("expected TCP fixture");
-  await c.emit({
-    kind: "forwards",
-    transportId: c.transportId,
-    entries: [
-      {
-        ...entry,
-        stopped: true,
-        run: {
-          ...run,
-          configuration: { ...run.configuration, kind: "remote" },
-          phase: "failed",
-          lastIssue: "shutdownFailed",
+it.each(["en", "zh-Hans"] as const)(
+  "shows the requested Remote listener and local target before and after Stop in %s",
+  async (locale) => {
+    const f = fixture();
+    const catalog = locale === "en" ? en : zhHans;
+    const view = render(sessionView(locale, true, undefined, undefined, { sessionId: "logical-terminal" }));
+    const c = await connect(f);
+    await c.ready();
+    const entry = attachedEntry(c.transportId);
+    const run = entry.run!;
+    if (run.configuration.kind !== "local") throw new Error("expected TCP fixture");
+    const remote = {
+      ...run,
+      configuration: { ...run.configuration, kind: "remote" as const, bindAddress: "::1", bindPort: 2345 },
+    };
+    await c.emit({ kind: "forwards", transportId: c.transportId, entries: [{ ...entry, run: remote }] });
+    const list = screen.getByRole("list", { name: catalog["tunnels.attached.title"] });
+    expect(within(list).getByText(catalog["tunnels.remoteListener"])).toBeTruthy();
+    expect(within(list).getByText("[::1]:2345")).toBeTruthy();
+    expect(within(list).queryByText(run.boundAddress!)).toBeNull();
+    expect(within(list).getByText(catalog["tunnels.localTarget"])).toBeTruthy();
+    expect(within(list).getByText("database.internal:5432")).toBeTruthy();
+    expect(within(list).getByText(catalog["tunnels.remoteScope"])).toBeTruthy();
+    expect(within(list).queryByText(catalog["tunnels.remoteNonLoopback"])).toBeNull();
+    await c.emit({
+      kind: "forwards",
+      transportId: c.transportId,
+      entries: [
+        {
+          ...entry,
+          stopped: true,
+          run: {
+            ...remote,
+            phase: "failed",
+            lastIssue: "shutdownFailed",
+          },
         },
-      },
-    ],
-  });
-  const list = screen.getByRole("list", { name: catalog["tunnels.attached.title"] });
-  expect(within(list).getByText(catalog["tunnels.attached.issue.remoteShutdownFailed"])).toBeTruthy();
-  expect(within(list).getByText(catalog["tunnels.attached.stopped"])).toBeTruthy();
-  expect(within(list).getByRole("button").hasAttribute("disabled")).toBe(true);
-  expect(f.matching("session_close_transport")).toHaveLength(0);
-  const terminal = view.container.querySelector<ScoplenTerminalElement>("scoplen-terminal")!;
-  await terminal.send(new Uint8Array([112, 119, 100, 13]));
-  expect(f.matching("session_input").at(-1)?.args.transportId).toBe(c.transportId);
-});
+      ],
+    });
+    expect(within(list).getByText("[::1]:2345")).toBeTruthy();
+    expect(within(list).getByText(catalog["tunnels.attached.issue.remoteShutdownFailed"])).toBeTruthy();
+    expect(within(list).getByText(catalog["tunnels.attached.stopped"])).toBeTruthy();
+    expect(within(list).getByRole("button").hasAttribute("disabled")).toBe(true);
+    expect(f.matching("session_close_transport")).toHaveLength(0);
+    const terminal = view.container.querySelector<ScoplenTerminalElement>("scoplen-terminal")!;
+    await terminal.send(new Uint8Array([112, 119, 100, 13]));
+    expect(f.matching("session_input").at(-1)?.args.transportId).toBe(c.transportId);
+  },
+);
 
 it.each(["success", "failure"] as const)(
   "fences old attachment events, initial lists and Stop %s across replacement transports",

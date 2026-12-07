@@ -4,6 +4,7 @@ import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useProfileCommands } from "./account-profiles";
 import { useI18n } from "./i18n";
 import type { ForwardIssue, SessionForwardSnapshot } from "./ipc/bindings";
+import { RemoteEndpoints, RemoteScope } from "./remote-tunnel-details";
 import { ForwardsContext, tunnelIssueKey, type ForwardController } from "./use-forwards";
 
 export function useSessionForwards(sessionId: string) {
@@ -112,7 +113,10 @@ export function SessionForwards({
           {t(tunnelIssueKey(controller.issue, true))}
         </p>
       ) : null}
-      <ul aria-label={t("tunnels.attached.title")} className="m-0 max-h-36 list-none space-y-2 overflow-y-auto p-0">
+      <ul
+        aria-label={t("tunnels.attached.title")}
+        className="m-0 max-h-[min(12rem,30vh)] list-none space-y-2 overflow-y-auto p-0"
+      >
         {controller.entries.map((entry) => {
           const observed = runtime?.snapshots.find((run) => run.runId === entry.run?.runId);
           const run =
@@ -139,6 +143,12 @@ export function SessionForwards({
                   {t("tunnels.stop")}
                 </Button>
               </div>
+              {run?.configuration.kind === "remote" ? (
+                <>
+                  <RemoteEndpoints {...run.configuration} />
+                  <RemoteScope address={run.configuration.bindAddress} />
+                </>
+              ) : null}
               {issue && (!entry.stopped || issue === "shutdownFailed") ? (
                 <p className="mt-1 mb-0 break-words text-attention">
                   {t(tunnelIssueKey(issue, true, run?.configuration.kind === "remote"))}

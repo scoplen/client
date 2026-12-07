@@ -476,6 +476,8 @@ with its terminal, sharing that target's authenticated SSH connection and Jump r
 the shell and SFTP. A Forward's default Login and a Jump-hop Login's own attachments do not
 change this selection. Per-entry failures leave the terminal and other tunnels usable.
 Attached runs identify their terminal; Stop ends only that tunnel's local forwarding and peers.
+For a Remote TCP tunnel, the terminal shows the requested remote listener and the fixed
+local service. The SSH server's policy determines which interfaces actually listen.
 It stays stopped across reconnects of the same tab; closing the tab discards that choice.
 Reconnect releases old resources before starting eligible current definitions. Independently
 running tunnels retain their own lifetime. Unix-socket attachments remain unsupported.
