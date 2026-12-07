@@ -94,6 +94,7 @@ export interface RecentSession {
   endedAt: string | null;
   outcome: RecentSessionOutcome | null;
   hasSavedOutput: boolean;
+  ownershipUnknown: boolean;
 }
 
 /** A current, display-safe login resolved from an ended terminal session. */

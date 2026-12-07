@@ -69,6 +69,8 @@ pub struct SessionEntry {
     pub ended_at: Option<u64>,
     /// How it ended, if it has.
     pub outcome: Option<SessionOutcome>,
+    /// An unfinished attempt for which this store cannot verify a live owner.
+    pub ownership_unknown: bool,
 }
 
 fn now() -> Result<i64, StoreError> {
@@ -161,24 +163,23 @@ impl Store {
         profile: Uuid,
         kind: SessionKind,
     ) -> Result<Uuid, StoreError> {
+        self.record_owned_session_start(profile, kind, |_, _| Ok(()))
+    }
+
+    pub(super) fn record_owned_session_start(
+        &self,
+        profile: Uuid,
+        kind: SessionKind,
+        sidecar: impl FnOnce(&rusqlite::Transaction<'_>, Uuid) -> Result<(), StoreError>,
+    ) -> Result<Uuid, StoreError> {
         let id = scoplen_model::new_uuid_v7()?;
-        let mut conn = self.conn();
-        let tx = conn.transaction()?;
-        tx.execute(
-            "INSERT INTO session_history (id, profile, kind, started_at) VALUES (?1, ?2, ?3, ?4)",
-            params![id.as_bytes().as_slice(), profile.as_bytes().as_slice(), kind as i64, now()?],
-        )?;
-        tx.execute(
-            "DELETE FROM session_history WHERE id NOT IN
-             (SELECT id FROM session_history ORDER BY started_at DESC, id DESC LIMIT ?1)",
-            params![SESSION_HISTORY_LIMIT as i64],
-        )?;
-        tx.execute(
-            "DELETE FROM scrollback WHERE session NOT IN (SELECT id FROM session_history)",
-            [],
-        )?;
-        tx.commit()?;
-        Ok(id)
+        self.with_history_owner(|tx, slot| {
+            tx.execute("INSERT INTO session_history (id,profile,kind,started_at,owner_slot) VALUES (?1,?2,?3,?4,?5)", params![id.as_bytes().as_slice(),profile.as_bytes().as_slice(),kind as i64,now()?,slot])?;
+            sidecar(tx, id)?;
+            tx.execute("DELETE FROM session_history WHERE id NOT IN (SELECT id FROM session_history ORDER BY started_at DESC,id DESC LIMIT ?1)", [SESSION_HISTORY_LIMIT as i64])?;
+            tx.execute("DELETE FROM scrollback WHERE session NOT IN (SELECT id FROM session_history)", [])?;
+            Ok(id)
+        })
     }
 
     /// Records how a session ended.
@@ -188,22 +189,20 @@ impl Store {
         outcome: SessionOutcome,
     ) -> Result<(), StoreError> {
         let changed = self.conn().execute(
-            "UPDATE session_history SET ended_at = ?2, outcome = ?3 WHERE id = ?1 AND ended_at IS NULL",
-            params![session.as_bytes().as_slice(), now()?, outcome as i64],
+            "UPDATE session_history SET ended_at = ?2, outcome = ?3 WHERE id = ?1 AND ended_at IS NULL AND owner_slot = ?4",
+            params![session.as_bytes().as_slice(), now()?, outcome as i64, self.history_owner_slot()],
         )?;
         if changed == 0 { Err(StoreError::NotFound(session)) } else { Ok(()) }
     }
 
     /// Reads one device-local session, including an ended state when present.
     pub fn session(&self, session: Uuid) -> Result<Option<SessionEntry>, StoreError> {
-        let conn = self.conn();
-        Ok(conn
-            .query_row(
-            "SELECT id, profile, kind, started_at, ended_at, outcome FROM session_history WHERE id = ?1",
-            params![session.as_bytes().as_slice()],
-            decode_session,
-        )
-        .optional()?)
+        self.with_recovered_history(|conn, live| {
+            Ok(conn.query_row(
+                "SELECT id,profile,kind,started_at,ended_at,outcome,owner_slot FROM session_history WHERE id=?1",
+                [session.as_bytes().as_slice()], |row| decode_session(row, live)
+            ).optional()?)
+        })
     }
 
     /// Forgets one ended session and its saved terminal contents.
@@ -241,15 +240,12 @@ impl Store {
 
     /// The most recent sessions, newest first.
     pub fn recent_sessions(&self, limit: usize) -> Result<Vec<SessionEntry>, StoreError> {
-        let conn = self.conn();
-        let mut statement = conn.prepare_cached(
-            "SELECT id, profile, kind, started_at, ended_at, outcome FROM session_history
-             ORDER BY started_at DESC, id DESC LIMIT ?1",
-        )?;
-        statement
-            .query_map(params![limit as i64], decode_session)?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(StoreError::from)
+        self.with_recovered_history(|conn, live| {
+            let mut statement = conn.prepare_cached(
+                "SELECT id,profile,kind,started_at,ended_at,outcome,owner_slot FROM session_history ORDER BY started_at DESC,id DESC LIMIT ?1",
+            )?;
+            Ok(statement.query_map([limit as i64], |row| decode_session(row, live))?.collect::<Result<Vec<_>, _>>()?)
+        })
     }
 
     /// Keeps a session's serialized terminal contents, for restoring it after
@@ -347,7 +343,10 @@ impl Store {
     }
 }
 
-fn decode_session(row: &rusqlite::Row<'_>) -> rusqlite::Result<SessionEntry> {
+fn decode_session(
+    row: &rusqlite::Row<'_>,
+    live: &std::collections::HashSet<i64>,
+) -> rusqlite::Result<SessionEntry> {
     let id = row.get::<_, Vec<u8>>(0)?;
     let profile = row.get::<_, Vec<u8>>(1)?;
     let kind = row.get::<_, i64>(2)?;
@@ -374,6 +373,8 @@ fn decode_session(row: &rusqlite::Row<'_>) -> rusqlite::Result<SessionEntry> {
             2 => SessionKind::Files,
             _ => SessionKind::Forward,
         },
+        ownership_unknown: ended_at.is_none()
+            && !row.get::<_, Option<i64>>(6)?.is_some_and(|slot| live.contains(&slot)),
         started_at: started_at as u64,
         ended_at: ended_at.map(|t| t as u64),
         outcome: outcome

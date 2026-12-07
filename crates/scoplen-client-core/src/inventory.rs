@@ -255,6 +255,8 @@ pub struct RecentSession {
     pub ended_at: Option<String>,
     /// End status, if it has ended.
     pub outcome: Option<RecentSessionOutcome>,
+    /// The store cannot establish the owner of an unfinished attempt.
+    pub ownership_unknown: bool,
     /// A bounded local snapshot is retained for explicit offline viewing.
     pub has_saved_output: bool,
 }
@@ -2109,6 +2111,7 @@ impl Inventory {
                     started_at: session.started_at.to_string(),
                     ended_at: session.ended_at.map(|value| value.to_string()),
                     outcome: session.outcome.map(recent_session_outcome),
+                    ownership_unknown: session.ownership_unknown,
                     has_saved_output: saved.get(&session.id).copied().unwrap_or(false),
                 })
             })

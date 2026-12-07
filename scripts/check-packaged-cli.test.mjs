@@ -21,9 +21,29 @@ const cases = [
     category: "keychain-interaction-required",
   },
   {
+    name: "reports an outer timeout during authorization before helper spawn",
+    fixtureError: "packaged-helper: step=authorize-helper",
+    category: "helper-result-unavailable",
+    step: "authorize-helper",
+    timedOut: true,
+  },
+  {
+    name: "reports an outer timeout during helper spawn without echoing a private path",
+    fixtureError: [
+      "packaged-helper: step=authorize-helper",
+      "packaged-helper: step=spawn-helper",
+      "packaged-helper: step=/private/tmp/fixture-store",
+      "Private fixture detail",
+    ].join("\n"),
+    category: "helper-result-unavailable",
+    step: "spawn-helper",
+    timedOut: true,
+  },
+  {
     name: "identifies an expired helper subprocess deadline",
-    fixtureError: "Error: Elapsed(())",
+    fixtureError: "packaged-helper: step=spawn-helper\npackaged-helper: step=wait-for-helper\nError: Elapsed(())",
     category: "helper-timeout",
+    step: "wait-for-helper",
   },
   {
     name: "distinguishes a missing or invisible local key",
@@ -69,8 +89,10 @@ const cases = [
   },
   {
     name: "separates verification after publication from a helper refusal",
+    fixtureError: "packaged-helper: step=wait-for-helper\npackaged-helper: step=check-helper-output",
     helperOutput: "Published 0 compatible Logins in 2 files.\n",
     category: "published-output-check",
+    step: "check-helper-output",
   },
   {
     name: "preserves an unconfirmed outcome when the helper output is incomplete",
@@ -80,7 +102,7 @@ const cases = [
   { name: "retains failure evidence when the subprocess result is unavailable", category: "helper-result-unavailable" },
 ];
 
-for (const { name, fixtureError, helperError, helperOutput, category, writer } of cases) {
+for (const { name, fixtureError, helperError, helperOutput, category, writer, step, timedOut } of cases) {
   test(`macOS fixture prepares the aliased directory and ${name}`, () => {
     const root = mkdtempSync(join(tmpdir(), "scoplen-package-runner-test-"));
     const packageRoot = join(root, "package");
@@ -134,7 +156,8 @@ for (const { name, fixtureError, helperError, helperOutput, category, writer } o
                   writeFileSync(join(scratch, "packaged-helper-helper.stdout"), helperOutput ?? "");
                 }
                 return {
-                  status: 1,
+                  status: timedOut ? null : 1,
+                  error: timedOut ? { code: "ETIMEDOUT" } : undefined,
                   stdout: "",
                   stderr: `packaged-helper: phase=helper\n${fixtureError ?? "private fixture diagnostic"}\n`,
                 };
@@ -146,7 +169,7 @@ for (const { name, fixtureError, helperError, helperOutput, category, writer } o
         });
       if (category)
         assert.throws(invoke, {
-          message: `generate failed (exit=1, phase=helper, category=${category}${writer ? `, writer=${writer}` : ""})`,
+          message: `generate failed (${timedOut ? "timeout" : "exit=1"}, phase=helper${step ? `, step=${step}` : ""}, category=${category}${writer ? `, writer=${writer}` : ""})`,
         });
       else assert.doesNotThrow(invoke);
       assert.equal(generated, true);

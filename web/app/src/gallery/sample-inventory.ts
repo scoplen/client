@@ -306,6 +306,7 @@ const seededRecentSessions: RecentSession[] = [
     startedAt: String(Date.UTC(2026, 9, 7, 9, 15)),
     endedAt: String(Date.UTC(2026, 9, 7, 10, 2)),
     outcome: "closed",
+    ownershipUnknown: false,
     hasSavedOutput: false,
   },
   {
@@ -320,6 +321,7 @@ const seededRecentSessions: RecentSession[] = [
     startedAt: String(Date.UTC(2026, 9, 6, 16, 40)),
     endedAt: null,
     outcome: null,
+    ownershipUnknown: false,
     hasSavedOutput: false,
   },
 ];
@@ -611,6 +613,7 @@ export function sampleInventory(
         startedAt: now,
         endedAt: null,
         outcome: null,
+        ownershipUnknown: false,
         hasSavedOutput: false,
       };
       sessions.unshift(session);

@@ -186,14 +186,16 @@ it("confirms the selected member from Shared folders and requires a new review a
   await user.click(within(dialog).getByRole("button", { name: "Read member keys" }));
   expect(await within(dialog).findByText(Array.from({ length: 12 }, () => "01234").join(" "))).toBeTruthy();
   expect(commands.confirmSharedVaultRecipientReview).not.toHaveBeenCalled();
-  await user.type(within(dialog).getByRole("textbox", { name: "Safety value from the member" }), safety);
+  await user.click(within(dialog).getByRole("textbox", { name: "Safety value from the member" }));
+  await user.paste(safety);
   await user.click(within(dialog).getByRole("button", { name: "Confirm member keys" }));
   expect((await within(dialog).findByRole("alert")).textContent).toContain("Read their keys again.");
   expect(within(dialog).queryByRole("textbox", { name: "Safety value from the member" })).toBeNull();
   await user.click(within(dialog).getByRole("button", { name: "Read member keys" }));
   const confirmation = await within(dialog).findByRole("textbox", { name: "Safety value from the member" });
   expect((confirmation as HTMLInputElement).value).toBe("");
-  await user.type(confirmation, safety);
+  await user.click(confirmation);
+  await user.paste(safety);
   await user.click(within(dialog).getByRole("button", { name: "Confirm member keys" }));
   expect(await within(dialog).findByText("Member keys confirmed on this device.")).toBeTruthy();
   expect(commands.prepareSharedVaultRecipientReview).toHaveBeenNthCalledWith(2, team.id, folder, member);

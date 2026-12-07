@@ -14,6 +14,7 @@ pub(crate) mod openssh;
 pub(crate) mod personal;
 pub(crate) mod portable;
 pub(crate) mod profiles;
+mod session_owners;
 pub(crate) mod shared_vault;
 pub(crate) mod sync;
 pub(crate) mod team_access_requests;
@@ -47,6 +48,9 @@ pub const MAX_OBJECTS_PER_VAULT: u64 = 100_000;
 /// A failure of the local store.
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
+    /// The store could not establish local session ownership.
+    #[error("the local session owner is unavailable")]
+    SessionOwnerUnavailable,
     /// The encrypted Local catalog has reached its bounded Account-profile capacity.
     #[error("the device holds at most 128 Account profiles")]
     ProfileLimit,
@@ -179,6 +183,7 @@ type Listener = Arc<dyn Fn(&Change) + Send + Sync>;
 /// The local store. Cheap to share behind an `Arc`; calls are serialized.
 pub struct Store {
     conn: Mutex<Connection>,
+    session_owners: Option<session_owners::SessionOwners>,
     data_dir: PathBuf,
     device_id: Uuid,
     listeners: Mutex<Vec<(u64, Listener)>>,
@@ -232,7 +237,9 @@ impl Store {
         migrate(&mut conn)?;
         conn.execute("UPDATE team_asset_views SET phase=2,acknowledged=0 WHERE phase IN(0,1)", [])?;
         let device_id = ensure_device(&conn, profile.map(|p| p.profile.device_id))?;
-        Ok(Self::from_connection(conn, path, device_id))
+        let store = Self::from_connection(conn, path, device_id, true);
+        store.with_recovered_history(|_, _| Ok(()))?;
+        Ok(store)
     }
 
     pub(crate) fn open_export_profile(
@@ -259,12 +266,13 @@ impl Store {
         if device_id.get_version_num() != 7 {
             return Err(StoreError::InvalidIdentifier);
         }
-        Ok(Self::from_connection(conn, path, device_id))
+        Ok(Self::from_connection(conn, path, device_id, false))
     }
 
-    fn from_connection(conn: Connection, path: &Path, device_id: Uuid) -> Store {
+    fn from_connection(conn: Connection, path: &Path, device_id: Uuid, writable: bool) -> Store {
         Store {
             conn: Mutex::new(conn),
+            session_owners: writable.then(|| session_owners::SessionOwners::new(path)),
             data_dir: path.parent().unwrap_or_else(|| Path::new(".")).to_owned(),
             device_id,
             listeners: Mutex::new(Vec::new()),

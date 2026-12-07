@@ -131,9 +131,10 @@ standard `ssh -G` from the packaged helper. The Windows check extracts the insta
 the CI runner's existing `7z` command; it does not run the installer or open a window.
 The fixture uses a private Windows directory and checks the resolved publication path while
 preserving the original native-keystore namespace. It creates the data directory before passing
-its noncanonical `data/.` spelling to the native fixture. Failures report an exit/timeout category,
-the last fixed verification phase and setup step, and a bounded failure category. Captured
-process output remains in the local fixture; the CI summary uses only fixed markers.
+its noncanonical `data/.` spelling to the native fixture. Failures report the exit or timeout,
+the last fixed phase and step, and a bounded failure category. In the helper phase, the step
+identifies fixture authorization, child startup, waiting for the child, or output verification.
+The CI summary uses only fixed markers. Captured process output remains in the local fixture.
 The helper distinguishes a key it cannot find, required Keychain interaction, failed
 Keychain authorization, other keystore read errors, malformed key material and a database
 unreadable with its saved key. A missing key can also mean the helper cannot see the item.
@@ -687,6 +688,14 @@ Normal completion and an explicit close during connection preparation record
 `Closed`. Connection errors, terminal input failures and externally dropped connection
 tasks record `Failed`. Closing a tab releases its transport registration and preserves
 an input failure already recorded for that attempt. A manual reconnect gets a separate history entry.
+After a client process exits unexpectedly, opening its local store or viewing Recent
+marks confirmed interrupted attempts as Failed. The end time records when the interruption
+was observed. Sessions still running in other windows or processes stay open. An older
+unfinished record or one with unavailable ownership information shows **Status unknown**.
+You can view its saved output or start a new connection from the Host.
+Run `pwsh -File scripts/test-ssh-recent-recovery.ps1` from the client root to verify
+the killed owner, surviving shell, fresh reconnect and single-entry removal with
+Docker, a disposable local profile and loopback OpenSSH.
 An ended terminal in Recent can be started again through the normal Connect
 entry point using its current saved login. The lookup opens no connection and
 does not write history; the new attempt runs the usual host-key checks and
@@ -1132,6 +1141,11 @@ while surviving peers remain usable. This verifies the public Rust session bound
 cross-tab selection and per-target interface results have separate frontend tests and
 rendered/native acceptance. Successful checks remove their owned fixture; failed
 checks stop their owned container and retain temporary evidence.
+
+Run `pwsh ./scripts/test-ssh-session-reconnect.ps1 -CheckpointOnly` to verify saved output
+across an interrupted client-core process and an actual OpenSSH connection. The fixture
+reopens the encrypted store, reads the last checkpoint without dialing, then reconnects
+explicitly into a new shell. Desktop rendering and window interaction have separate checks.
 
 `scripts/test-ssh-workspace.ps1` connects two independent ordinary terminals to an
 owned OpenSSH fixture, checks separate marker output, resize and close while the

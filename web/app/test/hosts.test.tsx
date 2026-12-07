@@ -32,6 +32,34 @@ const names = () =>
     .map((b) => b.textContent);
 
 describe("the host list", () => {
+  it("keeps saved output readable on an unverified terminal without offering reconnect or forget", async () => {
+    const api = sampleInventory(sampleHosts());
+    const read = api.recentSessions;
+    api.recentSessions = async () => {
+      const result = await read();
+      if (result.status !== "ok") return result;
+      return {
+        ...result,
+        data: result.data.map((row) => ({
+          ...row,
+          ownershipUnknown: true,
+          endedAt: null,
+          outcome: null,
+          hasSavedOutput: true,
+        })),
+      };
+    };
+    show(api, "en", vi.fn(), vi.fn());
+    await screen.findByText("7 hosts");
+    await userEvent.click(
+      within(screen.getByRole("navigation", { name: "Hosts" })).getByRole("button", { name: "Recent" }),
+    );
+    const list = await screen.findByRole("list", { name: "Recent sessions" });
+    expect(within(list).getAllByText("Status unknown")).toHaveLength(2);
+    expect(within(list).getByRole("button", { name: "View output" })).toBeTruthy();
+    expect(within(list).queryByRole("button", { name: /Reconnect|Forget session/ })).toBeNull();
+  });
+
   it("reads saved output only after an explicit action, with local unavailable handling", async () => {
     const api = sampleInventory(sampleHosts());
     const recent = api.recentSessions;

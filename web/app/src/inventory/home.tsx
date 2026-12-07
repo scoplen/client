@@ -458,7 +458,7 @@ function RecentSessionRow({
   reconnectBusy: Id | null;
 }) {
   const { t } = useI18n();
-  const status = session.outcome === null ? "open" : session.outcome;
+  const status = session.outcome ?? (session.ownershipUnknown ? "unknown" : "open");
   const date = new Date(Number(session.startedAt));
   const formatted = Number.isNaN(date.getTime()) ? "" : date.toLocaleString();
   const team = session.target.kind !== "personal" ? session.target.source : null;

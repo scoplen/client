@@ -98,6 +98,9 @@ jobs:
       - name: Rust terminal reconnect, normal exit, cancellation, current credentials, and exhaustion
         shell: pwsh
         run: ./scripts/test-ssh-session-reconnect.ps1
+      - name: Recent history after one SSH client is killed while another stays connected
+        shell: pwsh
+        run: ./scripts/test-ssh-recent-recovery.ps1
       - name: Saved typed snippet preparation and current-terminal OpenSSH input
         shell: pwsh
         run: ./scripts/test-ssh-snippet.ps1

@@ -2544,6 +2544,8 @@ export type RecentSession = {
 	endedAt: string | null,
 	/**  End status, if it has ended. */
 	outcome: RecentSessionOutcome | null,
+	/**  The store cannot establish the owner of an unfinished attempt. */
+	ownershipUnknown: boolean,
 	/**  A bounded local snapshot is retained for explicit offline viewing. */
 	hasSavedOutput: boolean,
 };

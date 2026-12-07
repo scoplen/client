@@ -22,6 +22,7 @@ use std::{
     collections::BTreeMap,
     env, fs, io,
     path::{Path, PathBuf},
+    process::Stdio,
     sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
@@ -619,25 +620,42 @@ async fn publish_generation(
     wrapper: &Path,
 ) -> Result<PathBuf> {
     if let Some(helper) = helper {
+        let packaged = name == "packaged-helper";
         #[cfg(target_os = "macos")]
-        scoplen_client_platform::keystore::authorize_test_login_keychain_helper(scratch, helper)?;
-        let output = tokio::time::timeout(
-            Duration::from_secs(60),
-            tokio::process::Command::new(helper)
-                .args(["config", "generate", "--profile", "local", "--passphrase-file"])
-                .arg(scratch.join("local-passphrase"))
-                .arg("--yes")
-                .env("SPL_DATA_DIR", scratch)
-                .kill_on_drop(true)
-                .output(),
-        )
-        .await??;
+        {
+            if packaged {
+                eprintln!("packaged-helper: step=authorize-helper");
+            }
+            scoplen_client_platform::keystore::authorize_test_login_keychain_helper(
+                scratch, helper,
+            )?;
+        }
+        if packaged {
+            eprintln!("packaged-helper: step=spawn-helper");
+        }
+        let child = tokio::process::Command::new(helper)
+            .args(["config", "generate", "--profile", "local", "--passphrase-file"])
+            .arg(scratch.join("local-passphrase"))
+            .arg("--yes")
+            .env("SPL_DATA_DIR", scratch)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()?;
+        if packaged {
+            eprintln!("packaged-helper: step=wait-for-helper");
+        }
+        let output =
+            tokio::time::timeout(Duration::from_secs(60), child.wait_with_output()).await??;
+        if packaged {
+            eprintln!("packaged-helper: step=check-helper-output");
+        }
         let diagnostics = scratch.parent().ok_or("fixture diagnostics parent missing")?;
         fs::write(diagnostics.join(format!("{name}-helper.stdout")), &output.stdout)?;
         fs::write(diagnostics.join(format!("{name}-helper.stderr")), &output.stderr)?;
         if !output.status.success() {
             #[cfg(target_os = "macos")]
-            if name == "packaged-helper" {
+            if packaged {
                 eprintln!("packaged-helper: writer={}", check_fixture_writer(scratch));
             }
             return Err(
