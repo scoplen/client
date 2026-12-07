@@ -1006,4 +1006,7 @@ pub(crate) const MIGRATIONS: &[&str] = &[
         PRIMARY KEY(origin,account_id,peer_id)
     ) STRICT, WITHOUT ROWID;
     "#,
+    r#"
+    ALTER TABLE session_history ADD COLUMN owner_slot INTEGER CHECK(owner_slot IS NULL OR owner_slot >= 0);
+    "#,
 ];

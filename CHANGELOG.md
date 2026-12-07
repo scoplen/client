@@ -8,6 +8,7 @@ All notable changes to the Scoplen desktop client are recorded here.
 - Keep keyboard focus in Files when a previewed file disappears and respect a control selected while the listing refreshes.
 - Keep the current SSH shell open when clipboard access fails during Copy, Copy all or Paste.
 - Show a message in Recent when the desktop cannot look up a session for reconnect. The same entry can be retried.
+- Restore Reconnect and Forget in Recent after the owning client exits unexpectedly. Unfinished sessions with unverified ownership show Status unknown and retain saved output.
 - Preserve a terminal input failure in Recent when the tab is closed during cleanup.
 - Explain a full terminal input queue and how to recover in a new shell after the connection closes.
 - Forget an ended session from Hosts → Recent to remove its record and saved output from this device.

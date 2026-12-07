@@ -1104,6 +1104,7 @@ export const en = {
   "hosts.recentSessions.kind.files": "Files",
   "hosts.recentSessions.kind.forward": "Tunnel",
   "hosts.recentSessions.open": "Open",
+  "hosts.recentSessions.unknown": "Status unknown",
   "hosts.recentSessions.closed": "Closed",
   "hosts.recentSessions.failed": "Failed",
   "hosts.recentSessions.reconnect": "Reconnect {name}",

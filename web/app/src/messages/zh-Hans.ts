@@ -944,6 +944,7 @@ export const zhHans: Messages = {
   "hosts.recentSessions.kind.files": "文件",
   "hosts.recentSessions.kind.forward": "隧道",
   "hosts.recentSessions.open": "打开",
+  "hosts.recentSessions.unknown": "状态未知",
   "hosts.recentSessions.closed": "已关闭",
   "hosts.recentSessions.failed": "失败",
   "hosts.recentSessions.reconnect": "重新连接 {name}",

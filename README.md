@@ -687,6 +687,14 @@ Normal completion and an explicit close during connection preparation record
 `Closed`. Connection errors, terminal input failures and externally dropped connection
 tasks record `Failed`. Closing a tab releases its transport registration and preserves
 an input failure already recorded for that attempt. A manual reconnect gets a separate history entry.
+After a client process exits unexpectedly, opening its local store or viewing Recent
+marks confirmed interrupted attempts as Failed. The end time records when the interruption
+was observed. Sessions still running in other windows or processes stay open. An older
+unfinished record or one with unavailable ownership information shows **Status unknown**.
+You can view its saved output or start a new connection from the Host.
+Run `pwsh -File scripts/test-ssh-recent-recovery.ps1` from the client root to verify
+the killed owner, surviving shell, fresh reconnect and single-entry removal with
+Docker, a disposable local profile and loopback OpenSSH.
 An ended terminal in Recent can be started again through the normal Connect
 entry point using its current saved login. The lookup opens no connection and
 does not write history; the new attempt runs the usual host-key checks and

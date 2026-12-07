@@ -6,10 +6,7 @@ use std::collections::HashMap;
 use rusqlite::{OptionalExtension, params};
 use uuid::Uuid;
 
-use super::{
-    Store, StoreError,
-    device::{SESSION_HISTORY_LIMIT, SessionKind},
-};
+use super::{Store, StoreError, device::SessionKind};
 use crate::personal_server::{TeamSshAuthority, TeamSshSource};
 
 pub(crate) struct TeamSessionSource {
@@ -34,35 +31,14 @@ impl Store {
         profile: Uuid,
     ) -> Result<Uuid, StoreError> {
         let owner = source.owner(self).map_err(|_| StoreError::AccountContext)?;
-        let id = scoplen_model::new_uuid_v7()?;
-        let started = scoplen_model::system_time_millis()? as i64;
-        let mut conn = self.conn();
-        let tx = conn.transaction()?;
-        tx.execute(
-            "INSERT INTO session_history(id,profile,kind,started_at) VALUES(?1,?2,?3,?4)",
-            params![
-                id.as_bytes().as_slice(),
-                profile.as_bytes().as_slice(),
-                SessionKind::Terminal as i64,
-                started
-            ],
-        )?;
+        self.record_owned_session_start(profile, SessionKind::Terminal, |tx, id| {
         tx.execute("INSERT INTO team_session_sources(session_id,origin,account_id,organization_id,device_id,vault_id,revision,host_id)
             VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
             params![id.as_bytes().as_slice(), owner.origin, owner.account.as_bytes().as_slice(),
                 owner.organization.as_bytes().as_slice(), owner.device.as_bytes().as_slice(),
                 authority.vault.as_bytes().as_slice(), authority.revision.to_be_bytes().as_slice(), host.as_bytes().as_slice()])?;
-        tx.execute(
-            "DELETE FROM session_history WHERE id NOT IN
-            (SELECT id FROM session_history ORDER BY started_at DESC,id DESC LIMIT ?1)",
-            params![SESSION_HISTORY_LIMIT as i64],
-        )?;
-        tx.execute(
-            "DELETE FROM scrollback WHERE session NOT IN (SELECT id FROM session_history)",
-            [],
-        )?;
-        tx.commit()?;
-        Ok(id)
+            Ok(())
+        })
     }
 
     pub(crate) fn team_session_sources(
@@ -171,5 +147,22 @@ mod tests {
         );
         assert!(store.recent_sessions(1000).unwrap().is_empty());
         assert!(store.team_session_sources().unwrap().is_empty());
+        assert!(store.history_owner_slot().is_none());
+        store.conn().execute_batch("DROP TRIGGER reject_team_history").unwrap();
+        let id = store
+            .record_team_session_start(&source, authority, Uuid::now_v7(), Uuid::now_v7())
+            .unwrap();
+        let observer =
+            Store::open(&dir.path().join("teams.db"), &LocalDatabaseKey::new([37; 32])).unwrap();
+        let live = observer.session(id).unwrap().unwrap();
+        assert!(!live.ownership_unknown && live.ended_at.is_none());
+        let original_source = observer.team_session_sources().unwrap().remove(&id).unwrap();
+        drop(store);
+        let failed = observer.session(id).unwrap().unwrap();
+        assert_eq!(failed.outcome, Some(crate::store::device::SessionOutcome::Failed));
+        let retained = observer.team_session_sources().unwrap().remove(&id).unwrap();
+        assert_eq!(retained.source, original_source.source);
+        assert_eq!(retained.vault, original_source.vault);
+        assert_eq!(retained.host, original_source.host);
     }
 }
