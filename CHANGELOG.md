@@ -4,6 +4,7 @@ All notable changes to the Scoplen desktop client are recorded here.
 
 ## Unreleased
 
+- Explain when the Hosts menu cannot prepare a connection and offer a retry for the same host.
 - Show a localized message when Files cannot read a directory through the desktop bridge. Try again reopens the same directory.
 - Keep keyboard focus in Files when a previewed file disappears and respect a control selected while the listing refreshes.
 - Keep the current SSH shell open when clipboard access fails during Copy, Copy all or Paste.

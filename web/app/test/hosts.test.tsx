@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { sampleHosts, sampleInventory } from "../src/gallery/sample-inventory";
 import { I18nProvider } from "../src/i18n";
 import { InventoryContext, type InventoryApi } from "../src/inventory/api";
 import { HostsHome } from "../src/inventory/home";
+import { Menus } from "../src/menus";
 import { SettingsView } from "../src/settings";
 import { violations } from "../../ui/test/axe";
 import type { SessionTarget } from "../src/ipc/bindings";
@@ -18,9 +19,11 @@ function show(
 ) {
   return render(
     <I18nProvider locale={locale}>
-      <InventoryContext.Provider value={api}>
-        <HostsHome onConnect={onConnect} onViewOutput={onViewOutput} />
-      </InventoryContext.Provider>
+      <Menus>
+        <InventoryContext.Provider value={api}>
+          <HostsHome onConnect={onConnect} onViewOutput={onViewOutput} />
+        </InventoryContext.Provider>
+      </Menus>
     </I18nProvider>,
   );
 }
@@ -31,7 +34,118 @@ const names = () =>
     .getAllByRole("button", { name: /^(?!Add|Remove)/ })
     .map((b) => b.textContent);
 
+async function openHostMenu(name: string, listName = "Hosts") {
+  fireEvent.contextMenu(within(screen.getByRole("list", { name: listName })).getByText(name), {
+    clientX: 10,
+    clientY: 10,
+  });
+  await screen.findByRole("heading", { name });
+}
+
 describe("the host list", () => {
+  it("reports a failed connection lookup and retries the same host", async () => {
+    const hosts = sampleHosts();
+    const api = sampleInventory(hosts);
+    const onConnect = vi.fn();
+    show(api, "en", onConnect);
+    await screen.findByText("7 hosts");
+    await openHostMenu("prod-api-01");
+    const host = vi.spyOn(api, "host").mockResolvedValueOnce({
+      status: "error",
+      error: { kind: "failed", reference: "lookup-123" },
+    });
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Connect" }));
+    expect(await screen.findByText(/Could not prepare a connection to prod-api-01/)).toHaveProperty(
+      "textContent",
+      expect.stringContaining(
+        "Could not prepare a connection to prod-api-01. No connection was started. Reference: lookup-123",
+      ),
+    );
+    expect(onConnect).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(host.mock.calls).toEqual([[hosts[0]!.id], [hosts[0]!.id]]);
+    await waitFor(() =>
+      expect(onConnect).toHaveBeenCalledWith({ kind: "personal", profileId: "l-1" }, "prod-api-01 · deploy"),
+    );
+  });
+
+  it.each(["missing host", "missing login"])("explains a %s during connection lookup", async (missing) => {
+    const api = sampleInventory(sampleHosts());
+    const onConnect = vi.fn();
+    show(api, "en", onConnect);
+    await screen.findByText("7 hosts");
+    await openHostMenu("prod-api-01");
+    const host = sampleHosts()[0]!;
+    vi.spyOn(api, "host").mockResolvedValueOnce({
+      status: "ok",
+      data: missing === "missing host" ? null : { ...host, logins: [] },
+    });
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Connect" }));
+    expect(await screen.findByText(/prod-api-01 or its login is no longer available/)).toBeTruthy();
+    expect(onConnect).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(onConnect).toHaveBeenCalledTimes(1));
+  });
+
+  it("handles a rejected lookup without displaying its internal error", async () => {
+    const api = sampleInventory(sampleHosts());
+    const onConnect = vi.fn();
+    show(api, "zh-Hans", onConnect);
+    await screen.findByText("7 台主机");
+    await openHostMenu("prod-api-01", "主机列表");
+    vi.spyOn(api, "host").mockRejectedValueOnce(new Error("internal details"));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("menuitem", { name: "连接" }));
+    expect(await screen.findByText("无法准备连接 prod-api-01，没有发起连接。")).toBeTruthy();
+    expect(screen.queryByText(/internal details/)).toBeNull();
+    expect(onConnect).not.toHaveBeenCalled();
+    screen.getByRole("button", { name: "再试一次" }).focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(onConnect).toHaveBeenCalledTimes(1));
+  });
+
+  it("does not let an older lookup open a second or different connection", async () => {
+    const api = sampleInventory(sampleHosts());
+    const onConnect = vi.fn();
+    show(api, "en", onConnect);
+    await screen.findByText("7 hosts");
+    await openHostMenu("prod-api-01");
+    let resolveFirst!: (result: Awaited<ReturnType<InventoryApi["host"]>>) => void;
+    vi.spyOn(api, "host").mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveFirst = resolve;
+        }),
+    );
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Connect" }));
+    await openHostMenu("prod-db-01");
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Connect" }));
+    await waitFor(() =>
+      expect(onConnect).toHaveBeenCalledWith({ kind: "personal", profileId: "l-3" }, "prod-db-01 · dba"),
+    );
+    await act(async () => resolveFirst({ status: "ok", data: sampleHosts()[0]! }));
+    expect(onConnect).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not open a connection after the Hosts view is closed", async () => {
+    const api = sampleInventory(sampleHosts());
+    const onConnect = vi.fn();
+    const { unmount } = show(api, "en", onConnect);
+    await screen.findByText("7 hosts");
+    await openHostMenu("prod-api-01");
+    let resolveFirst!: (result: Awaited<ReturnType<InventoryApi["host"]>>) => void;
+    vi.spyOn(api, "host").mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveFirst = resolve;
+        }),
+    );
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Connect" }));
+    unmount();
+    await act(async () => resolveFirst({ status: "ok", data: sampleHosts()[0]! }));
+    expect(onConnect).not.toHaveBeenCalled();
+  });
+
   it("keeps saved output readable on an unverified terminal without offering reconnect or forget", async () => {
     const api = sampleInventory(sampleHosts());
     const read = api.recentSessions;
