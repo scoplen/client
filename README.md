@@ -131,9 +131,10 @@ standard `ssh -G` from the packaged helper. The Windows check extracts the insta
 the CI runner's existing `7z` command; it does not run the installer or open a window.
 The fixture uses a private Windows directory and checks the resolved publication path while
 preserving the original native-keystore namespace. It creates the data directory before passing
-its noncanonical `data/.` spelling to the native fixture. Failures report an exit/timeout category,
-the last fixed verification phase and setup step, and a bounded failure category. Captured
-process output remains in the local fixture; the CI summary uses only fixed markers.
+its noncanonical `data/.` spelling to the native fixture. Failures report the exit or timeout,
+the last fixed phase and step, and a bounded failure category. In the helper phase, the step
+identifies fixture authorization, child startup, waiting for the child, or output verification.
+The CI summary uses only fixed markers. Captured process output remains in the local fixture.
 The helper distinguishes a key it cannot find, required Keychain interaction, failed
 Keychain authorization, other keystore read errors, malformed key material and a database
 unreadable with its saved key. A missing key can also mean the helper cannot see the item.
