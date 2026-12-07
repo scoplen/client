@@ -1091,6 +1091,8 @@ export const en = {
   "hosts.favorite.remove": "Remove {name} from favorites",
   "hosts.restored": "Restored",
   "hosts.loading": "Loading hosts",
+  "hosts.connect.failed": "Could not prepare a connection to {name}. No connection was started.",
+  "hosts.connect.unavailable": "{name} or its login is no longer available. Check the host, then try again.",
   "hosts.empty.title": "No hosts yet",
   "hosts.empty.body": "Add a host with its address and how you sign in, and you can connect to it from here.",
   "hosts.importOpenSsh": "Import OpenSSH config",

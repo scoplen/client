@@ -13,7 +13,7 @@ import {
   useContextMenu,
 } from "@scoplen/ui";
 import { Copy, Plug, Plus, RotateCcw, Star, Trash2 } from "lucide-react";
-import { useContext, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useContext, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useI18n } from "../i18n";
 import { AddHostDialog } from "./add-host";
 import { useInventory, type GroupSummary, type HostSource, type HostSummary, type Id, type RecentSession } from "./api";
@@ -28,7 +28,7 @@ import type { SessionTarget } from "../ipc/bindings";
 
 type ManageSection = ObjectSection | "tunnels";
 
-type Toast = { message: string; undo?: string } | null;
+type Toast = { message: string; undo?: string; retryHost?: HostSummary } | null;
 
 /**
  * The Hosts tab: where the inventory is, and the way into every session.
@@ -61,6 +61,14 @@ export function HostsHome({
   const forgetTrigger = useRef<HTMLButtonElement | null>(null);
   const [reconnectBusy, setReconnectBusy] = useState<Id | null>(null);
   const search = useRef<HTMLInputElement>(null);
+  const connectRequest = useRef(0);
+
+  useLayoutEffect(
+    () => () => {
+      connectRequest.current += 1;
+    },
+    [api],
+  );
 
   const sourceKey = source.kind === "group" ? `group:${source.id}` : source.kind;
   const areas = useLoad(() => api.areas(), "areas");
@@ -148,11 +156,35 @@ export function HostsHome({
 
   // From the host's menu: connect with its default login, as the details panel would.
   const connectHost = async (host: HostSummary) => {
-    const outcome = await api.host(host.id);
-    if (outcome.status !== "ok" || !outcome.data) return;
+    const request = ++connectRequest.current;
+    setToast((current) => (current?.retryHost ? null : current));
+    let outcome;
+    try {
+      outcome = await api.host(host.id);
+    } catch {
+      if (request === connectRequest.current) {
+        setToast({ message: t("hosts.connect.failed", { name: host.name }), retryHost: host });
+      }
+      return;
+    }
+    if (request !== connectRequest.current) return;
+    if (outcome.status === "error") {
+      setToast({
+        message: `${t("hosts.connect.failed", { name: host.name })} ${t("startup.error.reference", { reference: outcome.error.reference })}`,
+        retryHost: host,
+      });
+      return;
+    }
+    if (!outcome.data) {
+      setToast({ message: t("hosts.connect.unavailable", { name: host.name }), retryHost: host });
+      return;
+    }
     const login = outcome.data.logins.find((candidate) => candidate.isDefault) ?? outcome.data.logins[0];
-    if (login)
-      onConnect?.({ kind: "personal", profileId: login.id }, `${outcome.data.name} · ${login.name ?? login.username}`);
+    if (!login) {
+      setToast({ message: t("hosts.connect.unavailable", { name: host.name }), retryHost: host });
+      return;
+    }
+    onConnect?.({ kind: "personal", profileId: login.id }, `${outcome.data.name} · ${login.name ?? login.username}`);
   };
 
   const onListKeyDown = (event: KeyboardEvent) => {
@@ -348,7 +380,14 @@ export function HostsHome({
                     void api.undoDelete(token);
                   },
                 }
-              : undefined
+              : toast.retryHost
+                ? {
+                    label: t("startup.error.retry"),
+                    onAction: () => {
+                      if (toast.retryHost) void connectHost(toast.retryHost);
+                    },
+                  }
+                : undefined
           }
         />
       ) : null}

@@ -683,6 +683,10 @@ Stop reconnecting cancels the delay or current preparation while retaining the t
 Reconnecting starts a new remote shell and keeps the current displayed output;
 queued input is discarded and remote processes are not restored.
 
+When the Hosts menu cannot read a host's login, it reports that no connection
+was started and offers an explicit retry. If the host or its login is no longer
+available, check the host before trying again.
+
 Accepted SSH connection attempts appear in Recent using device-local history.
 Normal completion and an explicit close during connection preparation record
 `Closed`. Connection errors, terminal input failures and externally dropped connection
