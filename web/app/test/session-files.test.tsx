@@ -111,14 +111,17 @@ const other: Entry = { name: "socket", path: [46, 47, 115, 111, 99, 107, 101, 11
 it("retains an opaque restored directory after failure and retries it until explicit Home", async () => {
   const path = [46, 47, 255, 60, 62];
   const changed = vi.fn();
-  fileCommands.list.mockRejectedValueOnce(new Error("Directory unavailable"));
+  const bridgeDetail = "Could not read private fixture path";
+  fileCommands.list.mockRejectedValueOnce(new Error(bridgeDetail));
   render(
     view("transport-1", vi.fn(), vi.fn(), "en", queue(), true, {
       initialDirectory: { path, label: "./<img src=x>" },
       onDirectoryChange: changed,
     }),
   );
-  await screen.findByText("Directory unavailable");
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toContain("Could not complete the file operation.");
+  expect(alert.textContent).not.toContain(bridgeDetail);
   expect(fileCommands.list.mock.calls[0]?.[3]).toEqual(path);
   expect(changed).toHaveBeenLastCalledWith(path);
   expect(screen.getByText("./<img src=x>").querySelector("img")).toBeNull();

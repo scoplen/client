@@ -34,7 +34,7 @@ import { SessionDirectoryCopy } from "./session-directory-copy";
 
 type Location = { name: string; path: number[] };
 type Activity = "listing" | "creating" | "renaming" | "deleting" | "cancelling" | "waiting" | null;
-type FileError = { message: string; listing: boolean };
+type ListingError = { message: string | null };
 type MutationKind = "create" | "rename" | "delete";
 type MutationFeedback = { kind: MutationKind; status: SessionFileMutationResult["status"] };
 type NameDialog = { kind: "create" } | { kind: "rename"; entry: RemoteFileEntry };
@@ -49,10 +49,6 @@ export type EnqueueFeedback = {
   phase: "started" | "settled";
   issue: SessionTransferIssue | null;
 };
-
-function message(cause: unknown): string {
-  return cause instanceof Error ? cause.message : String(cause);
-}
 
 /** File access stays attached to one authenticated terminal transport. */
 export function SessionFiles({
@@ -92,7 +88,7 @@ export function SessionFiles({
   const [entries, setEntries] = useState<RemoteFileEntry[]>([]);
   const [loadedLocation, setLoadedLocation] = useState<string | null>(null);
   const [activity, setActivity] = useState<Activity>(null);
-  const [error, setError] = useState<FileError | null>(null);
+  const [listingError, setListingError] = useState<ListingError | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [enqueueIssue, setEnqueueIssue] = useState<SessionTransferIssue | null>(null);
   const [selecting, setSelecting] = useState(false);
@@ -161,7 +157,7 @@ export function SessionFiles({
     active &&
     loadedLocation === previewOwner &&
     activity === null &&
-    !error &&
+    !listingError &&
     !selecting &&
     !nameDialog &&
     !previewOpen &&
@@ -227,7 +223,7 @@ export function SessionFiles({
       if (!current || !mounted.current) return;
       setActivity("listing");
       setLoadedLocation(null);
-      setError(null);
+      setListingError(null);
       setNotice(null);
       setEntries([]);
       id = crypto.randomUUID();
@@ -237,15 +233,15 @@ export function SessionFiles({
         if (!current || !mounted.current || operation.current !== id) return;
         if (result.status === "error") {
           if (cancelled.current === id) setNotice(translator.current("session.files.cancelled"));
-          else setError({ message: result.error, listing: true });
+          else setListingError({ message: result.error });
         } else {
           setEntries(result.data.entries);
           setLoadedLocation(previewOwner);
         }
-      } catch (cause) {
+      } catch {
         if (!current || !mounted.current || operation.current !== id) return;
         if (cancelled.current === id) setNotice(translator.current("session.files.cancelled"));
-        else setError({ message: message(cause), listing: true });
+        else setListingError({ message: null });
       } finally {
         if (current && mounted.current && operation.current === id) {
           operation.current = null;
@@ -299,7 +295,7 @@ export function SessionFiles({
     const id = crypto.randomUUID();
     operation.current = id;
     setActivity(kind === "create" ? "creating" : kind === "rename" ? "renaming" : "deleting");
-    setError(null);
+    setListingError(null);
     setNotice(null);
     setMutationFeedback(null);
     const report = (result: SessionFileMutationResult) => {
@@ -397,7 +393,7 @@ export function SessionFiles({
           </Button>
           <IconButton
             label={t("session.directoryCopy.upload")}
-            disabled={selectionDisabled || !active || loadedLocation !== previewOwner || !!error || !!nameDialog}
+            disabled={selectionDisabled || !active || loadedLocation !== previewOwner || !!listingError || !!nameDialog}
             onClick={() => setCopyDialog({ owner: previewOwner, commands, direction: "upload", path: currentPath })}
           >
             <FolderUp aria-hidden="true" className="size-4" />
@@ -408,7 +404,7 @@ export function SessionFiles({
               fileOperationsDisabled ||
               !active ||
               loadedLocation !== previewOwner ||
-              !!error ||
+              !!listingError ||
               !!nameDialog ||
               editor.pending === "start"
             }
@@ -479,19 +475,13 @@ export function SessionFiles({
           </Button>
         </div>
       ) : null}
-      {error ? (
+      {listingError ? (
         <div role="alert" className="px-3 py-2 text-xs text-attention">
           <p className="m-0">{t("session.files.error")}</p>
-          <p className="m-0 mt-1 break-words">{error.message}</p>
-          {error.listing ? (
-            <Button
-              variant="ghost"
-              disabled={fileOperationsDisabled}
-              onClick={() => setReload((current) => current + 1)}
-            >
-              {t("session.files.retry")}
-            </Button>
-          ) : null}
+          {listingError.message ? <p className="m-0 mt-1 break-words">{listingError.message}</p> : null}
+          <Button variant="ghost" disabled={fileOperationsDisabled} onClick={() => setReload((current) => current + 1)}>
+            {t("session.files.retry")}
+          </Button>
         </div>
       ) : null}
       {notice ? (
@@ -517,7 +507,7 @@ export function SessionFiles({
         aria-label={t("session.files.drop.list")}
         className={`min-h-16 flex-1 overflow-auto px-2 pb-2 ${drop?.phase === "over" ? "ring-2 ring-primary ring-inset" : ""}`}
       >
-        {!activity && !error && entries.length === 0 ? (
+        {!activity && !listingError && entries.length === 0 ? (
           <p className="m-0 px-1 py-2 text-xs text-muted-foreground">{t("session.files.empty")}</p>
         ) : null}
         <ul className="m-0 list-none p-0">
@@ -587,7 +577,9 @@ export function SessionFiles({
               {entry.kind === "directory" ? (
                 <IconButton
                   label={t("session.directoryCopy.download", { name: entry.name })}
-                  disabled={selectionDisabled || !active || loadedLocation !== previewOwner || !!error || !!nameDialog}
+                  disabled={
+                    selectionDisabled || !active || loadedLocation !== previewOwner || !!listingError || !!nameDialog
+                  }
                   onClick={() =>
                     setCopyDialog({ owner: previewOwner, commands, direction: "download", path: entry.path })
                   }
