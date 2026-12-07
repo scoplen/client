@@ -15,6 +15,90 @@ use super::*;
 use crate::personal_server::retained::RetainedAccount;
 
 #[tokio::test]
+async fn native_teammate_review_rechecks_publication_before_pin_without_vault_admission() {
+    let peer = Peer::new().await;
+    let dir = tempfile::tempdir().unwrap();
+    let store = local(&dir);
+    let manager = peer.prepare(&store).await;
+    let identity = record(&store).unwrap();
+    let retained = RetainedAccount::load(&store, &identity).unwrap();
+    let target =
+        TeammateKeyReviewTarget { organization: Uuid::now_v7(), membership: Uuid::now_v7() };
+    let publication = SyncVaultRecipient {
+        membership_id: target.membership,
+        account_id: Uuid::now_v7(),
+        recipient_key_revision: 1,
+        signing_public_key: Ed25519SigningKey::from_bytes(&[81; 32]).unwrap().public_key(),
+        kem_public_key: [83; 32],
+    };
+    let path = format!(
+        "/sync/v1/orgs/{}/members/{}/key-publication",
+        target.organization, target.membership
+    );
+    let encode_proof = |publication: &SyncVaultRecipient| {
+        safety_qr(
+            publication.account_id,
+            &publication.signing_public_key,
+            &publication.kem_public_key,
+            identity.account_id,
+            &retained.signing_public,
+            &retained.kem_public,
+        )
+    };
+    let substituted = SyncVaultRecipient { membership_id: Uuid::now_v7(), ..publication.clone() };
+    peer.reply(&path, Reply::cbor(substituted.to_cbor().unwrap()));
+    assert!(matches!(
+        manager.prepare_teammate_key_review(store.clone(), target).await,
+        Err(SharedVaultReviewError::InvalidEvidence)
+    ));
+    peer.reply(&path, Reply::cbor(publication.to_cbor().unwrap()));
+    let review = manager.prepare_teammate_key_review(store.clone(), target).await.unwrap();
+    let scanned = encode_proof(&publication);
+    assert_eq!(review.safety.qr, scanned);
+    assert_eq!(review.safety.number.len(), 60);
+
+    let changed = SyncVaultRecipient {
+        recipient_key_revision: 2,
+        kem_public_key: [85; 32],
+        ..publication.clone()
+    };
+    peer.reply(&path, Reply::cbor(changed.to_cbor().unwrap()));
+    assert!(matches!(
+        manager
+            .confirm_teammate_key_review(store.clone(), target, &review.review_id, &scanned)
+            .await,
+        Err(SharedVaultReviewError::ReviewChanged)
+    ));
+    peer.reply(&path, Reply { status: 404, ..Reply::cbor(vec![]) });
+    assert!(matches!(
+        manager
+            .confirm_teammate_key_review(store.clone(), target, &review.review_id, &scanned)
+            .await,
+        Err(SharedVaultReviewError::NotAllowed)
+    ));
+    peer.reply(&path, Reply::cbor(publication.to_cbor().unwrap()));
+    manager
+        .confirm_teammate_key_review(store.clone(), target, &review.review_id, &scanned)
+        .await
+        .unwrap();
+
+    peer.reply(&path, Reply::cbor(changed.to_cbor().unwrap()));
+    let replacement = manager.prepare_teammate_key_review(store.clone(), target).await.unwrap();
+    assert!(matches!(
+        manager
+            .confirm_teammate_key_review(
+                store,
+                target,
+                &replacement.review_id,
+                &encode_proof(&changed)
+            )
+            .await,
+        Err(SharedVaultReviewError::TrustMismatch)
+    ));
+    peer.assert_healthy();
+}
+
+#[tokio::test]
 async fn shared_vault_device_read_requires_enrolled_trust_and_honors_withdrawal() {
     let peer = Peer::new().await;
     let dir = tempfile::tempdir().unwrap();

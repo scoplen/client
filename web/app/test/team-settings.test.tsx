@@ -27,6 +27,9 @@ const commands = vi.hoisted(() => ({
   prepareSharedVaultRecipientReview: vi.fn(),
   confirmSharedVaultRecipientReview: vi.fn(),
   confirmSharedVaultDeploymentKey: vi.fn(),
+  prepareTeammateKeyReview: vi.fn(),
+  chooseTeammateSafetyQr: vi.fn(),
+  confirmTeammateKeyReview: vi.fn(),
 }));
 vi.mock("../src/account-profiles", () => ({ useProfileCommands: () => commands }));
 
@@ -77,6 +80,68 @@ async function ready() {
     expect((screen.getByRole("button", { name: "Refresh teams" }) as HTMLButtonElement).disabled).toBe(false),
   );
 }
+
+it("compares teammate keys before vault admission and confirms only on explicit action", async () => {
+  const user = userEvent.setup();
+  const ownId = "0199a653-8392-7355-8b91-70ab85182e40";
+  const peerId = "0199a653-8392-7355-8b91-70ab85182e41";
+  const safetyNumber = "01234".repeat(12);
+  const proof = `splsafety2:${"0123456789abcdef".repeat(8)}`;
+  commands.teamSettings.mockResolvedValue({ status: "ok", data: { team, membershipId: ownId } });
+  commands.prepareTeammateKeyReview
+    .mockResolvedValueOnce({ status: "ok", data: { reviewId: "old", safetyNumber, qrImage: "data:image/png;base64," } })
+    .mockResolvedValueOnce({
+      status: "ok",
+      data: { reviewId: "new", safetyNumber, qrImage: "data:image/png;base64," },
+    });
+  commands.chooseTeammateSafetyQr
+    .mockResolvedValueOnce({ status: "error", error: "invalidImage" })
+    .mockResolvedValueOnce({ status: "ok", data: proof });
+  commands.confirmTeammateKeyReview
+    .mockResolvedValueOnce({ status: "error", error: "reviewChanged" })
+    .mockResolvedValueOnce({ status: "ok", data: null });
+
+  fixture();
+  await ready();
+  await user.click(screen.getByRole("button", { name: "Refresh teams" }));
+  const opener = await screen.findByRole("button", { name: "Verify teammate keys" });
+  await user.click(opener);
+  const dialog = screen.getByRole("dialog", { name: "Verify teammate keys" });
+  const find = within(dialog);
+  await user.click(find.getByRole("button", { name: "Show my membership ID" }));
+  expect(await find.findByText(ownId)).toBeTruthy();
+  await user.type(find.getByRole("textbox", { name: "Teammate membership ID" }), peerId);
+  await user.click(find.getByRole("button", { name: "Show safety number and QR" }));
+  expect(await find.findByRole("img", { name: "Safety QR code for this pair of accounts" })).toBeTruthy();
+  expect(commands.prepareTeammateKeyReview).toHaveBeenCalledWith(team.id, peerId);
+  expect(commands.teamMembers).not.toHaveBeenCalled();
+  expect(commands.sharedVaultsForReview).not.toHaveBeenCalled();
+
+  const scan = find.getByRole("button", { name: "Scan teammate’s QR from PNG" });
+  const confirm = find.getByRole<HTMLButtonElement>("button", { name: "Confirm and save keys" });
+  expect(confirm.disabled).toBe(true);
+  await user.click(scan);
+  expect((await find.findByRole("alert")).textContent).toContain("Choose a readable PNG");
+  expect(confirm.disabled).toBe(true);
+  await user.click(scan);
+  expect(await find.findByText("QR read. Confirm to check it and save the keys.")).toBeTruthy();
+  expect(commands.chooseTeammateSafetyQr).toHaveBeenLastCalledWith("en");
+  expect(commands.confirmTeammateKeyReview).not.toHaveBeenCalled();
+  expect(confirm.disabled).toBe(false);
+  await user.click(confirm);
+  expect(commands.confirmTeammateKeyReview).toHaveBeenLastCalledWith(team.id, peerId, "old", proof);
+  expect((await find.findByRole("alert")).textContent).toContain("The teammate’s keys changed");
+  expect(find.queryByRole("img")).toBeNull();
+
+  await user.click(find.getByRole("button", { name: "Show safety number and QR" }));
+  await user.type(await find.findByRole("textbox", { name: "Teammate’s safety number" }), safetyNumber);
+  await user.click(find.getByRole("button", { name: "Confirm and save keys" }));
+  expect(commands.confirmTeammateKeyReview).toHaveBeenLastCalledWith(team.id, peerId, "new", safetyNumber);
+  expect(await find.findByText("Member keys confirmed on this device.")).toBeTruthy();
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await waitFor(() => expect(document.activeElement).toBe(opener));
+});
 
 it("confirms the selected member from Shared folders and requires a new review after a change", async () => {
   const user = userEvent.setup();

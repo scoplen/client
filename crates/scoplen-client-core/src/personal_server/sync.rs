@@ -29,7 +29,8 @@ mod shared_vault_review;
 pub use inventory::{PersonalInventoryIntent, PersonalInventoryProgress};
 pub use shared_vault::{SharedVaultReadError, SharedVaultSafety, SharedVaultSafetyProof};
 pub use shared_vault_review::{
-    SharedVaultRecipientReview, SharedVaultReviewError, SharedVaultReviewTarget,
+    SharedVaultRecipientReview, SharedVaultReviewError, SharedVaultReviewTarget, TeammateKeyReview,
+    TeammateKeyReviewTarget,
 };
 
 /// Failures preserve both retained identity and the previous verified bootstrap.

@@ -129,6 +129,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "allocator-api2"
+version = "0.2.21"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "683d7910e743518b0e34f1186f92494becacb047c7b6bf616c96772180fef923"
+
+[[package]]
 name = "android_system_properties"
 version = "0.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1978,6 +1984,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "g2gen"
+version = "1.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c5a7e0eb46f83a20260b850117d204366674e85d3a908d90865c78df9a6b1dfc"
+dependencies = [
+ "g2poly",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "g2p"
+version = "1.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "539e2644c030d3bf4cd208cb842d2ce2f80e82e6e8472390bcef83ceba0d80ad"
+dependencies = [
+ "g2gen",
+ "g2poly",
+]
+
+[[package]]
+name = "g2poly"
+version = "1.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "312d2295c7302019c395cfb90dacd00a82a2eabd700429bba9c7a3f38dbbe11b"
+
+[[package]]
 name = "gdk"
 version = "0.18.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2337,6 +2371,17 @@ name = "hashbrown"
 version = "0.12.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8a9ee70c43aaf417c914396645a0fa852624801b24ebb7ae78fe8272889ac888"
+
+[[package]]
+name = "hashbrown"
+version = "0.16.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "841d1cc9bed7f9236f321df977030373f4a4163ae1a7dbfe1a51a2c1a51d9100"
+dependencies = [
+ "allocator-api2",
+ "equivalent",
+ "foldhash",
+]
 
 [[package]]
 name = "hashbrown"
@@ -3279,6 +3324,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "lru"
+version = "0.16.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7f66e8d5d03f609abc3a39e6f08e4164ebf1447a732906d39eb9b99b7919ef39"
+dependencies = [
+ "hashbrown 0.16.1",
+]
+
+[[package]]
 name = "markup5ever"
 version = "0.39.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3885,7 +3939,7 @@ dependencies = [
 [[package]]
 name = "pageant"
 version = "0.2.2"
-source = "git+https://github.com/scoplen/proto.git?rev=c1c935d78318ce2ce62c05b6a0a448e98d852cae#c1c935d78318ce2ce62c05b6a0a448e98d852cae"
+source = "git+https://github.com/scoplen/proto.git?rev=e45c48b022ea8f149b06275edef306bcaa35cfbf#e45c48b022ea8f149b06275edef306bcaa35cfbf"
 dependencies = [
  "base16ct",
  "byteorder",
@@ -4556,6 +4610,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "qrcode"
+version = "0.14.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d68782463e408eb1e668cf6152704bd856c78c5b6417adaee3203d8f4c1fc9ec"
+
+[[package]]
 name = "quick-xml"
 version = "0.42.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4805,6 +4865,16 @@ dependencies = [
  "libc",
  "untrusted",
  "windows-sys 0.52.0",
+]
+
+[[package]]
+name = "rqrr"
+version = "0.10.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ffbe87d9e8db95652c25ded2418150e00b08c2fde09e23ec15896d2c470c6631"
+dependencies = [
+ "g2p",
+ "lru",
 ]
 
 [[package]]
@@ -5210,7 +5280,7 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 [[package]]
 name = "scoplen-api"
 version = "0.1.0"
-source = "git+https://github.com/scoplen/proto.git?rev=c1c935d78318ce2ce62c05b6a0a448e98d852cae#c1c935d78318ce2ce62c05b6a0a448e98d852cae"
+source = "git+https://github.com/scoplen/proto.git?rev=e45c48b022ea8f149b06275edef306bcaa35cfbf#e45c48b022ea8f149b06275edef306bcaa35cfbf"
 dependencies = [
  "base64 0.22.1",
  "cedar-policy",
@@ -5266,8 +5336,11 @@ dependencies = [
  "http",
  "httpdate",
  "libc",
+ "png 0.18.1",
+ "qrcode",
  "rcgen",
  "reqwest",
+ "rqrr",
  "rusqlite",
  "russh",
  "rustls",
@@ -5313,7 +5386,7 @@ dependencies = [
 [[package]]
 name = "scoplen-crypto"
 version = "0.1.0"
-source = "git+https://github.com/scoplen/proto.git?rev=c1c935d78318ce2ce62c05b6a0a448e98d852cae#c1c935d78318ce2ce62c05b6a0a448e98d852cae"
+source = "git+https://github.com/scoplen/proto.git?rev=e45c48b022ea8f149b06275edef306bcaa35cfbf#e45c48b022ea8f149b06275edef306bcaa35cfbf"
 dependencies = [
  "age",
  "argon2 0.5.3",
@@ -5340,7 +5413,7 @@ dependencies = [
 [[package]]
 name = "scoplen-model"
 version = "0.1.0"
-source = "git+https://github.com/scoplen/proto.git?rev=c1c935d78318ce2ce62c05b6a0a448e98d852cae#c1c935d78318ce2ce62c05b6a0a448e98d852cae"
+source = "git+https://github.com/scoplen/proto.git?rev=e45c48b022ea8f149b06275edef306bcaa35cfbf#e45c48b022ea8f149b06275edef306bcaa35cfbf"
 dependencies = [
  "base64 0.22.1",
  "serde",
@@ -5358,7 +5431,7 @@ version = "0.1.0"
 [[package]]
 name = "scoplen-ssh"
 version = "0.1.0"
-source = "git+https://github.com/scoplen/proto.git?rev=c1c935d78318ce2ce62c05b6a0a448e98d852cae#c1c935d78318ce2ce62c05b6a0a448e98d852cae"
+source = "git+https://github.com/scoplen/proto.git?rev=e45c48b022ea8f149b06275edef306bcaa35cfbf#e45c48b022ea8f149b06275edef306bcaa35cfbf"
 dependencies = [
  "pageant",
  "russh",
@@ -6003,7 +6076,7 @@ dependencies = [
 [[package]]
 name = "ssh-key"
 version = "0.7.0-rc.11"
-source = "git+https://github.com/scoplen/proto.git?rev=c1c935d78318ce2ce62c05b6a0a448e98d852cae#c1c935d78318ce2ce62c05b6a0a448e98d852cae"
+source = "git+https://github.com/scoplen/proto.git?rev=e45c48b022ea8f149b06275edef306bcaa35cfbf#e45c48b022ea8f149b06275edef306bcaa35cfbf"
 dependencies = [
  "argon2 0.6.0",
  "bcrypt-pbkdf",
