@@ -47,6 +47,9 @@ jobs:
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       - name: Test
         run: cargo test --workspace --all-targets --no-fail-fast
+      - name: Verify Local and two installed Personal profiles through spl
+        shell: pwsh
+        run: ./scripts/test-cli-profile-process.ps1
 
   dependencies:
     name: Rust dependencies

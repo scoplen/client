@@ -125,6 +125,13 @@ The macOS application bundle carries `Contents/MacOS/spl`; Windows installs `spl
 `cargo run -p scoplen-client-app --bin spl -- config generate --profile local --dry-run`.
 `cargo run -p scoplen-client-app` continues to launch the desktop. Run
 `pwsh ./scripts/test-openssh-export.ps1 -CliHelper` for real OpenSSH helper acceptance.
+After building the frontend, run `pwsh -File ./scripts/test-cli-profile-process.ps1`
+on Windows or macOS. Two local TLS reference peers install independent Personal Accounts.
+The built `spl` then lists, reviews and generates configurations for those two profiles and
+Local, using each profile's exact passphrase and the same SQLCipher files held open by the
+desktop owner. The test verifies isolation, passphrase refusal and continued desktop use.
+The macOS fixture authorizes the exact helper on its three disposable login Keychain slots.
+The Rust CI job runs the test on each platform. The package check below uses the release bundle.
 After `pnpm tauri build --bundles app` on macOS or `pnpm tauri build --bundles nsis` on
 Windows, `node scripts/check-packaged-cli.mjs` exercises help/version/empty generation and
 standard `ssh -G` from the packaged helper. The Windows check extracts the installer with
