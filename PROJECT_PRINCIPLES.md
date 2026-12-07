@@ -9,8 +9,10 @@ This repository is a component of Scoplen, a Plystra project, and the full Plyst
 - Review date and maintainer: 2026-10-07, Plystra LLC
 - Maturity: Exploration
 - Maintenance: Active
-- Components: the desktop application for macOS and Windows, its Rust core and platform layer, the `@scoplen/ui` design system, and later the `@scoplen/terminal` package
-- Public data surface: none yet. The client sends nothing to the vendor in Phase 1 (`scoplen-docs/16-decision-record.md`, D-32, D-52); user data stays on the device and, when sync is enabled, on the server the user chooses.
+- Components: the desktop application for macOS and Windows, its Rust core and platform layer, the `@scoplen/ui` design system, and the `@scoplen/terminal` workspace package. K-8 versioned delivery to the native Console is tracked separately.
+- Public data surface: Phase 1 has no vendor telemetry (D-32, D-52). Local data stays on the
+  device. Optional sync sends the specified native protocol data to the server the user
+  selects. D-176 governs the optional Plystra-operated deployment at that boundary.
 - Review status: Reviewed with open gaps
 
 ## Applicable standards

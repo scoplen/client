@@ -1,9 +1,10 @@
 # @scoplen/terminal
 
-`@scoplen/terminal` is the session-agnostic terminal boundary shared by the
-Scoplen desktop client and the server web console. It has no Tauri, IPC, client
-store, network, or cryptography dependency. Callers own the binary source and
-sink and decide which session or transport they represent.
+`@scoplen/terminal` is the session-agnostic terminal component used by the
+Scoplen desktop workspace. K-8 specifies its versioned package for future native
+Console terminal and recording playback integration. Callers own the binary source,
+sink and transport. Tauri, IPC, client storage and network authentication stay
+in the calling application.
 
 The package now provides the first terminal experience slice: xterm.js core
 emulation with bounded output retention and scrollback, search, copy and paste,

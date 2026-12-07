@@ -122,21 +122,23 @@ an explicit empty response.
 
 ## Terminal package
 
-`web/terminal` publishes `@scoplen/terminal`, a framework-agnostic custom
-element and a React binding. The source and sink boundaries accept
+`web/terminal` builds `@scoplen/terminal`, a framework-agnostic custom
+element and a React binding. The desktop consumes its local workspace package.
+K-8 specifies a versioned npm artifact for native Console terminal and playback use.
+The source and sink boundaries accept
 `Uint8Array` frames (including Web Streams); subscriptions receive an
 `AbortSignal` and must provide cancellation. The element serializes sink writes,
 enforces bounded output/input/pending-write limits, and cleans up source
 subscriptions when disconnected. The package has no Tauri or client-core
-dependency, so the server web console can consume the same API. xterm.js core
+dependency, so the native Console can adopt the same API. xterm.js core
 renders ANSI terminal state and bounded scrollback; the search addon, profile,
 clipboard, and explicitly confirmed broadcast APIs remain inside this boundary.
 `TerminalWorkspace` stores session-agnostic tab and nested split layout state;
 the caller binds terminal elements and transports to each pane. Renderer
 initialization has an accessible bounded text fallback and reports a typed
-error when host capabilities are missing. WebGL, Unicode width addons,
-serialization, image protocols, platform-wide IME verification, and the
-`vttest`/`esctest` compatibility suite remain later C4 outcomes.
+error when host capabilities are missing. Unicode 15 widths and bounded rendered-state
+serialization are implemented. C4 tracks the remaining renderer, image, native IME and
+complete interoperability acceptance.
 The package copies xterm's stylesheet into its distribution and loads it inside
 the terminal custom element's shadow root, so the renderer styles are scoped to
 the component in both desktop and browser consumers.
