@@ -177,15 +177,20 @@ async fn verify(
     let first_inventory = Inventory::new(first_store.clone());
     let second_inventory = Inventory::new(second_store.clone());
     let other_inventory = Inventory::new(other_store.clone());
-    let (sender, mut events) = mpsc::unbounded_channel();
-    let _subscription = second_store.subscribe(move |change| {
-        if matches!(
-            change.object_type,
-            ObjectType::HOST | ObjectType::ACCESS_PROFILE | ObjectType::CREDENTIAL
-        ) {
-            let _ = sender.send(change.clone());
-        }
-    });
+    let subscribe = |store: &Arc<Store>| {
+        let (sender, events) = mpsc::unbounded_channel();
+        let subscription = store.subscribe(move |change| {
+            if matches!(
+                change.object_type,
+                ObjectType::HOST | ObjectType::ACCESS_PROFILE | ObjectType::CREDENTIAL
+            ) {
+                let _ = sender.send(change.clone());
+            }
+        });
+        (subscription, events)
+    };
+    let (_first_subscription, mut first_events) = subscribe(&first_store);
+    let (_second_subscription, mut second_events) = subscribe(&second_store);
     let owners = async {
         tokio::join!(
             first.runtime.run(&first_manager),
@@ -238,9 +243,21 @@ async fn verify(
         ] {
             assert!(pending.iter().any(|entry| entry.object.id == id && entry.base.is_none()));
         }
-        wait_for_list_change(&mut events, &second_inventory, &personal).await;
+        wait_for_list_change(&mut second_events, &second_inventory, &personal).await;
         assert!(second_inventory.host(local.summary.id).unwrap().is_none());
         assert!(second_store.get(local_credential).unwrap().is_none());
+
+        let from_second = second_inventory
+            .add_personal_host(
+                host_input("Personal Host added by the second Device", sign_in()),
+                vault,
+            )
+            .expect("ordinary Host creation on the second Device selects its Personal vault");
+        wait_for_list_change(&mut first_events, &first_inventory, &from_second).await;
+        assert!(
+            other_inventory.host(from_second.summary.id).unwrap().is_none(),
+            "the independent Account cannot see the Host added by the second Device"
+        );
         isolation::unavailable_keys(&other_manager, &other_store, vault).await;
         if let Some(team) = &team {
             team_inventory::member_view(&first_manager, &first_store, &team.id, &[]).await;
@@ -265,7 +282,7 @@ async fn verify(
             checkpoint(restart_directory, "restart.ready");
             wait_for_connection(&first.runtime, true).await;
             wait_for_connection(&second.runtime, true).await;
-            wait_for_list_change(&mut events, &second_inventory, &offline).await;
+            wait_for_list_change(&mut second_events, &second_inventory, &offline).await;
             wait_for_connection(&other.runtime, true).await;
         }
         assert!(other_inventory.hosts(HostSource::All, String::new()).unwrap().is_empty());
