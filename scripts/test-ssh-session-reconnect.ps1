@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
+param([switch]$CheckpointOnly)
+
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 $scratchRoot = [System.IO.Path]::GetFullPath([System.IO.Path]::GetTempPath()).TrimEnd('\', '/')
@@ -49,7 +51,10 @@ try {
         Start-Sleep -Milliseconds 500
     }
     if (-not $ready) { throw 'OpenSSH fixture did not become ready' }
-    foreach ($mode in @('normal-exit', 'input-failure', 'reconnect', 'reconnect-input', 'reconnect-resize', 'stop-backoff', 'stop-preparation', 'config-change', 'auth-change', 'exhaustion')) {
+    $modes = if ($CheckpointOnly) { @('checkpoint-restart') } else {
+        @('normal-exit', 'input-failure', 'reconnect', 'reconnect-input', 'reconnect-resize', 'stop-backoff', 'stop-preparation', 'config-change', 'auth-change', 'exhaustion', 'checkpoint-restart')
+    }
+    foreach ($mode in $modes) {
         & $smoke $mode '127.0.0.1' $port $passwordFile
         Check-LastExit "$mode real SSH session manager"
     }

@@ -22,6 +22,9 @@ use tokio::sync::watch;
 use tokio::task::JoinSet;
 use uuid::Uuid;
 
+#[path = "ssh_session_reconnect_smoke/checkpoint.rs"]
+mod checkpoint;
+
 const MODES: [&str; 10] = [
     "reconnect",
     "reconnect-input",
@@ -37,14 +40,25 @@ const MODES: [&str; 10] = [
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = env::args().collect::<Vec<_>>();
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
+    if let [_, mode, host, port, password] = args.as_slice()
+        && mode == "checkpoint-restart"
+    {
+        return runtime.block_on(checkpoint::restart(host, port, password));
+    }
+    if let [_, mode, port, password, database] = args.as_slice()
+        && mode == "checkpoint-child"
+    {
+        return runtime.block_on(checkpoint::record(port, password, database));
+    }
     if args.len() != 5 || !MODES.contains(&args[1].as_str()) {
         return Err(format!(
-            "usage: ssh_session_reconnect_smoke <{}> <host> <port> <password-file>",
+            "usage: ssh_session_reconnect_smoke <{}|checkpoint-restart> <host> <port> <password-file>",
             MODES.join("|")
         )
         .into());
     }
-    tokio::runtime::Builder::new_current_thread().enable_all().build()?.block_on(run(&args))
+    runtime.block_on(run(&args))
 }
 
 async fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {

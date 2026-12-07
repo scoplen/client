@@ -1113,6 +1113,11 @@ cross-tab selection and per-target interface results have separate frontend test
 rendered/native acceptance. Successful checks remove their owned fixture; failed
 checks stop their owned container and retain temporary evidence.
 
+Run `pwsh ./scripts/test-ssh-session-reconnect.ps1 -CheckpointOnly` to verify saved output
+across an interrupted client-core process and an actual OpenSSH connection. The fixture
+reopens the encrypted store, reads the last checkpoint without dialing, then reconnects
+explicitly into a new shell. Desktop rendering and window interaction have separate checks.
+
 `scripts/test-ssh-workspace.ps1` connects two independent ordinary terminals to an
 owned OpenSSH fixture, checks separate marker output, resize and close while the
 other pane stays usable, then reopens a mixed Workspace after SQLCipher reopen.
