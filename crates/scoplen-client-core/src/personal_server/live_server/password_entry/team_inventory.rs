@@ -159,7 +159,7 @@ fn selected(collection: Collection, id: &str) -> TeamSimpleRuleResource {
     TeamSimpleRuleResource { collection, id: id.into() }
 }
 
-async fn member_view(
+pub(super) async fn member_view(
     manager: &PersonalServer,
     store: &Arc<Store>,
     organization: &str,

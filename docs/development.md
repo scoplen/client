@@ -196,6 +196,15 @@ $env:SCOPLEN_LIVE_ACCOUNT_DEPLOYMENT = '<absolute descriptor path>'
 cargo test --locked -p scoplen-client-core --lib --features live-server-integration personal_server::live_server::password_entry::personal_add_host::live_personal_add_host_background -- --exact --test-threads=1
 ```
 
+On a disposable deployment with team creation enabled, run the same check with the
+second Account as a member of the first Account's Team. The Owner and Member both
+receive an empty Team inventory after the Personal save. The Member still cannot read
+the first Account's Personal vault keys.
+
+```powershell
+cargo test --locked -p scoplen-client-core --lib --features live-server-integration personal_server::live_server::password_entry::personal_add_host::live_personal_add_host_background_with_team_member -- --exact --test-threads=1
+```
+
 For the reconnect scenario, use an independently owned loopback deployment whose server
 process can be stopped and restarted using the same configuration and data. Give the test a
 new absolute checkpoint path under a private parent and run the second entry point.

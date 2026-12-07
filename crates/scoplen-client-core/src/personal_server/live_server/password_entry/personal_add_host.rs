@@ -85,7 +85,12 @@ async fn wait_for_list_change(
 
 #[tokio::test]
 async fn live_personal_add_host_background() {
-    live(None).await;
+    live(None, false).await;
+}
+
+#[tokio::test]
+async fn live_personal_add_host_background_with_team_member() {
+    live(None, true).await;
 }
 
 #[tokio::test]
@@ -96,13 +101,13 @@ async fn live_personal_add_host_background_and_reconnect() {
     );
     assert!(restart_directory.is_absolute());
     std::fs::create_dir(&restart_directory).expect("create a new restart checkpoint directory");
-    live(Some(&restart_directory)).await;
+    live(Some(&restart_directory), false).await;
 }
 
-async fn live(restart_directory: Option<&Path>) {
+async fn live(restart_directory: Option<&Path>, with_team_member: bool) {
     let deployment = password_deployment();
     let directory = OwnedDirectory::new();
-    verify(&deployment, directory.path(), restart_directory).await;
+    verify(&deployment, directory.path(), restart_directory, with_team_member).await;
     directory.close();
 }
 
@@ -110,6 +115,7 @@ async fn verify(
     deployment: &PasswordDeployment,
     directory: &Path,
     restart_directory: Option<&Path>,
+    with_team_member: bool,
 ) {
     let ca = bounded_file(&deployment.ca_certificate, 65_536);
     let first = Device::new(&directory.join("first"));
@@ -120,6 +126,7 @@ async fn verify(
     let other_manager = manager(&ca);
     let suffix = scoplen_model::new_uuid_v7().expect("unique disposable identity");
     let user = format!("background-{}", suffix.simple());
+    let other_user = format!("other-{}", suffix.simple());
     let password = SecretVec::new(format!("Disposable Account {suffix}").into_bytes());
     let first_lease = register(
         &first,
@@ -135,7 +142,7 @@ async fn verify(
         &other,
         &other_manager,
         &deployment.origin,
-        &format!("other-{}", suffix.simple()),
+        &other_user,
         SecretVec::new(format!("Independent disposable Account {suffix}").into_bytes()),
         &directory.join("other-recovery.txt"),
     )
@@ -151,6 +158,22 @@ async fn verify(
     let first_store = first.store(&first_lease);
     let second_store = second.store(&second_lease);
     let other_store = other.store(&other_lease);
+    let team = if with_team_member {
+        let team =
+            team_inventory::create_team(&first_manager, &first_store, "Personal isolation").await;
+        team_inventory::join_team(
+            &first_manager,
+            &first_store,
+            &other_manager,
+            &other_store,
+            &team.id,
+            &other_user,
+        )
+        .await;
+        Some(team)
+    } else {
+        None
+    };
     let first_inventory = Inventory::new(first_store.clone());
     let second_inventory = Inventory::new(second_store.clone());
     let other_inventory = Inventory::new(other_store.clone());
@@ -219,6 +242,10 @@ async fn verify(
         assert!(second_inventory.host(local.summary.id).unwrap().is_none());
         assert!(second_store.get(local_credential).unwrap().is_none());
         isolation::unavailable_keys(&other_manager, &other_store, vault).await;
+        if let Some(team) = &team {
+            team_inventory::member_view(&first_manager, &first_store, &team.id, &[]).await;
+            team_inventory::member_view(&other_manager, &other_store, &team.id, &[]).await;
+        }
 
         if let Some(restart_directory) = restart_directory {
             checkpoint(restart_directory, "stop.ready");
