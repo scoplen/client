@@ -9,8 +9,8 @@ use specta::Type;
 use uuid::Uuid;
 
 use super::{
-    BODY_LIMIT, PersonalServer, PersonalSyncError, SharedVaultReadError, SharedVaultSafetyProof,
-    Store, SyncContext,
+    BODY_LIMIT, PersonalServer, PersonalSyncError, SharedVaultReadError, SharedVaultSafety,
+    SharedVaultSafetyProof, Store, SyncContext,
 };
 use crate::personal_server::PersonalServerError;
 
@@ -33,6 +33,39 @@ pub struct SharedVaultRecipientReview {
     pub review_id: String,
     /// The canonical 60-digit safety number.
     pub safety_number: String,
+}
+
+/// A native teammate selected for comparison before any vault admission.
+#[derive(Clone, Copy)]
+pub struct TeammateKeyReviewTarget {
+    /// Organization shared by both native Accounts.
+    pub organization: Uuid,
+    /// The peer's current native Membership.
+    pub membership: Uuid,
+}
+
+/// Public values for comparing two native Account publications.
+pub struct TeammateKeyReview {
+    /// Binds confirmation to the reviewed publication and local Device context.
+    pub review_id: String,
+    /// The safety number and canonical QR payload derived by this Device.
+    pub safety: SharedVaultSafety,
+}
+
+impl TeammateKeyReview {
+    /// Render the public comparison payload as a PNG data URL for the desktop.
+    ///
+    /// # Errors
+    /// Fails if the comparison payload cannot be rendered.
+    pub fn safety_qr_image(&self) -> Result<String, SharedVaultReviewError> {
+        crate::personal_server::teammate_safety_qr::safety_qr_image(&self.safety.qr)
+    }
+}
+
+#[derive(Clone, Copy)]
+enum KeyReviewTarget {
+    Vault(SharedVaultReviewTarget),
+    Teammate(TeammateKeyReviewTarget),
 }
 
 /// Bounded failures from Shared folder trust review.
@@ -116,15 +149,39 @@ impl PersonalServer {
         store: Arc<Store>,
         target: SharedVaultReviewTarget,
     ) -> Result<SharedVaultRecipientReview, SharedVaultReviewError> {
+        let review = self.prepare_key_review(store, KeyReviewTarget::Vault(target)).await?;
+        Ok(SharedVaultRecipientReview {
+            review_id: review.review_id,
+            safety_number: review.safety.number,
+        })
+    }
+
+    /// Read a native teammate publication and derive independent comparison values.
+    ///
+    /// # Errors
+    /// Rejects unavailable teammates and responses that disagree with the selected Membership.
+    pub async fn prepare_teammate_key_review(
+        &self,
+        store: Arc<Store>,
+        target: TeammateKeyReviewTarget,
+    ) -> Result<TeammateKeyReview, SharedVaultReviewError> {
+        self.prepare_key_review(store, KeyReviewTarget::Teammate(target)).await
+    }
+
+    async fn prepare_key_review(
+        &self,
+        store: Arc<Store>,
+        target: KeyReviewTarget,
+    ) -> Result<TeammateKeyReview, SharedVaultReviewError> {
         let _operation = self
             .operation
             .try_lock()
             .map_err(|_| PersonalServerError::Busy)
             .map_err(PersonalSyncError::from)?;
         let current = self.bootstrap_inner(&store, false, None).await?;
-        let (peer, review_id) = self.shared_vault_recipient(&current, target).await?;
+        let (peer, review_id) = self.reviewed_publication(&current, target).await?;
         let safety = self.shared_vault_safety(&store, &peer)?;
-        Ok(SharedVaultRecipientReview { review_id, safety_number: safety.number })
+        Ok(TeammateKeyReview { review_id, safety })
     }
 
     /// Confirm the original comparison after rereading the exact Membership and keys.
@@ -138,6 +195,37 @@ impl PersonalServer {
         review_id: &str,
         independent_proof: &str,
     ) -> Result<(), SharedVaultReviewError> {
+        self.confirm_key_review(store, KeyReviewTarget::Vault(target), review_id, independent_proof)
+            .await
+    }
+
+    /// Pin a teammate's keys after an independent comparison and a fresh lookup.
+    ///
+    /// # Errors
+    /// Rejects changed Memberships, keys or local context and any conflicting previous pin.
+    pub async fn confirm_teammate_key_review(
+        &self,
+        store: Arc<Store>,
+        target: TeammateKeyReviewTarget,
+        review_id: &str,
+        independent_proof: &str,
+    ) -> Result<(), SharedVaultReviewError> {
+        self.confirm_key_review(
+            store,
+            KeyReviewTarget::Teammate(target),
+            review_id,
+            independent_proof,
+        )
+        .await
+    }
+
+    async fn confirm_key_review(
+        &self,
+        store: Arc<Store>,
+        target: KeyReviewTarget,
+        review_id: &str,
+        independent_proof: &str,
+    ) -> Result<(), SharedVaultReviewError> {
         if review_id.len() != 64 || independent_proof.len() > 160 {
             return Err(SharedVaultReviewError::TrustMismatch);
         }
@@ -147,7 +235,7 @@ impl PersonalServer {
             .map_err(|_| PersonalServerError::Busy)
             .map_err(PersonalSyncError::from)?;
         let current = self.bootstrap_inner(&store, false, None).await?;
-        let (peer, expected) = self.shared_vault_recipient(&current, target).await?;
+        let (peer, expected) = self.reviewed_publication(&current, target).await?;
         if review_id != expected || store.personal_rotation() != current.rotation {
             return Err(SharedVaultReviewError::ReviewChanged);
         }
@@ -164,18 +252,34 @@ impl PersonalServer {
         Ok(())
     }
 
-    async fn shared_vault_recipient(
+    async fn reviewed_publication(
         &self,
         current: &SyncContext,
-        target: SharedVaultReviewTarget,
+        target: KeyReviewTarget,
     ) -> Result<(SyncSharedVaultKeyPublication, String), SharedVaultReviewError> {
-        if !current.bootstrap.session.vaults.iter().any(|entry| {
-            entry.id == target.vault
-                && entry.kind == VaultKind::Shared { organization: target.organization }
-        }) {
-            return Err(SharedVaultReviewError::NotAllowed);
-        }
-        let path = format!("/sync/v1/vaults/{}/recipients/{}", target.vault, target.membership);
+        let (organization, membership, path) = match target {
+            KeyReviewTarget::Vault(target) => {
+                if !current.bootstrap.session.vaults.iter().any(|entry| {
+                    entry.id == target.vault
+                        && entry.kind == VaultKind::Shared { organization: target.organization }
+                }) {
+                    return Err(SharedVaultReviewError::NotAllowed);
+                }
+                (
+                    target.organization,
+                    target.membership,
+                    format!("/sync/v1/vaults/{}/recipients/{}", target.vault, target.membership),
+                )
+            }
+            KeyReviewTarget::Teammate(target) => (
+                target.organization,
+                target.membership,
+                format!(
+                    "/sync/v1/orgs/{}/members/{}/key-publication",
+                    target.organization, target.membership
+                ),
+            ),
+        };
         let response = current.request(self, &path, None, None, BODY_LIMIT).await?;
         match response.status {
             200 => {}
@@ -184,17 +288,18 @@ impl PersonalServer {
         }
         let peer = SyncVaultRecipient::from_cbor(response.body.as_bytes())
             .map_err(|_| SharedVaultReviewError::InvalidEvidence)?;
-        peer.validate_for_membership(target.membership)
+        peer.validate_for_membership(membership)
             .map_err(|_| SharedVaultReviewError::InvalidEvidence)?;
         let canonical = peer.to_cbor().map_err(|_| SharedVaultReviewError::InvalidEvidence)?;
         let mut digest = Sha256::new();
-        digest.update(b"spl-shared-vault-recipient-review-v1\0");
+        digest.update(b"spl-key-publication-review-v2\0");
         digest.update(current.identity.origin.as_bytes());
         digest.update([0]);
         digest.update(current.identity.account_id.as_bytes());
         digest.update(current.device_id.as_bytes());
-        digest.update(target.organization.as_bytes());
-        digest.update(target.vault.as_bytes());
+        digest.update(organization.as_bytes());
+        digest.update(path.as_bytes());
+        digest.update([0]);
         digest.update(canonical);
         Ok((
             SyncSharedVaultKeyPublication {

@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Public installation over an independent TLS 1.3/H2 shared-contract peer.
 
+#[cfg(any(windows, target_os = "macos"))]
+mod cli_process;
+
 use std::{
     collections::{BTreeMap, HashSet},
     path::{Path, PathBuf},

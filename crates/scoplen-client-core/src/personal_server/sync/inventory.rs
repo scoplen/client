@@ -35,7 +35,7 @@ const PAGE_SIZE: u16 = 8;
 const MAX_PAGES: usize = 64;
 const MAX_BATCHES: usize = 64;
 const MAX_CONFLICTS: usize = 3;
-const READ_LIMITS: SyncReadLimits =
+pub(super) const READ_LIMITS: SyncReadLimits =
     SyncReadLimits { max_envelope_bytes: MAX_ENVELOPE, max_body_bytes: RESPONSE_LIMIT };
 
 mod history;

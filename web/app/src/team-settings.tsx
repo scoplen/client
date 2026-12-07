@@ -11,6 +11,7 @@ import { TeamSshSetup } from "./team-ssh-setup";
 import { TeamAccessRequests } from "./team-access-requests";
 import { TeamGrants } from "./team-grants";
 import { TeamSharedFolders } from "./team-shared-folders";
+import { TeamTeammateReview } from "./team-teammate-review";
 
 export function TeamSettings({
   authenticated,
@@ -47,6 +48,8 @@ export function TeamSettings({
   const [grants, setGrants] = useState<TeamSummary | null>(null);
   const [sharedFolders, setSharedFolders] = useState<TeamSummary | null>(null);
   const sharedFoldersOpener = useRef<HTMLButtonElement | null>(null);
+  const [teammateReview, setTeammateReview] = useState<TeamSummary | null>(null);
+  const teammateOpener = useRef<HTMLButtonElement | null>(null);
   const requestsOpener = useRef<HTMLButtonElement | null>(null);
   const grantsOpener = useRef<HTMLButtonElement | null>(null);
   const sshOpener = useRef<HTMLButtonElement | null>(null);
@@ -378,6 +381,17 @@ export function TeamSettings({
                   variant="secondary"
                   disabled={locked || !authenticated}
                   onClick={(event) => {
+                    teammateOpener.current = event.currentTarget;
+                    setTeammateReview(team);
+                  }}
+                >
+                  {t("teams.teammateReview.title")}
+                </Button>
+                <Button
+                  className="mt-3 ml-2"
+                  variant="secondary"
+                  disabled={locked || !authenticated}
+                  onClick={(event) => {
                     accessOpener.current = event.currentTarget;
                     setAccessRules(team);
                   }}
@@ -451,6 +465,16 @@ export function TeamSettings({
           onClose={() => {
             setSharedFolders(null);
             sharedFoldersOpener.current?.focus();
+          }}
+        />
+      ) : null}
+      {teammateReview && authenticated && !disabled ? (
+        <TeamTeammateReview
+          key={teammateReview.id}
+          team={teammateReview}
+          onClose={() => {
+            setTeammateReview(null);
+            teammateOpener.current?.focus();
           }}
         />
       ) : null}

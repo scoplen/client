@@ -611,6 +611,12 @@ export function makeCommands(__TAURI_INVOKE: typeof import("@tauri-apps/api/core
 	prepareSharedVaultRecipientReview: (organizationId: string, vaultId: string, membershipId: string) => typedError<SharedVaultRecipientReview, SharedVaultReviewError>(__TAURI_INVOKE("prepare_shared_vault_recipient_review", { organizationId, vaultId, membershipId })),
 	/**  Confirm the supplied independent comparison against a fresh publication read. */
 	confirmSharedVaultRecipientReview: (organizationId: string, vaultId: string, membershipId: string, originalReview: string, proof: string) => typedError<null, SharedVaultReviewError>(__TAURI_INVOKE("confirm_shared_vault_recipient_review", { organizationId, vaultId, membershipId, originalReview, proof })),
+	/**  Fetch the selected teammate's current keys and prepare this device's comparison. */
+	prepareTeammateKeyReview: (organizationId: string, membershipId: string) => typedError<TeammateKeyReviewView, SharedVaultReviewError>(__TAURI_INVOKE("prepare_teammate_key_review", { organizationId, membershipId })),
+	/**  Decode a teammate's safety QR from a PNG picked by the user. */
+	chooseTeammateSafetyQr: (locale: Locale) => typedError<string | null, TeammateQrError>(__TAURI_INVOKE("choose_teammate_safety_qr", { locale })),
+	/**  Save the independently compared keys only after a fresh publication lookup. */
+	confirmTeammateKeyReview: (organizationId: string, membershipId: string, originalReview: string, proof: string) => typedError<null, SharedVaultReviewError>(__TAURI_INVOKE("confirm_teammate_key_review", { organizationId, membershipId, originalReview, proof })),
 	/**  Revoke the captured invitation without a hidden refresh or replay. */
 	revokeTeamInvitation: (organizationId: string, invitationId: string, etag: string) => typedError<null, TeamError>(__TAURI_INVOKE("revoke_team_invitation", { organizationId, invitationId, etag })),
 	/**  Apply exactly the reviewed role/status edit and precondition. */
@@ -4682,7 +4688,7 @@ export type TeamSettingsView = {
 	team: TeamSummary,
 	/**  Exact strong Resource precondition; Save must not replace it silently. */
 	etag: string,
-	/**  Current caller's membership, used only with this captured projection for Leave team. */
+	/**  Current caller's membership for teammate comparison and Leave team. */
 	membershipId: string,
 };
 
@@ -4993,6 +4999,23 @@ export type TeamUserCaView = {
 	/**  Exact per-Login configuration derived only from the complete current readable view. */
 	setups: TeamSshHostSetup[],
 };
+
+/**  Values the desktop renders for a native teammate comparison. */
+export type TeammateKeyReviewView = {
+	/**  Binds confirmation to this reviewed publication and Device. */
+	reviewId: string,
+	/**  Canonical 60-digit safety number. */
+	safetyNumber: string,
+	/**  PNG data URL of the safety QR. */
+	qrImage: string,
+};
+
+/**  A selected safety-code file could not be read or decoded. */
+export type TeammateQrError =
+/**  The selected file could not be opened or read. */
+"fileUnavailable" |
+/**  The file was outside the supported PNG bounds or had no unique safety QR. */
+"invalidImage";
 
 /**  Cursor shapes supported by the terminal component. */
 export type TerminalCursorStyle =

@@ -3,14 +3,22 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use ed25519_dalek::VerifyingKey;
-use scoplen_api::sync::{SyncSharedVaultKeyDelivery, SyncSharedVaultKeyPublication, VaultKind};
-use scoplen_crypto::{
-    AccountKemKeyPair, SharedVaultAuthorityContext, SharedVaultWrapContext, SharedVaultWrapParty,
-    VaultKey, safety_number, safety_qr, verify_safety_qr,
+use scoplen_api::sync::{
+    MAX_SYNC_SHARED_OBJECT_AUTHOR_BYTES, SyncSharedObjectAuthor, SyncSharedVaultKeyDelivery,
+    SyncSharedVaultKeyPublication, SyncVersionsResponse, VaultKind,
 };
+use scoplen_crypto::{
+    AccountKemKeyPair, ObjectEnvelope, SharedObjectAuthorityContext, SharedVaultAuthorityContext,
+    SharedVaultWrapContext, SharedVaultWrapParty, VaultKey, safety_number, safety_qr,
+    verify_safety_qr,
+};
+use scoplen_model::{CURRENT_SCHEMA_VERSION, Object, ObjectType, validate_uuid_v7};
 use uuid::Uuid;
 
-use super::{BODY_LIMIT, PersonalServer, PersonalServerError, PersonalSyncError, Store, identity};
+use super::{
+    BODY_LIMIT, PersonalServer, PersonalServerError, PersonalSyncError, Store, SyncContext,
+    identity, inventory::READ_LIMITS,
+};
 use crate::personal_server::{record, retained::RetainedAccount, teams::TeamError};
 use crate::store::StoreError;
 
@@ -205,14 +213,137 @@ impl PersonalServer {
         organization: Uuid,
         vault: Uuid,
     ) -> Result<BTreeMap<u32, VaultKey>, SharedVaultReadError> {
-        let team = self.team_settings(store.clone(), &organization.to_string()).await?;
-        let membership = Uuid::parse_str(&team.membership_id)
-            .map_err(|_| SharedVaultReadError::InvalidEvidence)?;
+        let membership = self.shared_vault_membership(store.clone(), organization).await?;
         let _operation = self
             .operation
             .try_lock()
             .map_err(|_| PersonalSyncError::from(PersonalServerError::Busy))?;
         let current = self.bootstrap_inner(&store, false, None).await?;
+        self.open_shared_vault_keys(&current, organization, vault, membership).await
+    }
+
+    /// Open one retained native Shared Credential version using current Device admission
+    /// and independently pinned historical author and deployment roots.
+    ///
+    /// # Errors
+    /// Rejects unavailable versions, missing eligible keys or trust, and mismatched evidence.
+    /// The decoded Credential stays in Rust and must never cross IPC.
+    pub async fn read_shared_vault_credential_version(
+        &self,
+        store: Arc<Store>,
+        organization: Uuid,
+        vault: Uuid,
+        object: Uuid,
+        sequence: u64,
+    ) -> Result<Object, SharedVaultReadError> {
+        if sequence == 0
+            || [organization, vault, object].into_iter().any(|id| validate_uuid_v7(id).is_err())
+        {
+            return Err(SharedVaultReadError::InvalidEvidence);
+        }
+        let membership = self.shared_vault_membership(store.clone(), organization).await?;
+        let _operation = self
+            .operation
+            .try_lock()
+            .map_err(|_| PersonalSyncError::from(PersonalServerError::Busy))?;
+        let current = self.bootstrap_inner(&store, false, None).await?;
+        let keys = self.open_shared_vault_keys(&current, organization, vault, membership).await?;
+        let path = format!("/sync/v1/vaults/{vault}/objects/{object}/versions");
+        let response = current.request(self, &path, None, None, READ_LIMITS.max_body_bytes).await?;
+        if response.status == 404 {
+            return Err(SharedVaultReadError::Unavailable);
+        }
+        if response.status != 200 {
+            return Err(SharedVaultReadError::InvalidEvidence);
+        }
+        let history =
+            SyncVersionsResponse::from_cbor_with_limits(response.body.as_bytes(), READ_LIMITS)
+                .map_err(|_| SharedVaultReadError::InvalidEvidence)?;
+        history
+            .validate_for_object_with_limits(object, READ_LIMITS)
+            .map_err(|_| SharedVaultReadError::InvalidEvidence)?;
+        let version = history
+            .versions
+            .iter()
+            .find(|item| item.seq == sequence)
+            .ok_or(SharedVaultReadError::Unavailable)?;
+        let envelope = ObjectEnvelope::decode(&version.payload)
+            .map_err(|_| SharedVaultReadError::InvalidEvidence)?;
+        let epoch_key = keys.get(&envelope.key_epoch).ok_or(SharedVaultReadError::Unavailable)?;
+        let author_path = format!("{path}/{sequence}/author");
+        let response = current
+            .request(self, &author_path, None, None, MAX_SYNC_SHARED_OBJECT_AUTHOR_BYTES)
+            .await?;
+        if response.status == 404 {
+            return Err(SharedVaultReadError::Unavailable);
+        }
+        if response.status != 200 {
+            return Err(SharedVaultReadError::InvalidEvidence);
+        }
+        let proof = SyncSharedObjectAuthor::from_cbor(response.body.as_bytes())
+            .map_err(|_| SharedVaultReadError::InvalidEvidence)?;
+        let certificate = &proof.device_certificate;
+        if version.signer_device_id != Some(certificate.device_id) {
+            return Err(SharedVaultReadError::InvalidEvidence);
+        }
+        let roots = store
+            .shared_vault_author_roots(
+                &current.identity.origin,
+                current.identity.account_id,
+                certificate.account_id,
+            )?
+            .ok_or(SharedVaultReadError::ReviewRequired)?;
+        let writer_key = if certificate.account_id == current.identity.account_id {
+            RetainedAccount::load(&store, &current.identity)
+                .map_err(PersonalSyncError::from)?
+                .signing_public
+        } else {
+            roots.peer.ok_or(SharedVaultReadError::ReviewRequired)?
+        };
+        if writer_key != proof.writer_account_signing_key {
+            return Err(SharedVaultReadError::TrustMismatch);
+        }
+        let expected = SharedObjectAuthorityContext {
+            organization,
+            vault,
+            object,
+            sequence,
+            epoch: envelope.key_epoch,
+            tombstone: version.tombstone,
+            writer_account: certificate.account_id,
+            writer_membership: proof.writer_membership,
+            writer_admission: proof.writer_admission,
+            writer_device: certificate.device_id,
+        };
+        let opened = proof
+            .authority_receipt
+            .open(expected, &writer_key, certificate, &version.payload, &roots.audit, epoch_key)
+            .map_err(|_| SharedVaultReadError::InvalidEvidence)?;
+        if opened.object_type != ObjectType::CREDENTIAL || opened.schema > CURRENT_SCHEMA_VERSION {
+            return Err(SharedVaultReadError::InvalidEvidence);
+        }
+        if store.personal_rotation() != current.rotation {
+            return Err(PersonalSyncError::RotationRequired.into());
+        }
+        Ok(opened)
+    }
+
+    async fn shared_vault_membership(
+        &self,
+        store: Arc<Store>,
+        organization: Uuid,
+    ) -> Result<Uuid, SharedVaultReadError> {
+        let team = self.team_settings(store, &organization.to_string()).await?;
+        Uuid::parse_str(&team.membership_id).map_err(|_| SharedVaultReadError::InvalidEvidence)
+    }
+
+    async fn open_shared_vault_keys(
+        &self,
+        current: &SyncContext,
+        organization: Uuid,
+        vault: Uuid,
+        membership: Uuid,
+    ) -> Result<BTreeMap<u32, VaultKey>, SharedVaultReadError> {
         let descriptor = current
             .bootstrap
             .session
@@ -237,13 +368,13 @@ impl PersonalServer {
         {
             return Err(SharedVaultReadError::InvalidEvidence);
         }
-        let retained =
-            RetainedAccount::load(&store, &current.identity).map_err(PersonalSyncError::from)?;
+        let retained = RetainedAccount::load(&current.store, &current.identity)
+            .map_err(PersonalSyncError::from)?;
         let secrets = identity::Secrets::parse(&current.identity.private_material)
             .map_err(PersonalSyncError::from)?;
         let kem = AccountKemKeyPair::from_private_bytes(secrets.account_kem())
             .map_err(|_| SharedVaultReadError::InvalidEvidence)?;
-        if store.personal_rotation() != current.rotation {
+        if current.store.personal_rotation() != current.rotation {
             return Err(PersonalSyncError::RotationRequired.into());
         }
         let recipient = SyncSharedVaultKeyPublication {
@@ -253,7 +384,7 @@ impl PersonalServer {
             signing_public_key: retained.signing_public,
             kem_public_key: retained.kem_public,
         };
-        open_delivery(&store, &current.identity.origin, &delivery, &recipient, &kem)
+        open_delivery(&current.store, &current.identity.origin, &delivery, &recipient, &kem)
     }
 }
 
