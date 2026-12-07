@@ -334,6 +334,14 @@ invoker rejects both dispatch and late replies. Local inventory and credentials 
 by account creation or selection. Existing account-bearing root stores retain their original
 access and identity, with an explicit retained-profile label.
 
+Add host shows where the new Host and default Login will be saved. In Local they stay on
+this device. In a selected Personal Account profile they sync to that Account's other
+Devices, with end-to-end encryption for the Host and any shared SSH credential supplied in
+the form. The list updates automatically when another Device's changes arrive. If the server
+is unavailable, Add host saves and queues the new entries locally, and sync resumes after
+reconnection. Existing device-local records still enter Personal through a separate review.
+Publishing or sharing a team Host remains an explicit action under that team's permissions.
+
 A retained profile shows its saved server, Account id and device name. Saved neutral admission
 anchors are verified locally against the original private roots. Historical session flags,
 cached bootstrap responses and archived invitation or pairing payloads cannot establish

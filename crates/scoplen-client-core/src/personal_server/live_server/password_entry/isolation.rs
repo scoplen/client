@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Independent Accounts on one deployment keep Personal discovery, keys and objects separate.
 
-use scoplen_api::ProblemDetails;
+use scoplen_api::{ProblemDetails, sync::VaultKind};
 use scoplen_crypto::{DpopProof, DpopTarget, DpopToken};
 
 use super::*;
 
-async fn unavailable_keys(
+pub(super) async fn unavailable_keys(
     manager: &PersonalServer,
     store: &Arc<Store>,
     vault_id: uuid::Uuid,
@@ -56,7 +56,7 @@ pub(super) async fn verify(
     first_manager: &PersonalServer,
     first_store: &Arc<Store>,
     first_host: &scoplen_model::Object,
-    created_teams: &[TeamSummary],
+    created_teams: Option<&[TeamSummary]>,
 ) -> scoplen_model::Object {
     let other = Device::new(&directory.join("other-account"));
     let other_manager = manager(ca);
@@ -75,14 +75,20 @@ pub(super) async fn verify(
     assert_ne!(other_profile.account_id, first_identity.account_id);
     assert_ne!(other_profile.personal_vault_id, first_identity.personal_vault_id);
     let other_store = other.store(&lease);
-    teams::verify_isolation(
-        first_manager,
-        first_store,
-        &other_manager,
-        &other_store,
-        created_teams,
-    )
-    .await;
+    let other_team = if let Some(created_teams) = created_teams {
+        Some(
+            teams::verify_isolation(
+                first_manager,
+                first_store,
+                &other_manager,
+                &other_store,
+                created_teams,
+            )
+            .await,
+        )
+    } else {
+        None
+    };
     let settings = PersonalInventorySettings::default();
     settings
         .synchronize(&other_manager, other_store.clone(), None)
@@ -93,8 +99,22 @@ pub(super) async fn verify(
         .load_sync_bootstrap(&other_store)
         .expect("locally verified other Account bootstrap")
         .expect("retained bootstrap");
-    assert_eq!(bootstrap.session().vaults.len(), 1);
-    assert_eq!(bootstrap.session().vaults[0].id, other_profile.personal_vault_id);
+    let mut personal_vaults = 0;
+    for vault in &bootstrap.session().vaults {
+        match vault.kind {
+            VaultKind::Personal => {
+                assert_eq!(vault.id, other_profile.personal_vault_id);
+                personal_vaults += 1;
+            }
+            VaultKind::Organization => {
+                assert!(other_team.is_some());
+                assert_eq!(vault.organization.map(|context| context.organization), other_team);
+            }
+            VaultKind::Shared { organization } => assert_eq!(Some(organization), other_team),
+            _ => panic!("unexpected vault kind in the isolated Account session"),
+        }
+    }
+    assert_eq!(personal_vaults, 1);
 
     for (manager, store, foreign_vault) in [
         (&other_manager, &other_store, first_identity.personal_vault_id),

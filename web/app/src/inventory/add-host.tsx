@@ -2,6 +2,7 @@
 import { Button, ChoiceList, Dialog, Field, Mark, Segmented, TextAreaField, type MarkMood } from "@scoplen/ui";
 import { ChevronRight, FileKey } from "lucide-react";
 import { useState, type FocusEvent, type FormEvent } from "react";
+import { useProfile } from "../account-profiles";
 import { useI18n } from "../i18n";
 import { useInventory, type AddHostError, type HostDetails, type SignIn } from "./api";
 
@@ -38,6 +39,9 @@ export function AddHostDialog({
 }) {
   const { t } = useI18n();
   const api = useInventory();
+  const profile = useProfile()?.snapshot;
+  const selected = profile?.selected;
+  const account = profile?.accounts.find((candidate) => candidate.id === selected);
   const [address, setAddress] = useState("");
   const [username, setUsername] = useState("");
   const [method, setMethod] = useState<Method>("password");
@@ -168,7 +172,7 @@ export function AddHostDialog({
       open={open}
       onOpenChange={onOpenChange}
       title={t("add.title")}
-      description={t("add.description")}
+      description={account ? t("add.description.personal", { origin: account.origin }) : t("add.description")}
       closeLabel={t("add.close")}
       // A problem makes the mark shake its head once.
       mark={
@@ -246,7 +250,7 @@ export function AddHostDialog({
         {method === "password" ? (
           <Field
             label={t("add.password")}
-            hint={t("add.password.hint")}
+            hint={t(account ? "add.password.hint.personal" : "add.password.hint")}
             type="password"
             autoComplete="new-password"
             value={password}

@@ -1325,7 +1325,9 @@ export const en = {
   "delete.undo": "Undo",
 
   "add.title": "Add host",
-  "add.description": "The address of the machine and how you sign in to it.",
+  "add.description": "The host and its sign-in details are saved on this device.",
+  "add.description.personal":
+    "Save to your Personal account at {origin}. The host and any shared SSH credentials sync across your devices with end-to-end encryption.",
   "add.close": "Close",
   "add.address": "Address",
   "add.address.hint": "A DNS name or IP address, such as db.example.com or 10.0.4.12.",
@@ -1339,6 +1341,7 @@ export const en = {
     "Answer the server's authentication requests when connecting, including OTP or PAM prompts. No password or key is saved.",
   "add.password": "Password",
   "add.password.hint": "Stored encrypted on this device.",
+  "add.password.hint.personal": "Stored encrypted in your Personal vault.",
   "add.key.source": "Which key",
   "add.key.file": "A key file on this computer",
   "add.key.paste": "Paste a key",

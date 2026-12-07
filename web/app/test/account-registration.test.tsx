@@ -3,14 +3,18 @@ import { invoke } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { AppearanceProvider } from "@scoplen/ui";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { StrictMode } from "react";
-import { AccountProfilesBoundary, ProfileSwitcher, useProfileCommands } from "../src/account-profiles";
+import { AccountProfilesBoundary, ProfileSwitcher, useProfile, useProfileCommands } from "../src/account-profiles";
 import { AccountRegistration } from "../src/account-registration";
+import { sampleHosts } from "../src/gallery/sample-inventory";
 import { I18nProvider } from "../src/i18n";
 import { commands, type ProfileSnapshot, type RegistrationView, type PasswordSignInView } from "../src/ipc/bindings";
+import { InventoryContext } from "../src/inventory/api";
 import { createInventoryApi } from "../src/inventory/core-api";
+import { HostsHome } from "../src/inventory/home";
+import { Menus } from "../src/menus";
 import { violations } from "../../ui/test/axe";
 
 afterEach(() => {
@@ -249,6 +253,61 @@ it("ignores old-profile inventory and session events after switching", async () 
   await emit("session-changed", { profileGeneration: "new", sessionId: "new", change: "opened" });
   expect(listener).toHaveBeenCalledOnce();
   stop();
+});
+
+it("shows the Personal save destination and reloads the open Hosts list on a current Host change", async () => {
+  const f = fixture();
+  const account = { id: "saved-account", origin: preparation.origin, accountId: "saved-identity", ready: true };
+  const host = sampleHosts()[0]!;
+  let hosts: (typeof host)[] = [];
+  f.handlers.set("account_profiles_snapshot", () => ({ ...local, selected: account.id, accounts: [account] }));
+  f.handlers.set("terminal_profiles_list", () => []);
+  f.handlers.set("inventory_areas", () => ({
+    favorites: false,
+    recent: false,
+    groups: false,
+    keys: false,
+    routes: false,
+  }));
+  f.handlers.set("inventory_groups", () => []);
+  f.handlers.set("inventory_recent_sessions", () => []);
+  f.handlers.set("inventory_hosts", () => hosts);
+  function InventoryView() {
+    const profile = useProfile()!;
+    const inventory = createInventoryApi(profile.commands, profile.snapshot.generation);
+    return (
+      <Menus>
+        <InventoryContext.Provider value={inventory}>
+          <HostsHome />
+        </InventoryContext.Provider>
+      </Menus>
+    );
+  }
+  render(
+    <I18nProvider locale="en">
+      <AccountProfilesBoundary>
+        <InventoryView />
+      </AccountProfilesBoundary>
+    </I18nProvider>,
+  );
+  await screen.findByText("0 hosts");
+  await userEvent.click(screen.getAllByRole("button", { name: "Add host" })[0]!);
+  const dialog = await screen.findByRole("dialog", { name: "Add host" });
+  const destination = within(dialog).getByText(`Save to your Personal account at ${account.origin}.`, { exact: false });
+  expect(destination.textContent).toContain("shared SSH credentials");
+  expect(within(dialog).getByText("Stored encrypted in your Personal vault.")).toBeTruthy();
+  await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+  hosts = [host];
+  await act(async () => {
+    await emit("store-changed", { profileGeneration: "old", recordType: "host", ids: [host.id] });
+  });
+  expect(screen.queryByText(host.name)).toBeNull();
+  await act(async () => {
+    await emit("store-changed", { profileGeneration: local.generation, recordType: "host", ids: [host.id] });
+  });
+  const list = await screen.findByRole("list", { name: "Hosts" });
+  expect(await within(list).findByText(host.name)).toBeTruthy();
 });
 
 it("selects a ready account only after explicit session-shutdown confirmation", async () => {

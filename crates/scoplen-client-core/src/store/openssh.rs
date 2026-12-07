@@ -184,7 +184,7 @@ impl Store {
                             LocalWrite { id: Some(id), object_type, fields: write.object.fields },
                         )?
                     } else {
-                        apply_create(&tx, self.device_id, write.object)?
+                        apply_create(&tx, self.device_id, write.object, None)?
                     };
                     objects.push(object);
                 }

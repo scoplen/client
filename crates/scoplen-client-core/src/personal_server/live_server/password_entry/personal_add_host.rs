@@ -1,0 +1,258 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Ordinary Personal Host creation through the same inventory intent as the desktop.
+
+use crate::{
+    inventory::{HostDetails, HostSource, Inventory, NewHost, SignIn},
+    store::Change,
+};
+use tokio::sync::mpsc;
+
+use super::*;
+
+const STATUS_WAIT: Duration = Duration::from_secs(30);
+
+fn host_input(name: &str, sign_in: SignIn) -> NewHost {
+    NewHost {
+        name: Some(name.into()),
+        address: "192.0.2.42".into(),
+        port: None,
+        username: "disposable".into(),
+        sign_in,
+    }
+}
+
+fn credential_id(host: &HostDetails) -> uuid::Uuid {
+    host.logins[0].credential.as_ref().expect("default credential").id.parse().unwrap()
+}
+
+fn checkpoint(directory: &Path, name: &str) {
+    std::fs::File::options()
+        .create_new(true)
+        .write(true)
+        .open(directory.join(name))
+        .expect("publish this run's restart checkpoint");
+}
+
+async fn wait_for_checkpoint(directory: &Path, name: &str) {
+    tokio::time::timeout(STATUS_WAIT, async {
+        while !directory.join(name).is_file() {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .expect("the owned server controller completed the requested phase");
+}
+
+async fn wait_for_connection(runtime: &PersonalSyncRuntime, connected: bool) {
+    let mut status = runtime.subscribe();
+    tokio::time::timeout(STATUS_WAIT, async {
+        while (*status.borrow_and_update() == PersonalBackgroundStatus::Connected) != connected {
+            status.changed().await.expect("production Personal runtime stays active");
+        }
+    })
+    .await
+    .expect("production Personal notification connection changed after the server lifecycle event");
+}
+
+async fn wait_for_list_change(
+    events: &mut mpsc::UnboundedReceiver<Change>,
+    inventory: &Inventory,
+    host: &HostDetails,
+) {
+    let host_id: uuid::Uuid = host.summary.id.parse().unwrap();
+    // The notification route must beat the 60-second fallback poll while both Devices are open.
+    tokio::time::timeout(STATUS_WAIT, async {
+        let mut received_host = false;
+        loop {
+            let change =
+                events.recv().await.expect("the Device's inventory subscription stays active");
+            received_host |=
+                change.object_type == ObjectType::HOST && change.ids.contains(&host_id);
+            if !received_host {
+                continue;
+            }
+            let hosts = inventory.hosts(HostSource::All, String::new()).unwrap();
+            if hosts.contains(&host.summary)
+                && inventory.host(host.summary.id.clone()).unwrap().as_ref() == Some(host)
+            {
+                return;
+            }
+        }
+    })
+    .await
+    .expect("the open inventory automatically receives the committed Host and default Login");
+}
+
+#[tokio::test]
+async fn live_personal_add_host_background() {
+    live(None).await;
+}
+
+#[tokio::test]
+async fn live_personal_add_host_background_and_reconnect() {
+    let restart_directory = PathBuf::from(
+        std::env::var_os("SCOPLEN_LIVE_HOST_RESTART_DIR")
+            .expect("provide an unused private directory for the owned HTTPS server controller"),
+    );
+    assert!(restart_directory.is_absolute());
+    std::fs::create_dir(&restart_directory).expect("create a new restart checkpoint directory");
+    live(Some(&restart_directory)).await;
+}
+
+async fn live(restart_directory: Option<&Path>) {
+    let deployment = password_deployment();
+    let directory = OwnedDirectory::new();
+    verify(&deployment, directory.path(), restart_directory).await;
+    directory.close();
+}
+
+async fn verify(
+    deployment: &PasswordDeployment,
+    directory: &Path,
+    restart_directory: Option<&Path>,
+) {
+    let ca = bounded_file(&deployment.ca_certificate, 65_536);
+    let first = Device::new(&directory.join("first"));
+    let second = Device::new(&directory.join("second"));
+    let other = Device::new(&directory.join("other-account"));
+    let first_manager = manager(&ca);
+    let second_manager = manager(&ca);
+    let other_manager = manager(&ca);
+    let suffix = scoplen_model::new_uuid_v7().expect("unique disposable identity");
+    let user = format!("background-{}", suffix.simple());
+    let password = SecretVec::new(format!("Disposable Account {suffix}").into_bytes());
+    let first_lease = register(
+        &first,
+        &first_manager,
+        &deployment.origin,
+        &user,
+        password.clone(),
+        &directory.join("first-recovery.txt"),
+    )
+    .await;
+    let second_lease = sign_in(&second, &second_manager, &deployment.origin, &user, password).await;
+    let other_lease = register(
+        &other,
+        &other_manager,
+        &deployment.origin,
+        &format!("other-{}", suffix.simple()),
+        SecretVec::new(format!("Independent disposable Account {suffix}").into_bytes()),
+        &directory.join("other-recovery.txt"),
+    )
+    .await;
+    let first_profile = first_lease.account().unwrap();
+    let second_profile = second_lease.account().unwrap();
+    let other_profile = other_lease.account().unwrap();
+    let vault = first_profile.personal_vault_id;
+    assert_eq!(first_profile.account_id, second_profile.account_id);
+    assert_eq!(vault, second_profile.personal_vault_id);
+    assert_ne!(first_profile.device_id, second_profile.device_id);
+    assert_ne!(first_profile.account_id, other_profile.account_id);
+    let first_store = first.store(&first_lease);
+    let second_store = second.store(&second_lease);
+    let other_store = other.store(&other_lease);
+    let first_inventory = Inventory::new(first_store.clone());
+    let second_inventory = Inventory::new(second_store.clone());
+    let other_inventory = Inventory::new(other_store.clone());
+    let (sender, mut events) = mpsc::unbounded_channel();
+    let _subscription = second_store.subscribe(move |change| {
+        if matches!(
+            change.object_type,
+            ObjectType::HOST | ObjectType::ACCESS_PROFILE | ObjectType::CREDENTIAL
+        ) {
+            let _ = sender.send(change.clone());
+        }
+    });
+    let owners = async {
+        tokio::join!(
+            first.runtime.run(&first_manager),
+            second.runtime.run(&second_manager),
+            other.runtime.run(&other_manager),
+        );
+    };
+    tokio::pin!(owners);
+    let scenario = async {
+        wait_for_connection(&first.runtime, true).await;
+        wait_for_connection(&second.runtime, true).await;
+        wait_for_connection(&other.runtime, true).await;
+        assert!(second_inventory.hosts(HostSource::All, String::new()).unwrap().is_empty());
+
+        let mut seed = Zeroizing::new([0; 32]);
+        scoplen_crypto::random_bytes(seed.as_mut()).unwrap();
+        let key =
+            ssh_key::PrivateKey::new(ssh_key::private::Ed25519Keypair::from_seed(&seed).into(), "")
+                .unwrap()
+                .to_openssh(ssh_key::LineEnding::LF)
+                .unwrap();
+        let sign_in = || SignIn::KeyText { key: key.to_string() };
+        let local = first_inventory.add_host(host_input("Existing local Host", sign_in())).unwrap();
+        let local_credential = credential_id(&local);
+        assert!(
+            first_inventory
+                .add_personal_host(
+                    host_input("Wrong vault", sign_in()),
+                    other_profile.personal_vault_id
+                )
+                .is_err()
+        );
+        assert_eq!(
+            first_inventory.hosts(HostSource::All, String::new()).unwrap().as_slice(),
+            std::slice::from_ref(&local.summary)
+        );
+
+        let personal = first_inventory
+            .add_personal_host(host_input("New Personal Host", sign_in()), vault)
+            .expect("ordinary Host creation selects the active Personal vault");
+        let personal_credential = credential_id(&personal);
+        assert_ne!(local_credential, personal_credential);
+        assert_eq!(first_store.object_vault(local_credential).unwrap(), None);
+        assert_eq!(first_store.object_vault(personal_credential).unwrap(), Some(vault));
+        let pending = first_store.pending_personal_objects(vault, 8).unwrap();
+        for id in [
+            personal.summary.id.parse().unwrap(),
+            personal.logins[0].id.parse().unwrap(),
+            personal_credential,
+        ] {
+            assert!(pending.iter().any(|entry| entry.object.id == id && entry.base.is_none()));
+        }
+        wait_for_list_change(&mut events, &second_inventory, &personal).await;
+        assert!(second_inventory.host(local.summary.id).unwrap().is_none());
+        assert!(second_store.get(local_credential).unwrap().is_none());
+        isolation::unavailable_keys(&other_manager, &other_store, vault).await;
+
+        if let Some(restart_directory) = restart_directory {
+            checkpoint(restart_directory, "stop.ready");
+            wait_for_checkpoint(restart_directory, "stopped.ready").await;
+            wait_for_connection(&first.runtime, false).await;
+            wait_for_connection(&second.runtime, false).await;
+            let offline = first_inventory
+                .add_personal_host(host_input("Personal Host added offline", sign_in()), vault)
+                .expect("ordinary Add host stays available without the service");
+            assert_eq!(credential_id(&offline), personal_credential);
+            let pending = first_store.pending_personal_objects(vault, 8).unwrap();
+            for id in [&offline.summary.id, &offline.logins[0].id] {
+                let id: uuid::Uuid = id.parse().unwrap();
+                assert!(pending.iter().any(|entry| entry.object.id == id && entry.base.is_none()));
+            }
+            assert!(second_inventory.host(offline.summary.id.clone()).unwrap().is_none());
+            checkpoint(restart_directory, "restart.ready");
+            wait_for_connection(&first.runtime, true).await;
+            wait_for_connection(&second.runtime, true).await;
+            wait_for_list_change(&mut events, &second_inventory, &offline).await;
+            wait_for_connection(&other.runtime, true).await;
+        }
+        assert!(other_inventory.hosts(HostSource::All, String::new()).unwrap().is_empty());
+        assert!(other_store.get(personal_credential).unwrap().is_none());
+        first.runtime.shutdown();
+        second.runtime.shutdown();
+        other.runtime.shutdown();
+    };
+    tokio::select! {
+        biased;
+        _ = &mut owners => panic!("Personal runtimes stopped before the acceptance completed"),
+        () = scenario => {},
+    }
+    tokio::time::timeout(Duration::from_secs(5), owners)
+        .await
+        .expect("all owned Personal runtimes shut down");
+}

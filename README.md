@@ -977,8 +977,13 @@ The Rust-owned `sync_personal_inventory` API implements a bounded Personal
 roundtrip. Its typed intent names the retained vault and exact local object ids to adopt;
 account setup never supplies this intent. Adoption atomically retains immutable encrypted
 local copies, moves only the selected objects, and queues their initial writes. Existing
-references must be selected explicitly; unselected and subsequently created objects stay
-local. Later edits and deletions of adopted objects remain queued across offline restarts.
+objects and references stay local until explicitly selected for adoption. In an open
+Personal Account profile, ordinary Add host saves a new Host and default Login to its
+Personal vault. Any newly supplied shared SSH credential joins the same encrypted
+synchronization. The form shows the save destination, and new entries appear on the
+Account's other devices automatically. A save
+made while the server is unavailable stays queued until the connection returns. Later edits
+and deletions of Personal objects remain queued across offline restarts.
 The core pulls authenticated encrypted pages, merges and saves their cursor before acknowledging,
 and encrypts queued K-1 objects with the verified Personal key before compare-and-swap writes.
 Device-bound private keys, secrets, and keystore handles never enter these envelopes.

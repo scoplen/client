@@ -1157,7 +1157,9 @@ export const zhHans: Messages = {
   "delete.undo": "撤销",
 
   "add.title": "添加主机",
-  "add.description": "这台机器的地址，以及你怎么登录它。",
+  "add.description": "主机和登录信息保存在此设备上。",
+  "add.description.personal":
+    "保存到你在 {origin} 的个人账户。主机和可共享的 SSH 凭据会通过端到端加密同步到你的其他设备。",
   "add.close": "关闭",
   "add.address": "地址",
   "add.address.hint": "域名或 IP 地址，比如 db.example.com 或 10.0.4.12。",
@@ -1170,6 +1172,7 @@ export const zhHans: Messages = {
   "add.interactive.hint": "连接时回答服务器的身份验证请求，包括 OTP 或 PAM 提示。不保存密码或密钥。",
   "add.password": "密码",
   "add.password.hint": "加密保存在这台设备上。",
+  "add.password.hint.personal": "加密保存在个人保险库中。",
   "add.key.source": "用哪把密钥",
   "add.key.file": "这台电脑上的密钥文件",
   "add.key.paste": "粘贴密钥",

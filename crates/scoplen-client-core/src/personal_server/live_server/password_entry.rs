@@ -13,6 +13,7 @@ mod host_access_request_ssh;
 mod host_grant_ssh;
 mod isolation;
 mod password_change;
+mod personal_add_host;
 mod personal_inventory_ssh;
 mod shared_credential;
 mod team_inventory;
@@ -217,7 +218,7 @@ async fn sign_in(
         .expect("authenticate and install the independently admitted Device")
 }
 
-async fn roundtrip(deployment: PasswordDeployment, directory: &Path) {
+async fn roundtrip(deployment: PasswordDeployment, directory: &Path, with_teams: bool) {
     let ca = bounded_file(&deployment.ca_certificate, 65_536);
     let first = Device::new(&directory.join("first"));
     let second = Device::new(&directory.join("second"));
@@ -261,8 +262,11 @@ async fn roundtrip(deployment: PasswordDeployment, directory: &Path) {
     assert_ne!(second_profile.device_id, first_profile.device_id);
     let second_store = second.store(&second_lease);
     assert!(second_store.get(second_local.id).expect("separate Account namespace").is_none());
-    let created_teams =
-        teams::verify_pair(&first_manager, &first_store, &second_manager, &second_store).await;
+    let created_teams = if with_teams {
+        Some(teams::verify_pair(&first_manager, &first_store, &second_manager, &second_store).await)
+    } else {
+        None
+    };
     let original = rotate_live_session(
         &first_manager,
         &first_store,
@@ -314,9 +318,12 @@ async fn roundtrip(deployment: PasswordDeployment, directory: &Path) {
         &first_manager,
         &first_store,
         &edited,
-        &created_teams,
+        created_teams.as_deref(),
     )
     .await;
+    if let Some(created_teams) = created_teams.as_deref() {
+        teams::verify_personal_destination(&first_manager, &first_store, &created_teams[0]);
+    }
     settings
         .synchronize(&second_manager, second_store.clone(), None)
         .await
@@ -345,11 +352,12 @@ async fn roundtrip(deployment: PasswordDeployment, directory: &Path) {
     let offline = PersonalServer::default();
     assert!(offline.load_sync_bootstrap(&reopened_store).expect("offline verified keys").is_some());
     assert_eq!(reopened_store.get(shared.id).expect("offline reopened Host"), Some(edited));
-    teams::verify_reopened(&second_manager, &reopened_store, &created_teams).await;
+    if let Some(created_teams) = created_teams {
+        teams::verify_reopened(&second_manager, &reopened_store, &created_teams).await;
+    }
 }
 
-#[tokio::test]
-async fn live_password_registration_and_independent_device_sync() {
+fn password_deployment() -> PasswordDeployment {
     let artifact = std::env::var_os("SCOPLEN_LIVE_ACCOUNT_DEPLOYMENT")
         .expect("set SCOPLEN_LIVE_ACCOUNT_DEPLOYMENT to a private disposable HTTPS descriptor");
     let bytes = Zeroizing::new(bounded_file(Path::new(&artifact), 8_192));
@@ -364,7 +372,22 @@ async fn live_password_registration_and_independent_device_sync() {
             .is_some_and(|port| port != 0),
         "this live mutation check requires loopback HTTPS",
     );
+    deployment
+}
+
+async fn live_roundtrip(with_teams: bool) {
+    let deployment = password_deployment();
     let directory = OwnedDirectory::new();
-    roundtrip(deployment, directory.path()).await;
+    roundtrip(deployment, directory.path(), with_teams).await;
     directory.close();
+}
+
+#[tokio::test]
+async fn live_personal_only_password_registration_and_device_sync() {
+    live_roundtrip(false).await;
+}
+
+#[tokio::test]
+async fn live_password_registration_and_independent_device_sync() {
+    live_roundtrip(true).await;
 }

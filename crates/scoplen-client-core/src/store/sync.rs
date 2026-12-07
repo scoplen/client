@@ -58,11 +58,7 @@ impl Store {
         let mut conn = self.conn();
         conn.pragma_update(None, "synchronous", "FULL")?;
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        require_identity(&tx, vault)?;
-        tx.execute(
-            "INSERT OR IGNORE INTO personal_sync_progress(vault, cursor, acknowledged) VALUES (?1, ?2, ?2)",
-            params![vault.as_bytes().as_slice(), 0_u64.to_be_bytes().as_slice()],
-        )?;
+        prepare_personal_queue(&tx, vault)?;
         let selection = selected.iter().copied().collect::<HashSet<_>>();
         if selection.len() != selected.len() {
             return Err(StoreError::SyncSelection);
@@ -106,10 +102,7 @@ impl Store {
                     "UPDATE objects SET vault = ?2 WHERE id = ?1 AND vault IS NULL",
                     params![id.as_bytes().as_slice(), vault.as_bytes().as_slice()],
                 )?;
-                tx.execute(
-                    "INSERT INTO personal_sync_objects(object_id, vault, base, dirty) VALUES (?1, ?2, NULL, 1)",
-                    params![id.as_bytes().as_slice(), vault.as_bytes().as_slice()],
-                )?;
+                enqueue_personal_object(&tx, vault, *id)?;
             }
         }
         tx.commit()?;
@@ -548,6 +541,27 @@ fn object_base(conn: &Connection, id: Uuid) -> Result<Option<u64>, StoreError> {
         .optional()?
         .flatten();
     bytes.as_deref().map(sequence).transpose()
+}
+
+pub(super) fn prepare_personal_queue(conn: &Connection, vault: Uuid) -> Result<(), StoreError> {
+    require_identity(conn, vault)?;
+    conn.execute(
+        "INSERT OR IGNORE INTO personal_sync_progress(vault, cursor, acknowledged) VALUES (?1, ?2, ?2)",
+        params![vault.as_bytes().as_slice(), 0_u64.to_be_bytes().as_slice()],
+    )?;
+    Ok(())
+}
+
+pub(super) fn enqueue_personal_object(
+    conn: &Connection,
+    vault: Uuid,
+    id: Uuid,
+) -> Result<(), StoreError> {
+    conn.execute(
+        "INSERT INTO personal_sync_objects(object_id, vault, base, dirty) VALUES (?1, ?2, NULL, 1)",
+        params![id.as_bytes().as_slice(), vault.as_bytes().as_slice()],
+    )?;
+    Ok(())
 }
 
 fn require_identity(conn: &Connection, vault: Uuid) -> Result<(), StoreError> {

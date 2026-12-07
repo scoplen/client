@@ -247,11 +247,20 @@ pub async fn inventory_add_host(
     state: tauri::State<'_, InventoryState>,
     host: NewHost,
 ) -> Result<HostDetails, AddHostError> {
+    let vault = local
+        .account_context()
+        .ok()
+        .and_then(|(_, lease)| lease.account())
+        .map(|account| account.personal_vault_id);
     let store = local
         .store()
         .ok_or_else(|| AddHostError::Failed { reference: "local data is locked".into() })?;
     let inventory = Inventory::with_deletions(store, state.deletions(local.generation()));
-    blocking_add(move || inventory.add_host(host)).await
+    blocking_add(move || match vault {
+        Some(vault) => inventory.add_personal_host(host, vault),
+        None => inventory.add_host(host),
+    })
+    .await
 }
 
 /// Changes a host's favorite marker.

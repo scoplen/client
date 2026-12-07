@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Actual public HTTPS creation/discovery with independent Devices and Account isolation.
 
-use scoplen_api::organization::{MAX_ORGANIZATION_RESOURCE_BYTES, OrganizationResource};
+use crate::inventory::{Inventory, NewHost, SignIn};
+use scoplen_api::{
+    organization::{MAX_ORGANIZATION_RESOURCE_BYTES, OrganizationResource},
+    sync::VaultKind,
+};
 use scoplen_crypto::{DpopProof, DpopTarget, DpopToken};
 
 use super::*;
@@ -202,13 +206,52 @@ pub(super) async fn verify_reopened(
         .expect("explicitly close confirmed replay");
 }
 
+pub(super) fn verify_personal_destination(
+    manager: &PersonalServer,
+    store: &Arc<Store>,
+    team: &TeamSummary,
+) {
+    let team_id: uuid::Uuid = team.id.parse().unwrap();
+    let bootstrap = manager.load_sync_bootstrap(store).unwrap().expect("current Account bootstrap");
+    let vault = bootstrap
+        .session()
+        .vaults
+        .iter()
+        .find(|vault| {
+            vault.kind == VaultKind::Organization
+                && vault.organization.is_some_and(|context| context.organization == team_id)
+        })
+        .expect("real Organization vault authorized to this Account");
+    let objects = || {
+        [ObjectType::HOST, ObjectType::ACCESS_PROFILE, ObjectType::CREDENTIAL].map(|kind| {
+            store.list(kind).unwrap().into_iter().map(|object| object.id).collect::<Vec<_>>()
+        })
+    };
+    let settings = PersonalInventorySettings::default();
+    let before = objects();
+    let pending = settings.status(store).unwrap().pending;
+    let result = Inventory::new(store.clone()).add_personal_host(
+        NewHost {
+            name: Some("Refused Team destination".into()),
+            address: "192.0.2.42".into(),
+            port: None,
+            username: "disposable".into(),
+            sign_in: SignIn::KeyboardInteractive,
+        },
+        vault.id,
+    );
+    assert!(result.is_err());
+    assert_eq!(objects(), before);
+    assert_eq!(settings.status(store).unwrap().pending, pending);
+}
+
 pub(super) async fn verify_isolation(
     first_manager: &PersonalServer,
     first_store: &Arc<Store>,
     other_manager: &PersonalServer,
     other_store: &Arc<Store>,
     original_teams: &[TeamSummary],
-) {
+) -> uuid::Uuid {
     assert!(
         other_manager
             .teams_page(other_store.clone(), None)
@@ -250,6 +293,7 @@ pub(super) async fn verify_isolation(
             Err(crate::personal_server::TeamFailure::TeamNotFound.into())
         );
     }
+    team.id.parse().expect("independent Account Team identifier")
 }
 
 async fn unavailable_team(

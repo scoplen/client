@@ -446,7 +446,7 @@ impl Store {
         let (object, change) = {
             let mut conn = self.conn();
             let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let object = apply_create(&tx, self.device_id, create)?;
+            let object = apply_create(&tx, self.device_id, create, None)?;
             let updated_at = scoplen_model::system_time_millis()? as i64;
             tx.execute(
                 "INSERT INTO device_credentials (credential, secret, keystore_handle, updated_at) VALUES (?1, NULL, ?2, ?3)",
@@ -537,7 +537,7 @@ impl Store {
             let (creates, writes) = prepare(&ObjectSnapshot { conn: &tx })?;
             let mut objects = Vec::with_capacity(creates.len() + writes.len());
             for create in creates {
-                objects.push(apply_create(&tx, self.device_id, create)?);
+                objects.push(apply_create(&tx, self.device_id, create, None)?);
             }
             for write in writes {
                 objects.push(apply_write(&tx, self.device_id, write)?);
@@ -571,7 +571,17 @@ impl Store {
         implicit: Vec<(ObjectType, Uuid)>,
         promotions: Vec<(ObjectType, Uuid)>,
     ) -> Result<Vec<Object>, StoreError> {
-        self.create_batch_with_implicit_and_promotions_inner(creates, implicit, promotions, false)
+        self.create_inventory_batch(creates, implicit, promotions, false, None)
+    }
+
+    pub(crate) fn create_personal_host_batch(
+        &self,
+        creates: Vec<NewObject>,
+        implicit: Vec<(ObjectType, Uuid)>,
+        promotions: Vec<(ObjectType, Uuid)>,
+        vault: Uuid,
+    ) -> Result<Vec<Object>, StoreError> {
+        self.create_inventory_batch(creates, implicit, promotions, false, Some(vault))
     }
 
     /// Creates an initial inventory only if no live Host exists at commit
@@ -582,22 +592,29 @@ impl Store {
         implicit: Vec<(ObjectType, Uuid)>,
         promotions: Vec<(ObjectType, Uuid)>,
     ) -> Result<Vec<Object>, StoreError> {
-        self.create_batch_with_implicit_and_promotions_inner(creates, implicit, promotions, true)
+        self.create_inventory_batch(creates, implicit, promotions, true, None)
     }
 
-    fn create_batch_with_implicit_and_promotions_inner(
+    fn create_inventory_batch(
         &self,
         creates: Vec<NewObject>,
         implicit: Vec<(ObjectType, Uuid)>,
         promotions: Vec<(ObjectType, Uuid)>,
         require_empty_hosts: bool,
+        vault: Option<Uuid>,
     ) -> Result<Vec<Object>, StoreError> {
         if creates.is_empty() {
             return Ok(Vec::new());
         }
         let (objects, changes) = {
             let mut conn = self.conn();
+            if vault.is_some() {
+                conn.pragma_update(None, "synchronous", "FULL")?;
+            }
             let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            if let Some(vault) = vault {
+                sync::prepare_personal_queue(&tx, vault)?;
+            }
             if require_empty_hosts {
                 let host_count: i64 = tx.query_row(
                     "SELECT count(*) FROM objects WHERE type = ?1 AND deleted = 0",
@@ -610,7 +627,17 @@ impl Store {
             }
             let mut objects = Vec::with_capacity(creates.len());
             for create in creates {
-                objects.push(apply_create(&tx, self.device_id, create)?);
+                objects.push(apply_create(&tx, self.device_id, create, vault)?);
+            }
+            if let Some(vault) = vault {
+                for object in &objects {
+                    for reference in scoplen_model::references(object) {
+                        if sync::object_vault(&tx, reference)? != Some(vault) {
+                            return Err(StoreError::SyncChanged);
+                        }
+                    }
+                    sync::enqueue_personal_object(&tx, vault, object.id)?;
+                }
             }
             let now = scoplen_model::system_time_millis()?;
             for (_, id) in &implicit {
@@ -646,6 +673,9 @@ impl Store {
                         local: object.object_type,
                         remote: object_type,
                     }));
+                }
+                if vault.is_some() && object.is_tombstoned() {
+                    return Err(StoreError::SyncChanged);
                 }
                 if tx.execute(
                     "DELETE FROM implicit_objects WHERE object_id = ?1 AND object_type = ?2",
@@ -915,18 +945,19 @@ fn apply_write(
         Some(id) => id,
         None => scoplen_model::new_uuid_v7()?,
     };
-    apply_fields(conn, device_id, existing, id, object_type, write.fields)
+    apply_fields(conn, device_id, existing, id, object_type, write.fields, None)
 }
 
 fn apply_create(
     conn: &rusqlite::Transaction<'_>,
     device_id: Uuid,
     create: NewObject,
+    vault: Option<Uuid>,
 ) -> Result<Object, StoreError> {
     if read_object(conn, create.id)?.is_some() {
         return Err(StoreError::AlreadyExists(create.id));
     }
-    apply_fields(conn, device_id, None, create.id, create.object_type, create.fields)
+    apply_fields(conn, device_id, None, create.id, create.object_type, create.fields, vault)
 }
 
 fn apply_fields(
@@ -936,6 +967,7 @@ fn apply_fields(
     id: Uuid,
     object_type: ObjectType,
     fields: Vec<(FieldPath, cbor::Value)>,
+    vault: Option<Uuid>,
 ) -> Result<Object, StoreError> {
     let clock = next_clock(conn)?;
     // The written version is the stored object with the new entries applied;
@@ -957,11 +989,11 @@ fn apply_fields(
         Some(stored) => scoplen_model::merge(stored, &written)?,
         None => {
             written.validate()?;
-            ensure_vault_capacity(conn, None)?;
+            ensure_vault_capacity(conn, vault)?;
             written
         }
     };
-    store_object(conn, &merged, None)?;
+    store_object(conn, &merged, vault)?;
     Ok(merged)
 }
 

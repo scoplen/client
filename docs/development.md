@@ -137,9 +137,11 @@ The private descriptor has exactly `disposable: true`, `origin` (`https://localh
 file path. The descriptor is bounded to 8 KiB and the CA to 64 KiB. Test CA trust is confined
 to this client; use a separate fresh descriptor/deployment for each database backend.
 
+Run the Personal-only scenario on a deployment with team creation disabled.
+
 ```powershell
 $env:SCOPLEN_LIVE_ACCOUNT_DEPLOYMENT = '<absolute descriptor path>'
-cargo test -p scoplen-client-core --lib --features live-server-integration personal_server::live_server::password_entry::live_password_registration_and_independent_device_sync -- --exact --test-threads=1
+cargo test --locked -p scoplen-client-core --lib --features live-server-integration personal_server::live_server::password_entry::live_personal_only_password_registration_and_device_sync -- --exact --test-threads=1
 ```
 
 The scenario exports and confirms a generated recovery key before registration, authenticates
@@ -153,15 +155,26 @@ verified session lists only its own Personal vault; fresh authenticated requests
 directions cannot read the other Account's vault keys and return the same not-found problem as
 an absent vault. Reviewed Host uploads remain confined to their Account, and all three Devices
 continue normal synchronization after the denied reads. This covers Personal discovery, key
-reads and ordinary inventory separation. Both Devices create teams, discover the same current
-memberships and read an individual team. One Device saves a name with its captured ETag;
-the other Device's stale edit is refused, an unchanged-name save preserves the Resource,
-and explicit discovery agrees after reopening. Nonempty membership snapshots survive real refresh and
-the existing Personal key/Host synchronization checks. The unrelated Account discovers only its
-own team; symmetric foreign-team reads match the static absent-team response, and foreign
-name updates return the fixed unavailable-team failure. One successful
-creation response is deliberately withheld from the local reducer, retaining its original unknown
-operation. After Account close/reopen, explicit replay confirms that same team without a duplicate
+reads and ordinary inventory separation.
+
+To verify both Personal sync and team behavior, use a fresh disposable deployment with team
+creation enabled and run the combined scenario.
+
+```powershell
+$env:SCOPLEN_LIVE_ACCOUNT_DEPLOYMENT = '<absolute descriptor path>'
+cargo test --locked -p scoplen-client-core --lib --features live-server-integration personal_server::live_server::password_entry::live_password_registration_and_independent_device_sync -- --exact --test-threads=1
+```
+
+Both Devices create teams, discover the same current memberships and read an individual team.
+One Device saves a name with its captured ETag. The other Device's stale edit is refused,
+an unchanged-name save preserves the Resource, and explicit discovery agrees after reopening.
+Nonempty membership snapshots survive real refresh and the existing Personal key/Host
+synchronization checks. The unrelated Account discovers only its own team. Foreign-team reads
+match the absent-team response in both directions, and foreign name updates return the fixed
+unavailable-team failure. Ordinary Personal Host creation
+refuses the Account's own Organization vault and preserves its inventory and outbound queue.
+One successful creation response is deliberately withheld from the local reducer, retaining its
+original unknown operation. After Account close/reopen, explicit replay confirms that same team without a duplicate
 and preserves its original request bytes and retry deadline. Team inventory, invitations, asset
 policy, foreign asset writes and the complete isolation matrix remain separate checks.
 Local store protection uses test passphrases, not native keystore acceptance.
@@ -169,6 +182,35 @@ Passwords and account names are generated per run and are not printed. Successfu
 fixtures are removed; failures retain the original encrypted stores and pending state.
 This core integration check does not establish native desktop interaction, native picker or
 macOS feature acceptance.
+
+### Automatic Personal Host creation
+
+With a fresh disposable HTTPS deployment and the same private account descriptor, run the
+ordinary Add host intent on one signed-in Device and observe the second Device's open
+inventory subscription. The two runtime owners use authenticated notifications. The scenario
+verifies each Device's independent store, the received Host and default Login, the isolation
+of an existing device-local SSH key, and denial for a different Account.
+
+```powershell
+$env:SCOPLEN_LIVE_ACCOUNT_DEPLOYMENT = '<absolute descriptor path>'
+cargo test --locked -p scoplen-client-core --lib --features live-server-integration personal_server::live_server::password_entry::personal_add_host::live_personal_add_host_background -- --exact --test-threads=1
+```
+
+For the reconnect scenario, use an independently owned loopback deployment whose server
+process can be stopped and restarted using the same configuration and data. Give the test a
+new absolute checkpoint path under a private parent and run the second entry point.
+
+```powershell
+$env:SCOPLEN_LIVE_HOST_RESTART_DIR = '<absolute path to a new private checkpoint directory>'
+cargo test --locked -p scoplen-client-core --lib --features live-server-integration personal_server::live_server::password_entry::personal_add_host::live_personal_add_host_background_and_reconnect -- --exact --test-threads=1
+```
+
+The controller waits for `stop.ready`, stops the owned server, and creates `stopped.ready`
+once its process exits. After the test saves a Host offline and confirms durable queued work,
+it creates `restart.ready`. The controller then restarts the same deployment. Both signed-in
+Devices remain open and the second Device observes the Host on reconnect. Cleanup is the
+controller's responsibility. These entries use the desktop's Rust inventory and notification
+paths. Rendered desktop acceptance additionally requires opening both application windows.
 
 The same disposable HTTPS descriptor also supports the named-team lifecycle check. It registers
 two independent Accounts through public APIs, verifies invitation issue/recipient preview,

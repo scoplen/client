@@ -2594,6 +2594,23 @@ impl Inventory {
 
     /// Adds a host, its credential, and its default login atomically.
     pub fn add_host(&self, input: NewHost) -> Result<HostDetails, AddHostError> {
+        self.add_host_in_vault(input, None)
+    }
+
+    /// Saves a new host, login, and newly entered credential in this Account's Personal vault.
+    pub fn add_personal_host(
+        &self,
+        input: NewHost,
+        vault: Uuid,
+    ) -> Result<HostDetails, AddHostError> {
+        self.add_host_in_vault(input, Some(vault))
+    }
+
+    fn add_host_in_vault(
+        &self,
+        input: NewHost,
+        vault: Option<Uuid>,
+    ) -> Result<HostDetails, AddHostError> {
         let address = input.address.trim().to_owned();
         if address.is_empty() || address.chars().any(char::is_whitespace) {
             return Err(AddHostError::InvalidAddress);
@@ -2612,8 +2629,11 @@ impl Inventory {
         let (kind, binding, secret, public_key) = credential_input(input.sign_in)?;
         let host_id = new_id().map_err(add_failed)?;
         let profile_id = new_id().map_err(add_failed)?;
-        let reusable =
-            if generated { None } else { self.reusable_key(kind, binding, secret.as_deref())? };
+        let reusable = if generated {
+            None
+        } else {
+            self.reusable_key(kind, binding, secret.as_deref(), vault)?
+        };
         let reused = reusable.is_some();
         let credential_id = match reusable {
             Some(credential) => credential.meta.id,
@@ -2670,9 +2690,15 @@ impl Inventory {
         } else {
             Vec::new()
         };
-        self.store
-            .create_batch_with_implicit_and_promotions(creates, implicit, promotions)
-            .map_err(add_failed)?;
+        match vault {
+            Some(vault) => {
+                self.store.create_personal_host_batch(creates, implicit, promotions, vault)
+            }
+            None => {
+                self.store.create_batch_with_implicit_and_promotions(creates, implicit, promotions)
+            }
+        }
+        .map_err(add_failed)?;
         self.host_without_promotion(id(host_id))
             .map_err(|error| AddHostError::Failed { reference: error.to_string() })?
             .ok_or_else(|| add_failed("the host disappeared after creation"))
@@ -2683,6 +2709,7 @@ impl Inventory {
         kind: CredentialKind,
         binding: CredentialBinding,
         secret: Option<&[u8]>,
+        vault: Option<Uuid>,
     ) -> Result<Option<Credential>, AddHostError> {
         if kind != CredentialKind::PrivateKey || binding != CredentialBinding::Shared {
             return Ok(None);
@@ -2694,6 +2721,9 @@ impl Inventory {
         let mut scanned = 0;
         for credential in credentials {
             if credential.kind != kind || credential.binding != binding || !credential.has_secret {
+                continue;
+            }
+            if self.store.object_vault(credential.meta.id).map_err(add_failed)? != vault {
                 continue;
             }
             scanned += 1;

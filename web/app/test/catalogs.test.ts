@@ -27,6 +27,7 @@ const sample = {
   available: 8,
   bytes: 1024,
   connection: "deploy@fixture.example",
+  origin: "https://personal.example.test",
   skipped: 2,
   created: 2,
   updated: 1,
