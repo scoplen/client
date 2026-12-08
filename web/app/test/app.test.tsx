@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
+import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { App } from "../src/app";
@@ -11,6 +11,7 @@ const info: AppInfo = { version: "0.1.0", platform: "macos", locale: "en" };
 afterEach(async () => {
   await act(async () => cleanup());
   clearMocks();
+  vi.unstubAllGlobals();
 });
 
 type Handler = (cmd: string, args: Record<string, unknown>) => unknown;
@@ -74,6 +75,42 @@ describe("startup", () => {
     expect(document.documentElement.lang).toBe("zh-Hans");
     expect(calls.map((c) => c.cmd)).toContain("shell_ready");
     expect(await violations(container)).toEqual([]);
+  });
+
+  it("reviews distinct Windows setup activations even when the app receives no WebView event", async () => {
+    vi.stubGlobal("isTauri", true);
+    mockWindows("main");
+    let queued: { sequence: number; origin: string } | null = null;
+    const reviewed: string[] = [];
+    mockIPC(
+      (command) => {
+        if (command === "app_info") return { ...info, platform: "windows" };
+        if (command === "local_data_status") return { state: "open", protection: "keystore" };
+        if (command === "personal_server_status") return { phase: "not_configured" };
+        if (command === "hosted_personal_available") return false;
+        if (command === "registration_status" || command === "password_sign_in_status") return null;
+        if (command === "registration_setup_pending") return queued?.sequence ?? null;
+        if (command === "stage_registration_setup") {
+          const origin = queued?.origin;
+          queued = null;
+          if (!origin) return null;
+          reviewed.push(origin);
+          return { origin, expiresAtMs: String(Date.now() + 60000) };
+        }
+        return defaultInventory(command);
+      },
+      { shouldMockEvents: true },
+    );
+    render(<App />);
+    await screen.findByRole("heading", { name: "No hosts yet" });
+
+    const first = "https://first.personal.example.test";
+    const second = "https://second.personal.example.test";
+    queued = { sequence: 1, origin: first };
+    await screen.findByDisplayValue(first, undefined, { timeout: 3000 });
+    queued = { sequence: 2, origin: second };
+    await screen.findByDisplayValue(second, undefined, { timeout: 3000 });
+    expect(reviewed).toEqual([first, second]);
   });
 
   it("explains a failure to reach the core and retries", async () => {

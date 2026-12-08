@@ -105,26 +105,33 @@ export function Shell({
   useEffect(() => {
     if (!isTauri() || !profileGeneration) return;
     let active = true;
-    let received = false;
-    const reveal = () => {
-      if (!active) return;
-      received = true;
-      setSettingsSection("personal");
-      setView("settings");
-      setSetupRequest(++setupSequence.current);
+    let retry: number | undefined;
+    const reviewPendingSetup = async () => {
+      try {
+        const request = await applicationCommands.registrationSetupPending();
+        if (!active || !request || request <= setupSequence.current) return;
+        setupSequence.current = request;
+        setSettingsSection("personal");
+        setView("settings");
+        setSetupRequest(request);
+      } catch {
+        // Keep the queued document available for the next notification or check.
+      }
     };
-    const subscription = events.registrationSetupOpened.listen(reveal);
-    void subscription
-      .then(() => applicationCommands.registrationSetupPending())
-      .then((pending) => {
-        if (pending && !received) reveal();
-      })
-      .catch(() => undefined);
+    const checkWindowsSetup = async () => {
+      await reviewPendingSetup();
+      // Windows can lose the WebView event while activating an existing window.
+      if (active) retry = window.setTimeout(() => void checkWindowsSetup(), 1000);
+    };
+    const subscription = events.registrationSetupOpened.listen(() => void reviewPendingSetup());
+    if (info.platform === "windows") void checkWindowsSetup();
+    else void subscription.then(reviewPendingSetup).catch(reviewPendingSetup);
     return () => {
       active = false;
+      window.clearTimeout(retry);
       void subscription.then((unlisten) => unlisten()).catch(() => undefined);
     };
-  }, [profileGeneration]);
+  }, [info.platform, profileGeneration]);
   const inventory = useMemo(() => createInventoryApi(commands, profileGeneration), [commands, profileGeneration]);
   const forwards = useForwards();
   const closeControllers = useRef(new Map<string, (discard?: boolean) => Promise<boolean>>());

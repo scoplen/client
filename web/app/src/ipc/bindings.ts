@@ -47,8 +47,8 @@ export function makeCommands(__TAURI_INVOKE: typeof import("@tauri-apps/api/core
 	/**  Grant expiry as decimal Unix milliseconds. */
 	expiresAtMs: string,
 } | null, string>(__TAURI_INVOKE("stage_registration_setup", { ticket, operationId })),
-	/**  Check whether a setup file was opened before the interface was ready. */
-	registrationSetupPending: () => __TAURI_INVOKE<boolean>("registration_setup_pending"),
+	/**  Read the pending native activation number without exposing the setup file or its contents. */
+	registrationSetupPending: () => __TAURI_INVOKE<number | null>("registration_setup_pending"),
 	/**  Report whether this build includes a valid hosted Personal destination. */
 	hostedPersonalAvailable: () => __TAURI_INVOKE<boolean>("hosted_personal_available"),
 	/**  Open this build's configured destination in the system browser. */

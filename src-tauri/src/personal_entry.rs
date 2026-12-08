@@ -51,7 +51,13 @@ pub async fn open_hosted_personal() -> Result<(), String> {
 pub struct RegistrationSetupOpened;
 
 #[derive(Default)]
-pub(crate) struct RegistrationSetupLaunch(Mutex<Option<PathBuf>>);
+pub(crate) struct RegistrationSetupLaunch(Mutex<RegistrationSetupQueue>);
+
+#[derive(Default)]
+struct RegistrationSetupQueue {
+    path: Option<PathBuf>,
+    sequence: u32,
+}
 
 impl RegistrationSetupLaunch {
     pub(crate) fn at_startup() -> Self {
@@ -76,15 +82,22 @@ impl RegistrationSetupLaunch {
             return false;
         }
         let Ok(mut pending) = self.0.lock() else { return false };
-        if pending.is_some() {
+        if pending.path.is_some() {
             return false;
         }
-        *pending = Some(path);
+        let Some(sequence) = pending.sequence.checked_add(1) else { return false };
+        pending.sequence = sequence;
+        pending.path = Some(path);
         true
     }
 
     pub(crate) fn take(&self) -> Result<Option<PathBuf>, String> {
-        self.0.lock().map(|mut pending| pending.take()).map_err(|_| "setupFile".into())
+        self.0.lock().map(|mut pending| pending.path.take()).map_err(|_| "setupFile".into())
+    }
+
+    fn pending(&self) -> Option<u32> {
+        let pending = self.0.lock().ok()?;
+        pending.path.as_ref().map(|_| pending.sequence)
     }
 }
 
@@ -122,11 +135,13 @@ fn local_setup_path(path: &std::path::Path) -> bool {
             .is_some_and(|extension| extension.eq_ignore_ascii_case("scoplen-setup"))
 }
 
-/// Check whether a setup file was opened before the interface was ready.
+/// Read the pending native activation number without exposing the setup file or its contents.
 #[tauri::command]
 #[specta::specta]
-pub fn registration_setup_pending(launch: tauri::State<'_, RegistrationSetupLaunch>) -> bool {
-    launch.0.lock().is_ok_and(|pending| pending.is_some())
+pub fn registration_setup_pending(
+    launch: tauri::State<'_, RegistrationSetupLaunch>,
+) -> Option<u32> {
+    launch.pending()
 }
 
 #[cfg(test)]
@@ -155,14 +170,19 @@ mod tests {
     #[test]
     fn setup_activation_retains_one_local_path_until_review() {
         let launch = RegistrationSetupLaunch::default();
+        assert_eq!(launch.pending(), None);
         assert!(!launch.offer(PathBuf::from("relative.scoplen-setup")));
         let directory = tempfile::tempdir().expect("test paths");
         assert!(!launch.offer(directory.path().join("wrong.json")));
         let path = directory.path().join("registration.scoplen-setup");
         assert!(launch.offer(path.clone()));
         assert!(!launch.offer(directory.path().join("another.scoplen-setup")));
+        let first = launch.pending().unwrap();
         assert_eq!(launch.take().unwrap(), Some(path));
+        assert_eq!(launch.pending(), None);
         assert_eq!(launch.take().unwrap(), None);
+        assert!(launch.offer(directory.path().join("another.scoplen-setup")));
+        assert!(launch.pending().unwrap() > first);
     }
 
     #[cfg(windows)]
