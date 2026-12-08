@@ -1332,6 +1332,11 @@ pnpm tauri build --bundles app
 SPL_SMOKE_TEST=1 target/release/bundle/macos/Scoplen.app/Contents/MacOS/scoplen
 ```
 
+On Windows, [the NSIS install check](scripts/check-windows-installer.ps1) takes a built
+installer via its `-Installer` parameter. Run it with an unused Scoplen setup-file
+association. It installs into a disposable path with spaces, verifies that the
+registered command quotes the executable and selected file, and uninstalls the test copy.
+
 ## Data and privacy
 
 Scoplen keeps its local data in the application data directory (`~/Library/Application Support/com.scoplen.client` on macOS, `%APPDATA%\com.scoplen.client` on Windows). The store is a SQLCipher database encrypted with a random 256-bit key. That key is held in the macOS Keychain (only on this device, after the first unlock) or, on Windows, wrapped by a TPM-held key or by DPAPI for the current user. With a local passphrase, the key is additionally wrapped with a key derived from the passphrase by Argon2id; forgetting the passphrase makes the data unrecoverable. If the key is lost, Scoplen keeps the unreadable store under a new name and can start with empty data.

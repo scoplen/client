@@ -200,6 +200,10 @@ jobs:
         run: ${{ matrix.build }}
       - name: Verify the packaged console helper independently
         run: node scripts/check-packaged-cli.mjs
+      - name: Verify the installed Windows setup-file association
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/check-windows-installer.ps1 -Installer (Get-ChildItem target/release/bundle/nsis/*-setup.exe).FullName
       - name: Launch until the first screen renders
         if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
         shell: bash
