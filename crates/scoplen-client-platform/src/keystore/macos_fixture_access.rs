@@ -3,13 +3,27 @@
 use std::{
     ffi::{CString, c_char, c_void},
     os::unix::ffi::OsStrExt,
-    path::Path,
-    ptr::null,
+    path::{Path, PathBuf},
+    ptr::{null, null_mut},
 };
+use zeroize::Zeroizing;
 
-use super::{Keychain, KeystoreError, NAME, SERVICE};
+use super::{ITEM_NOT_FOUND, Keychain, Keystore, KeystoreError, NAME, SERVICE};
 
 type Resource = *const c_void;
+
+#[repr(C)]
+struct KeychainAttribute {
+    tag: u32,
+    length: u32,
+    data: *mut c_void,
+}
+
+#[repr(C)]
+struct KeychainAttributes {
+    count: u32,
+    attributes: *mut KeychainAttribute,
+}
 
 #[link(name = "Security", kind = "framework")]
 unsafe extern "C" {
@@ -26,7 +40,21 @@ unsafe extern "C" {
     ) -> i32;
     fn SecTrustedApplicationCreateFromPath(path: *const c_char, application: *mut Resource) -> i32;
     fn SecAccessCreate(label: Resource, applications: Resource, access: *mut Resource) -> i32;
-    fn SecKeychainItemSetAccess(item: Resource, access: Resource) -> i32;
+    fn SecKeychainItemCreateFromContent(
+        class: u32,
+        attributes: *mut KeychainAttributes,
+        length: u32,
+        data: *const c_void,
+        keychain: Resource,
+        access: Resource,
+        item: *mut Resource,
+    ) -> i32;
+    fn SecKeychainItemModifyAttributesAndData(
+        item: Resource,
+        attributes: *const KeychainAttributes,
+        length: u32,
+        data: *const c_void,
+    ) -> i32;
 }
 
 #[link(name = "CoreFoundation", kind = "framework")]
@@ -73,7 +101,7 @@ impl Drop for OwnedResource {
 fn error(detail: impl Into<String>) -> KeystoreError {
     KeystoreError::Platform {
         keystore: NAME,
-        operation: "authorize the test helper for",
+        operation: "store a test fixture for",
         detail: detail.into(),
     }
 }
@@ -92,43 +120,10 @@ fn trusted_application(path: &Path) -> Result<OwnedResource, KeystoreError> {
     })
 }
 
-/// Sets the ACL on an existing disposable login-Keychain fixture slot.
-/// The writer and the named helper retain access to that one test item.
-///
-/// # Errors
-/// Returns an error if the exact item, the fixture executables, or the OS ACL is unavailable.
-pub fn authorize_test_login_keychain_helper(
-    data_dir: &Path,
-    helper: &Path,
-) -> Result<(), KeystoreError> {
+fn fixture_access(helper: &Path) -> Result<OwnedResource, KeystoreError> {
     let writer = std::env::current_exe().map_err(|_| error("fixture writer is unavailable"))?;
     let writer = trusted_application(&writer)?;
     let helper = trusted_application(helper)?;
-    let keychain = OwnedResource::receive(|output| {
-        // SAFETY: `output` points to writable storage for a retained default Keychain reference.
-        unsafe { SecKeychainCopyDefault(output) }
-    })?;
-    let account = Keychain::for_data_dir(data_dir).account;
-    let service_length =
-        u32::try_from(SERVICE.len()).map_err(|_| error("invalid fixture service"))?;
-    let account_length =
-        u32::try_from(account.len()).map_err(|_| error("invalid fixture account"))?;
-    let item = OwnedResource::receive(|output| {
-        // SAFETY: Both byte buffers and the Keychain are live. Null password outputs request only
-        // the retained item reference without copying the database key.
-        unsafe {
-            SecKeychainFindGenericPassword(
-                keychain.0,
-                service_length,
-                SERVICE.as_ptr().cast(),
-                account_length,
-                account.as_ptr().cast(),
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-                output,
-            )
-        }
-    })?;
     let applications = [writer.0, helper.0];
     // SAFETY: Both borrowed application references outlive this array. Null callbacks leave
     // ownership with their Rust wrappers, and a null allocator selects the default allocator.
@@ -138,10 +133,104 @@ pub fn authorize_test_login_keychain_helper(
     let label = OwnedResource::created(unsafe {
         CFStringCreateWithCString(null(), c"Scoplen export test fixture".as_ptr(), 0x0800_0100)
     })?;
-    let access = OwnedResource::receive(|output| {
+    OwnedResource::receive(|output| {
         // SAFETY: The label and application list are valid and `output` is writable storage.
         unsafe { SecAccessCreate(label.0, applications.0, output) }
-    })?;
-    // SAFETY: Both objects are live and this call updates only the exact disposable fixture item.
-    status(unsafe { SecKeychainItemSetAccess(item.0, access.0) })
+    })
+}
+
+struct LoginKeychainFixture {
+    item: Keychain,
+    helper: PathBuf,
+}
+
+impl Keystore for LoginKeychainFixture {
+    fn name(&self) -> &'static str {
+        self.item.name()
+    }
+
+    fn load(&self) -> Result<Option<Zeroizing<Vec<u8>>>, KeystoreError> {
+        self.item.load()
+    }
+
+    fn store(&self, secret: &[u8]) -> Result<(), KeystoreError> {
+        let keychain = OwnedResource::receive(|output| {
+            // SAFETY: `output` points to storage for a retained default Keychain reference.
+            unsafe { SecKeychainCopyDefault(output) }
+        })?;
+        let service_length =
+            u32::try_from(SERVICE.len()).map_err(|_| error("invalid fixture service"))?;
+        let account = &self.item.account;
+        let account_length =
+            u32::try_from(account.len()).map_err(|_| error("invalid fixture account"))?;
+        let length = u32::try_from(secret.len()).map_err(|_| error("invalid fixture data"))?;
+        let mut item = null();
+        // SAFETY: The attribute buffers, Keychain and output are live. Null password outputs
+        // request the retained item without reading or copying its data.
+        let found = unsafe {
+            SecKeychainFindGenericPassword(
+                keychain.0,
+                service_length,
+                SERVICE.as_ptr().cast(),
+                account_length,
+                account.as_ptr().cast(),
+                null_mut(),
+                null_mut(),
+                &mut item,
+            )
+        };
+        if found != ITEM_NOT_FOUND {
+            status(found)?;
+            let item = OwnedResource::created(item)?;
+            // SAFETY: The item and data are live. A null attribute list changes only the key
+            // data during passphrase wrapping and preserves the initial access policy.
+            return status(unsafe {
+                SecKeychainItemModifyAttributesAndData(
+                    item.0,
+                    null(),
+                    length,
+                    secret.as_ptr().cast(),
+                )
+            });
+        }
+
+        let access = fixture_access(&self.helper)?;
+        let mut attributes = [
+            KeychainAttribute {
+                tag: u32::from_be_bytes(*b"svce"),
+                length: service_length,
+                data: SERVICE.as_ptr().cast_mut().cast(),
+            },
+            KeychainAttribute {
+                tag: u32::from_be_bytes(*b"acct"),
+                length: account_length,
+                data: account.as_ptr().cast_mut().cast(),
+            },
+        ];
+        let mut attribute_list =
+            KeychainAttributes { count: 2, attributes: attributes.as_mut_ptr() };
+        // SAFETY: The references and buffers are live. Security reads the input attribute
+        // values, and a null output requests no retained item.
+        status(unsafe {
+            SecKeychainItemCreateFromContent(
+                u32::from_be_bytes(*b"genp"),
+                &mut attribute_list,
+                length,
+                secret.as_ptr().cast(),
+                keychain.0,
+                access.0,
+                null_mut(),
+            )
+        })
+    }
+
+    fn delete(&self) -> Result<(), KeystoreError> {
+        self.item.delete()
+    }
+}
+
+/// Writes a disposable store's login-Keychain item with the fixture writer and exact helper
+/// trusted at creation. Both executables reopen it through the ordinary platform keystore.
+pub fn login_keychain_test_fixture(data_dir: &Path, helper: &Path) -> Box<dyn Keystore> {
+    Box::new(LoginKeychainFixture { item: Keychain::for_data_dir(data_dir), helper: helper.into() })
 }

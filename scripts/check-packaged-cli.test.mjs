@@ -21,16 +21,15 @@ const cases = [
     category: "keychain-interaction-required",
   },
   {
-    name: "reports an outer timeout during authorization before helper spawn",
-    fixtureError: "packaged-helper: step=authorize-helper",
-    category: "helper-result-unavailable",
-    step: "authorize-helper",
+    name: "reports an outer timeout during native store initialization",
+    phase: "fixture",
+    fixtureError: "packaged-helper: step=local-data-start",
+    step: "local-data-start",
     timedOut: true,
   },
   {
     name: "reports an outer timeout during helper spawn without echoing a private path",
     fixtureError: [
-      "packaged-helper: step=authorize-helper",
       "packaged-helper: step=spawn-helper",
       "packaged-helper: step=/private/tmp/fixture-store",
       "Private fixture detail",
@@ -102,8 +101,19 @@ const cases = [
   { name: "retains failure evidence when the subprocess result is unavailable", category: "helper-result-unavailable" },
 ];
 
-for (const { name, fixtureError, helperError, helperOutput, category, writer, step, timedOut } of cases) {
+for (const {
+  name,
+  phase = "helper",
+  fixtureError,
+  helperError,
+  helperOutput,
+  category,
+  writer,
+  step,
+  timedOut,
+} of cases) {
   test(`macOS fixture prepares the aliased directory and ${name}`, () => {
+    const failed = timedOut || category !== undefined;
     const root = mkdtempSync(join(tmpdir(), "scoplen-package-runner-test-"));
     const packageRoot = join(root, "package");
     const helper = join(packageRoot, "release/bundle/macos/Scoplen.app/Contents/MacOS/spl");
@@ -150,7 +160,7 @@ for (const { name, fixtureError, helperError, helperOutput, category, writer, st
                     "packaged-helper: phase=fixture\npackaged-helper: step=create-directory\npackaged-helper: error=io-not-found\n",
                 };
               }
-              if (category) {
+              if (failed) {
                 if (helperError !== undefined || helperOutput !== undefined) {
                   writeFileSync(join(scratch, "packaged-helper-helper.stderr"), helperError ?? "");
                   writeFileSync(join(scratch, "packaged-helper-helper.stdout"), helperOutput ?? "");
@@ -159,7 +169,7 @@ for (const { name, fixtureError, helperError, helperOutput, category, writer, st
                   status: timedOut ? null : 1,
                   error: timedOut ? { code: "ETIMEDOUT" } : undefined,
                   stdout: "",
-                  stderr: `packaged-helper: phase=helper\n${fixtureError ?? "private fixture diagnostic"}\n`,
+                  stderr: `packaged-helper: phase=${phase}\n${fixtureError ?? "private fixture diagnostic"}\n`,
                 };
               }
               return ok();
@@ -167,14 +177,14 @@ for (const { name, fixtureError, helperError, helperOutput, category, writer, st
             assert.fail("unexpected subprocess in packaged helper runner");
           },
         });
-      if (category)
+      if (failed)
         assert.throws(invoke, {
-          message: `generate failed (${timedOut ? "timeout" : "exit=1"}, phase=helper${step ? `, step=${step}` : ""}, category=${category}${writer ? `, writer=${writer}` : ""})`,
+          message: `generate failed (${timedOut ? "timeout" : "exit=1"}, phase=${phase}${step ? `, step=${step}` : ""}${category ? `, category=${category}` : ""}${writer ? `, writer=${writer}` : ""})`,
         });
       else assert.doesNotThrow(invoke);
       assert.equal(generated, true);
-      assert.equal(existsSync(scratch), Boolean(category));
-      if (category) assert.ok(existsSync(join(scratch, "generate.stderr")));
+      assert.equal(existsSync(scratch), failed);
+      if (failed) assert.ok(existsSync(join(scratch, "generate.stderr")));
     } finally {
       const owned = relative(resolve(tmpdir()), root);
       assert.ok(owned.startsWith("scoplen-package-runner-test-") && !isAbsolute(owned));
