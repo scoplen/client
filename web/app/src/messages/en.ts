@@ -1864,6 +1864,7 @@ export const en = {
   "accounts.hostedPersonal": "Set up hosted Personal in browser",
   "accounts.origin": "Personal server URL",
   "accounts.setupChoose": "Choose setup file…",
+  "accounts.setupOptions": "Setup file options",
   "accounts.setupOriginal": "Choose original setup file…",
   "accounts.setupReplace": "Replace setup file…",
   "accounts.setupManual": "Enter server URL",

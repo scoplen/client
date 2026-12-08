@@ -1609,6 +1609,7 @@ export const zhHans: Messages = {
   "accounts.hostedPersonal": "在浏览器中开通托管个人工作区",
   "accounts.origin": "个人服务器地址",
   "accounts.setupChoose": "选择设置文件…",
+  "accounts.setupOptions": "设置文件选项",
   "accounts.setupOriginal": "选择原设置文件…",
   "accounts.setupReplace": "更换设置文件…",
   "accounts.setupManual": "输入服务器地址",

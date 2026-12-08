@@ -231,6 +231,16 @@ export function AccountRegistration({ setupRequest = 0 }: { setupRequest?: numbe
   }, [busy, canChoosePendingSetup, commands, loading, pending, retained, run, setupRequest]);
   const expiry = (selection: RegistrationSetupView) =>
     t("accounts.setupExpiry", { time: new Date(Number(selection.expiresAtMs)).toLocaleString(locale) });
+  const setupFileActions = canChoosePendingSetup ? (
+    <div className="flex flex-wrap gap-2">
+      <Button disabled={busy} onClick={() => chooseSetup(pending.operationId, false)}>
+        {t("accounts.setupOriginal")}
+      </Button>
+      <Button disabled={busy} onClick={() => chooseSetup(pending.operationId, true)}>
+        {t("accounts.setupReplace")}
+      </Button>
+    </div>
+  ) : null;
   if (profile?.snapshot.retainedProfile)
     return <p className="mt-4 text-sm text-muted-foreground">{t("accounts.retainedBody")}</p>;
   return (
@@ -394,14 +404,14 @@ export function AccountRegistration({ setupRequest = 0 }: { setupRequest?: numbe
               <p role="status" className="text-sm text-muted-foreground">
                 {pendingSetup ? expiry(pendingSetup) : t("accounts.setupPending")}
               </p>
-              <div className="flex flex-wrap gap-2">
-                <Button disabled={busy} onClick={() => chooseSetup(pending.operationId, false)}>
-                  {t("accounts.setupOriginal")}
-                </Button>
-                <Button disabled={busy} onClick={() => chooseSetup(pending.operationId, true)}>
-                  {t("accounts.setupReplace")}
-                </Button>
-              </div>
+              {pendingSetup ? (
+                <details className="text-sm">
+                  <summary className="cursor-pointer font-medium">{t("accounts.setupOptions")}</summary>
+                  <div className="mt-2">{setupFileActions}</div>
+                </details>
+              ) : (
+                setupFileActions
+              )}
             </div>
           ) : null}
           <div className="mt-4 flex flex-wrap gap-3">

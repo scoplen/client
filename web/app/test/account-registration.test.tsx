@@ -256,6 +256,12 @@ it("reviews a setup file, submits the original registration, and continues with 
     origin: preparation.origin,
     useSetup: true,
   });
+  const options = await screen.findByText("Setup file options");
+  const setupOptions = options.closest("details");
+  expect(setupOptions).toHaveProperty("open", false);
+  await userEvent.click(options);
+  expect(setupOptions).toHaveProperty("open", true);
+  await userEvent.click(options);
   await userEvent.click(await screen.findByRole("button", { name: "Save recovery key…" }));
   await userEvent.click(await screen.findByRole("button", { name: "I saved the recovery key. Create workspace" }));
   const continueInstall = await screen.findByRole("button", { name: "Install account profile" });
