@@ -59,27 +59,39 @@ async fn wait_for_connection(runtime: &PersonalSyncRuntime, connected: bool) {
     .expect("production Personal notification connection changed after the server lifecycle event");
 }
 
-async fn wait_for_list_change(
+async fn wait_for_persisted_changes(store: &Store, vault: uuid::Uuid) {
+    tokio::time::timeout(STATUS_WAIT, async {
+        while !store.pending_personal_objects(vault, 1).unwrap().is_empty() {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .expect("the online sending Device received durable acknowledgement");
+}
+
+async fn wait_for_list_changes(
     events: &mut mpsc::UnboundedReceiver<Change>,
     inventory: &Inventory,
-    host: &HostDetails,
+    hosts: &[&HostDetails],
 ) {
-    let host_id: uuid::Uuid = host.summary.id.parse().unwrap();
+    let mut unseen =
+        hosts.iter().map(|host| host.summary.id.parse().unwrap()).collect::<Vec<uuid::Uuid>>();
     // The notification route must beat the 60-second fallback poll while both Devices are open.
     tokio::time::timeout(STATUS_WAIT, async {
-        let mut received_host = false;
         loop {
             let change =
                 events.recv().await.expect("the Device's inventory subscription stays active");
-            received_host |=
-                change.object_type == ObjectType::HOST && change.ids.contains(&host_id);
-            if !received_host {
+            if change.object_type == ObjectType::HOST {
+                unseen.retain(|id| !change.ids.contains(id));
+            }
+            if !unseen.is_empty() {
                 continue;
             }
-            let hosts = inventory.hosts(HostSource::All, String::new()).unwrap();
-            if hosts.contains(&host.summary)
-                && inventory.host(host.summary.id.clone()).unwrap().as_ref() == Some(host)
-            {
+            let displayed = inventory.hosts(HostSource::All, String::new()).unwrap();
+            if hosts.iter().all(|host| {
+                displayed.contains(&host.summary)
+                    && inventory.host(host.summary.id.clone()).unwrap().as_ref() == Some(*host)
+            }) {
                 return;
             }
         }
@@ -279,7 +291,7 @@ async fn verify_installed_devices(
         ] {
             assert!(pending.iter().any(|entry| entry.object.id == id && entry.base.is_none()));
         }
-        wait_for_list_change(&mut second_events, &second_inventory, &personal).await;
+        wait_for_list_changes(&mut second_events, &second_inventory, &[&personal]).await;
         assert!(second_inventory.host(local.summary.id).unwrap().is_none());
         assert!(second_store.get(local_credential).unwrap().is_none());
 
@@ -289,7 +301,7 @@ async fn verify_installed_devices(
                 vault,
             )
             .expect("ordinary Host creation on the second Device selects its Personal vault");
-        wait_for_list_change(&mut first_events, &first_inventory, &from_second).await;
+        wait_for_list_changes(&mut first_events, &first_inventory, &[&from_second]).await;
         assert!(
             other_inventory.host(from_second.summary.id).unwrap().is_none(),
             "the independent Account cannot see the Host added by the second Device"
@@ -340,13 +352,7 @@ async fn verify_installed_devices(
                 vault,
             )
             .expect("the sending Device can save with the receiving Device away");
-        tokio::time::timeout(STATUS_WAIT, async {
-            while !first_store.pending_personal_objects(vault, 1).unwrap().is_empty() {
-                tokio::time::sleep(Duration::from_millis(25)).await;
-            }
-        })
-        .await
-        .expect("the online sending Device received durable acknowledgement");
+        wait_for_persisted_changes(&first_store, vault).await;
         assert_eq!(first.runtime.status(), PersonalBackgroundStatus::Connected);
         assert!(second_inventory.host(missed.summary.id.clone()).unwrap().is_none());
         assert!(first_inventory.host(from_offline.summary.id.clone()).unwrap().is_none());
@@ -356,10 +362,22 @@ async fn verify_installed_devices(
             second.runtime.set_store(Some(second_store.clone()));
         }
         wait_for_connection(&second.runtime, true).await;
-        wait_for_list_change(&mut second_events, &second_inventory, &missed).await;
-        wait_for_list_change(&mut first_events, &first_inventory, &from_offline).await;
+        wait_for_list_changes(&mut second_events, &second_inventory, &[&missed]).await;
+        wait_for_list_changes(&mut first_events, &first_inventory, &[&from_offline]).await;
 
         if let Some(restart_directory) = restart_directory {
+            second.runtime.set_store(None);
+            wait_for_connection(&second.runtime, false).await;
+            let captured = first_inventory
+                .add_personal_host(
+                    host_input("Personal Host committed before the restart", SignIn::GenerateKey),
+                    vault,
+                )
+                .expect("save a Host and distinct portable Credential before the restart");
+            let captured_credential = credential_id(&captured);
+            wait_for_persisted_changes(&first_store, vault).await;
+            assert!(second_inventory.host(captured.summary.id.clone()).unwrap().is_none());
+            assert!(second_store.get(captured_credential).unwrap().is_none());
             checkpoint(restart_directory, "stop.ready");
             wait_for_checkpoint(restart_directory, "stopped.ready").await;
             wait_for_connection(&first.runtime, false).await;
@@ -375,9 +393,13 @@ async fn verify_installed_devices(
             }
             assert!(second_inventory.host(offline.summary.id.clone()).unwrap().is_none());
             checkpoint(restart_directory, "restart.ready");
+            second.runtime.set_store(Some(second_store.clone()));
             wait_for_connection(&first.runtime, true).await;
             wait_for_connection(&second.runtime, true).await;
-            wait_for_list_change(&mut second_events, &second_inventory, &offline).await;
+            wait_for_list_changes(&mut second_events, &second_inventory, &[&captured, &offline])
+                .await;
+            assert_eq!(second_store.object_vault(captured_credential).unwrap(), Some(vault));
+            assert!(other_store.get(captured_credential).unwrap().is_none());
             wait_for_connection(&other.runtime, true).await;
         }
         assert!(other_inventory.hosts(HostSource::All, String::new()).unwrap().is_empty());
