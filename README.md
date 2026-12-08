@@ -1018,12 +1018,12 @@ fresh local objects, preserving the original copies and leaving remote state unc
 The `plystra/cloud` acceptance runner at `acceptance/run.ps1` controls disposable
 hosted Personal acceptance. For the native test, set
 `SCOPLEN_LIVE_HOSTED_PERSONAL_FIXTURE` to its private JSON file. The file supplies
-`origin` for the loopback HTTPS deployment, a `ca_certificate` path, and `grants`
-with two `{id, secret}` entries. Grant secrets use unpadded base64url. To test
-browser downloads, use `setup_files` with two paths inside the private fixture
+`origin` for the loopback HTTPS deployment, a `ca_certificate` path, and two or
+three `{id, secret}` entries in `grants`. Grant secrets use unpadded base64url. To
+test browser downloads, use `setup_files` with paths inside the private fixture
 directory and omit `grants`. For a mixed fixture, use `null` opposite each file
-or inline grant so every position has one source. The native
-test publishes `registrations.json` with the two grant and Account IDs. After
+or inline grant so every position has one source. The native test publishes
+`registrations.json` with each grant and Account ID. After
 checking the receipts and stopping the hosting service, the controller publishes
 `continue` with a trailing newline.
 The test then admits a second Device by native password sign-in and checks
@@ -1032,7 +1032,9 @@ the test publishes `stop.ready`. The controller stops the native server, publish
 `stopped.ready` once its HTTPS endpoint is down, and waits for `restart.ready`.
 The test saves a Personal Host offline before requesting the restart. The controller
 restarts the same native deployment with its existing data and TLS configuration.
-The test checks that the Host appears automatically on the second Device.
+The test checks that the Host appears automatically on the second Device. If
+the fixture supplies a third setup, that Account completes native sign-in after
+the restart and checks vault-key isolation with the first Account.
 
 ```sh
 cargo test --locked -p scoplen-client-core --features live-server-integration --lib personal_server::live_server::password_entry::personal_add_host::hosted::live_hosted_personal_registration_and_native_sync -- --exact

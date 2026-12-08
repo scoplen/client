@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Native registration and sync on an owned disposable hosted deployment.
 
-use std::io::{ErrorKind, Write as _};
+use std::{
+    collections::BTreeSet,
+    io::{ErrorKind, Write as _},
+};
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use scoplen_api::hosted_personal_registration::HostedPersonalSetupFile;
@@ -16,8 +19,8 @@ struct Fixture<'a> {
     origin: String,
     ca_certificate: PathBuf,
     #[serde(borrow)]
-    grants: Option<[Option<Grant<'a>>; 2]>,
-    setup_files: Option<[Option<PathBuf>; 2]>,
+    grants: Option<Vec<Option<Grant<'a>>>>,
+    setup_files: Option<Vec<Option<PathBuf>>>,
 }
 
 #[derive(Deserialize)]
@@ -31,7 +34,7 @@ struct Deployment {
     directory: PathBuf,
     origin: String,
     ca_certificate: PathBuf,
-    grants: [(Uuid, RegistrationSetup); 2],
+    grants: Vec<(Uuid, RegistrationSetup)>,
 }
 
 impl Deployment {
@@ -56,10 +59,16 @@ impl Deployment {
             "native fixture requires a loopback deployment"
         );
         let ca_certificate = directory.join(fixture.ca_certificate);
-        let [first_file, second_file] = fixture.setup_files.unwrap_or_default();
-        let [first_grant, second_grant] = fixture.grants.unwrap_or_default();
-        let grants =
-            [(first_file, first_grant), (second_file, second_grant)].map(|(file, grant)| {
+        let mut files = fixture.setup_files.unwrap_or_default();
+        let mut inline_grants = fixture.grants.unwrap_or_default();
+        let accounts = files.len().max(inline_grants.len());
+        assert!((2..=3).contains(&accounts), "provide two or three hosted Accounts");
+        files.resize_with(accounts, || None);
+        inline_grants.resize_with(accounts, || None);
+        let grants: Vec<_> = files
+            .into_iter()
+            .zip(inline_grants)
+            .map(|(file, grant)| {
                 let selected = match (file, grant) {
                     (Some(file), None) => {
                         let file = std::fs::canonicalize(directory.join(file))
@@ -75,8 +84,9 @@ impl Deployment {
                 };
                 assert_eq!(selected.origin(), origin, "select the designated fixture deployment");
                 (Uuid::from_bytes(selected.grant_id()), selected)
-            });
-        assert_ne!(grants[0].0, grants[1].0);
+            })
+            .collect();
+        assert_eq!(grants.iter().map(|(id, _)| *id).collect::<BTreeSet<_>>().len(), accounts);
         Self { directory, origin, ca_certificate, grants }
     }
 }
@@ -112,10 +122,10 @@ struct Registration {
     account_id: String,
 }
 
-fn publish_registrations(directory: &Path, registrations: [Registration; 2]) {
+fn publish_registrations(directory: &Path, registrations: &[Registration]) {
     #[derive(Serialize)]
-    struct Registrations {
-        registrations: [Registration; 2],
+    struct Registrations<'a> {
+        registrations: &'a [Registration],
     }
 
     let mut staged = tempfile::NamedTempFile::new_in(directory).expect("create private result");
@@ -233,7 +243,9 @@ async fn verify(deployment: Deployment, directory: &Path) {
     let first_user = format!("hosted-{}", suffix.simple());
     let other_user = format!("other-{}", suffix.simple());
     let password = SecretVec::new(format!("Disposable hosted Account {suffix}").into_bytes());
-    let [(first_grant_id, first_setup), (other_grant_id, other_setup)] = deployment.grants;
+    let mut grants = deployment.grants.into_iter();
+    let (first_grant_id, first_setup) = grants.next().expect("first hosted setup grant");
+    let (other_grant_id, other_setup) = grants.next().expect("independent hosted setup grant");
     let (first_source, first_result) = submit(
         &first,
         &first_manager,
@@ -254,19 +266,38 @@ async fn verify(deployment: Deployment, directory: &Path) {
     .await;
     drop((first_setup, other_setup));
     assert_ne!(first_result.account_id, other_result.account_id);
-    publish_registrations(
-        &deployment.directory,
-        [
-            Registration {
-                grant_id: first_grant_id.to_string(),
-                account_id: first_result.account_id.to_string(),
-            },
-            Registration {
-                grant_id: other_grant_id.to_string(),
-                account_id: other_result.account_id.to_string(),
-            },
-        ],
-    );
+    let mut registrations = vec![
+        Registration {
+            grant_id: first_grant_id.to_string(),
+            account_id: first_result.account_id.to_string(),
+        },
+        Registration {
+            grant_id: other_grant_id.to_string(),
+            account_id: other_result.account_id.to_string(),
+        },
+    ];
+    let third = if let Some((grant_id, setup)) = grants.next() {
+        let device = Device::new(&directory.join("third-account"));
+        let (source, result) = submit(
+            &device,
+            &other_manager,
+            &format!("third-{}", suffix.simple()),
+            SecretVec::new(format!("Third disposable Account {suffix}").into_bytes()),
+            &directory.join("third-recovery.txt"),
+            &setup,
+        )
+        .await;
+        assert_ne!(result.account_id, first_result.account_id);
+        assert_ne!(result.account_id, other_result.account_id);
+        registrations.push(Registration {
+            grant_id: grant_id.to_string(),
+            account_id: result.account_id.to_string(),
+        });
+        Some((device, source, result))
+    } else {
+        None
+    };
+    publish_registrations(&deployment.directory, &registrations);
     wait_for_continue(&deployment.directory).await;
 
     let second_lease =
@@ -284,4 +315,21 @@ async fn verify(deployment: Deployment, directory: &Path) {
         None,
     )
     .await;
+    if let Some((device, source, result)) = third {
+        let lease = install(&device, &other_manager, &source, &result).await;
+        let profile = lease.account().unwrap();
+        assert_eq!(profile.account_id, result.account_id);
+        isolation::unavailable_keys(
+            &other_manager,
+            &device.store(&lease),
+            first_lease.account().unwrap().personal_vault_id,
+        )
+        .await;
+        isolation::unavailable_keys(
+            &first_manager,
+            &first.store(&first_lease),
+            profile.personal_vault_id,
+        )
+        .await;
+    }
 }
