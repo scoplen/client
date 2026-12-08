@@ -47,6 +47,7 @@ impl Store {
                             dispatch_generation: row.get(5)?,
                             unchanged_generation: row.get(6)?,
                             retry_not_before_ms: row.get(7)?,
+                            setup_grant_id: None,
                         },
                         snapshot: SecretVec::new(row.get(8)?),
                         token: SecretBytes::new(

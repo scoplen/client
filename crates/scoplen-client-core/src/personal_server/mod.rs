@@ -28,7 +28,7 @@ pub use account::{PersonalAccountDevice, PersonalAccountSnapshot};
 pub use background::{PersonalBackgroundStatus, PersonalSyncRuntime};
 pub use registration::{
     HostedRegistrationGrant, RegistrationAction, RegistrationCancellation, RegistrationError,
-    RegistrationPhase, RegistrationStatus,
+    RegistrationPhase, RegistrationSetup, RegistrationStatus,
 };
 pub(crate) use sync::load_retained_bootstrap;
 pub use sync::{

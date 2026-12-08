@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Native registration and sync on an owned disposable hosted deployment.
 
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Write as _};
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use scoplen_api::hosted_personal_registration::HostedPersonalSetupFile;
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -15,7 +16,8 @@ struct Fixture<'a> {
     origin: String,
     ca_certificate: PathBuf,
     #[serde(borrow)]
-    grants: [Grant<'a>; 2],
+    grants: Option<[Option<Grant<'a>>; 2]>,
+    setup_files: Option<[Option<PathBuf>; 2]>,
 }
 
 #[derive(Deserialize)]
@@ -29,7 +31,7 @@ struct Deployment {
     directory: PathBuf,
     origin: String,
     ca_certificate: PathBuf,
-    grants: [(Uuid, HostedRegistrationGrant); 2],
+    grants: [(Uuid, RegistrationSetup); 2],
 }
 
 impl Deployment {
@@ -54,26 +56,54 @@ impl Deployment {
             "native fixture requires a loopback deployment"
         );
         let ca_certificate = directory.join(fixture.ca_certificate);
-        let grants = fixture.grants.map(|grant| {
-            let id = Uuid::parse_str(&grant.id).expect("valid grant identifier");
-            assert!(id.to_string() == grant.id, "canonical grant identifier");
-            let mut decoded = Zeroizing::new([0; 33]);
-            assert!(
-                grant.secret.len() == 43
-                    && URL_SAFE_NO_PAD.decode_slice(grant.secret, decoded.as_mut()) == Ok(32),
-                "valid canonical grant secret"
-            );
-            let grant = HostedRegistrationGrant::new(
-                origin.clone(),
-                id,
-                SecretVec::new(decoded[..32].to_vec()),
-            )
-            .expect("bind grant to the canonical deployment");
-            (id, grant)
-        });
+        let [first_file, second_file] = fixture.setup_files.unwrap_or_default();
+        let [first_grant, second_grant] = fixture.grants.unwrap_or_default();
+        let grants =
+            [(first_file, first_grant), (second_file, second_grant)].map(|(file, grant)| {
+                let selected = match (file, grant) {
+                    (Some(file), None) => {
+                        let file = std::fs::canonicalize(directory.join(file))
+                            .expect("locate the private downloaded setup file");
+                        assert!(
+                            file.starts_with(&directory),
+                            "setup file must stay in the private fixture directory"
+                        );
+                        RegistrationSetup::read(&file).expect("read the downloaded setup file")
+                    }
+                    (None, Some(grant)) => read_inline_setup(&directory, &origin, grant),
+                    _ => panic!("provide exactly one source for each setup file"),
+                };
+                assert_eq!(selected.origin(), origin, "select the designated fixture deployment");
+                (Uuid::from_bytes(selected.grant_id()), selected)
+            });
         assert_ne!(grants[0].0, grants[1].0);
         Self { directory, origin, ca_certificate, grants }
     }
+}
+
+fn read_inline_setup(directory: &Path, origin: &str, grant: Grant<'_>) -> RegistrationSetup {
+    let id = Uuid::parse_str(&grant.id).expect("valid grant identifier");
+    assert!(id.to_string() == grant.id, "canonical grant identifier");
+    let mut decoded = Zeroizing::new([0; 33]);
+    assert!(
+        grant.secret.len() == 43
+            && URL_SAFE_NO_PAD.decode_slice(grant.secret, decoded.as_mut()) == Ok(32),
+        "valid canonical grant secret"
+    );
+    let grant = HostedPersonalSetupFile {
+        deployment_origin: origin.into(),
+        grant_id: id,
+        grant_secret: SecretVec::new(decoded[..32].to_vec()),
+    };
+    let mut file = tempfile::Builder::new()
+        .suffix(".scoplen-setup")
+        .tempfile_in(directory)
+        .expect("owned setup file");
+    let bytes = grant.to_json().expect("encode issued setup grant");
+    file.write_all(bytes.as_bytes()).expect("write the private setup file");
+    let selected = RegistrationSetup::read(file.path()).expect("read the native setup selection");
+    file.close().expect("remove the one-time setup file");
+    selected
 }
 
 #[derive(Serialize)]
@@ -122,17 +152,24 @@ async fn wait_for_continue(directory: &Path) {
 async fn submit(
     device: &Device,
     manager: &PersonalServer,
-    origin: &str,
     username: &str,
     password: SecretVec,
     recovery_path: &Path,
-    grant: &HostedRegistrationGrant,
+    setup: &RegistrationSetup,
 ) -> (ProfileLease, RegistrationStatus) {
     let source = device.profiles.current().expect("independent Local context");
     let store = device.store(&source);
     let prepared = manager
-        .prepare_registration(&device.local, &store, origin, username, "First device", password)
+        .prepare_registration_with_setup(
+            &device.local,
+            &store,
+            setup,
+            username,
+            "First device",
+            password,
+        )
         .expect("prepare the native Account and Device");
+    assert!(prepared.setup_required);
     manager
         .save_registration_recovery(&device.local, &store, prepared.operation_id, recovery_path)
         .expect("save private recovery material");
@@ -140,12 +177,13 @@ async fn submit(
         .confirm_registration_recovery(&device.local, &store, prepared.operation_id)
         .expect("confirm recovery custody");
     let committed = manager
-        .exchange_hosted_registration(
+        .exchange_registration_with_setup(
             &device.local,
             store,
             prepared.operation_id,
             RegistrationAction::Submit,
-            grant,
+            setup,
+            false,
             &RegistrationCancellation::default(),
         )
         .await
@@ -192,28 +230,26 @@ async fn verify(deployment: Deployment, directory: &Path) {
     let first_user = format!("hosted-{}", suffix.simple());
     let other_user = format!("other-{}", suffix.simple());
     let password = SecretVec::new(format!("Disposable hosted Account {suffix}").into_bytes());
-    let [(first_grant_id, first_grant), (other_grant_id, other_grant)] = deployment.grants;
+    let [(first_grant_id, first_setup), (other_grant_id, other_setup)] = deployment.grants;
     let (first_source, first_result) = submit(
         &first,
         &first_manager,
-        &deployment.origin,
         &first_user,
         password.clone(),
         &directory.join("first-recovery.txt"),
-        &first_grant,
+        &first_setup,
     )
     .await;
     let (other_source, other_result) = submit(
         &other,
         &other_manager,
-        &deployment.origin,
         &other_user,
         SecretVec::new(format!("Independent disposable Account {suffix}").into_bytes()),
         &directory.join("other-recovery.txt"),
-        &other_grant,
+        &other_setup,
     )
     .await;
-    drop((first_grant, other_grant));
+    drop((first_setup, other_setup));
     assert_ne!(first_result.account_id, other_result.account_id);
     publish_registrations(
         &deployment.directory,
