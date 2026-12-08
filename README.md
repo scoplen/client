@@ -737,7 +737,7 @@ device pairing have been retired. An unfinished old setup is preserved as retain
 #### Hosted Personal sync
 
 1. In **Settings → Personal account**, choose **Set up hosted Personal in browser**.
-   On the airily.io setup page, sign in with EvenRel or create an account and verify your email.
+   Sign in to your airily.io account, or create one there and verify your email.
    The same page starts or resumes your Personal service.
 2. Download the one-time setup file and open it in Scoplen. You can also use **Choose setup
    file…** in **Create account**. Review the server address, choose your Scoplen username
