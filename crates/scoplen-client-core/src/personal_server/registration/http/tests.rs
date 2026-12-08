@@ -4,7 +4,13 @@
 use std::{sync::Mutex as StdMutex, time::Duration};
 
 use bytes::Bytes;
-use scoplen_api::{ErrorCode, auth::AuthRateLimitHeaders};
+use scoplen_api::{
+    ErrorCode,
+    auth::AuthRateLimitHeaders,
+    hosted_personal_registration::{
+        HOSTED_PERSONAL_REGISTRATION_CHALLENGE_ROUTE, MAX_HOSTED_PERSONAL_REQUEST_BYTES,
+    },
+};
 use scoplen_crypto::SecretBytes;
 use tokio::{
     net::TcpListener,
@@ -77,6 +83,7 @@ struct PeerState {
     requests: Vec<AccountRegistrationRequest>,
     receipt: Option<AccountCommittedConfirmation>,
     challenge_reply: Option<Reply>,
+    hosted_grant: Option<(Uuid, SecretVec)>,
     register_reply: Option<Reply>,
     reject_commit: bool,
     lose_reply: bool,
@@ -208,7 +215,12 @@ async fn answer(
     origin: &str,
 ) -> Result<(), String> {
     let path = request.uri().path().to_owned();
-    let operation = AccountEntryOperation::from_route(request.method().as_str(), &path);
+    let hosted = HostedRegistrationChallengeRequest::is_route(request.method().as_str(), &path);
+    let operation = if hosted {
+        Some(AccountEntryOperation::RequestChallenge)
+    } else {
+        AccountEntryOperation::from_route(request.method().as_str(), &path)
+    };
     if request.uri().query().is_some()
         || operation.is_some()
             && (["authorization", "dpop", "cookie", "idempotency-key", "if-match"]
@@ -221,14 +233,15 @@ async fn answer(
     {
         return Err("native request metadata".into());
     }
+    let limit = if hosted {
+        MAX_HOSTED_PERSONAL_REQUEST_BYTES
+    } else {
+        operation.map_or(65_536, |operation| operation.body_limits().0)
+    };
     let mut body = Zeroizing::new(Vec::new());
     while let Some(chunk) = request.body_mut().data().await {
         let chunk = chunk.map_err(|_| "request body")?;
-        if chunk.len()
-            > operation
-                .map_or(65_536, |operation| operation.body_limits().0)
-                .saturating_sub(body.len())
-        {
+        if chunk.len() > limit.saturating_sub(body.len()) {
             return Err("request limit".into());
         }
         request.body_mut().flow_control().release_capacity(chunk.len()).unwrap();
@@ -240,29 +253,50 @@ async fn answer(
         state.paths.push(path.clone());
         let reply = match operation {
             Some(AccountEntryOperation::RequestChallenge) => {
-                let request = AccountRequestChallengeRequest::from_json(&body)
-                    .map_err(|_| "challenge codec")?;
-                if matches!(
-                    request.kind,
-                    AccountRequestKind::Admit | AccountRequestKind::PasswordChange
-                ) {
-                    state.extra.as_mut().ok_or("unsupported admission fixture")?(
-                        &parts, &body, origin,
-                    )?
+                let request = if hosted {
+                    let hosted_request = HostedRegistrationChallengeRequest::from_json(&body)
+                        .map_err(|_| "hosted challenge codec")?;
+                    state
+                        .hosted_grant
+                        .as_ref()
+                        .filter(|(grant_id, secret)| {
+                            *grant_id == hosted_request.grant_id
+                                && secret == &hosted_request.grant_secret
+                        })
+                        .map(|_| hosted_request.native_request())
                 } else {
-                    let n = u8::try_from(state.challenges.len() + 1)
-                        .map_err(|_| "fixture challenge capacity")?;
-                    let response = AccountRequestChallengeResponse {
-                        attempt_id: SecretBytes::new([n; 32]),
-                        nonce: SecretBytes::new([n + 1; 32]),
-                        expires_at_ms: now_ms().unwrap() + 120_000,
-                    };
-                    let reply = state
-                        .challenge_reply
-                        .clone()
-                        .unwrap_or_else(|| Reply::json(200, response.to_json().unwrap()));
-                    state.challenges.push((request, response));
-                    reply
+                    Some(
+                        AccountRequestChallengeRequest::from_json(&body)
+                            .map_err(|_| "challenge codec")?,
+                    )
+                };
+                match request {
+                    Some(request)
+                        if matches!(
+                            request.kind,
+                            AccountRequestKind::Admit | AccountRequestKind::PasswordChange
+                        ) =>
+                    {
+                        state.extra.as_mut().ok_or("unsupported admission fixture")?(
+                            &parts, &body, origin,
+                        )?
+                    }
+                    Some(request) => {
+                        let n = u8::try_from(state.challenges.len() + 1)
+                            .map_err(|_| "fixture challenge capacity")?;
+                        let response = AccountRequestChallengeResponse {
+                            attempt_id: SecretBytes::new([n; 32]),
+                            nonce: SecretBytes::new([n + 1; 32]),
+                            expires_at_ms: now_ms().unwrap() + 120_000,
+                        };
+                        let reply = state
+                            .challenge_reply
+                            .clone()
+                            .unwrap_or_else(|| Reply::json(200, response.to_json().unwrap()));
+                        state.challenges.push((request, response));
+                        reply
+                    }
+                    None => Reply::problem(401, "auth.authentication_required", false, false),
                 }
             }
             Some(AccountEntryOperation::Register) => {
@@ -409,6 +443,30 @@ impl Fixture {
             .await
     }
 
+    fn hosted_grant(&self) -> HostedRegistrationGrant {
+        let grant_id = Uuid::now_v7();
+        let grant_secret = SecretVec::new(vec![42; 32]);
+        self.peer.state.lock().unwrap().hosted_grant = Some((grant_id, grant_secret.clone()));
+        HostedRegistrationGrant::new(self.peer.origin.clone(), grant_id, grant_secret).unwrap()
+    }
+
+    async fn exchange_hosted(
+        &self,
+        action: RegistrationAction,
+        grant: &HostedRegistrationGrant,
+    ) -> Result<RegistrationStatus, RegistrationError> {
+        self.server
+            .exchange_hosted_registration(
+                &self.local,
+                self.store.clone(),
+                self.status.operation_id,
+                action,
+                grant,
+                &RegistrationCancellation::default(),
+            )
+            .await
+    }
+
     fn status(&self) -> RegistrationStatus {
         self.server.registration_status(&self.local, &self.local.store().unwrap()).unwrap().unwrap()
     }
@@ -488,6 +546,131 @@ async fn lost_submit_response_reopens_unknown_and_only_fresh_exact_confirmation_
     assert_eq!(state.requests[0].payload, state.requests[1].payload);
     assert_ne!(state.requests[0].device_proof, state.requests[1].device_proof);
     drop(state);
+    f.no_authority();
+    f.peer.healthy();
+}
+
+#[tokio::test]
+async fn hosted_registration_retries_with_a_grant_and_confirms_after_restart_without_one() {
+    let f = Fixture::new().await;
+    let grant = f.hosted_grant();
+    let original = f.store.pending_registration().unwrap().unwrap();
+    f.peer.registration_reply(
+        Some(Reply::problem(409, "auth.registration_denied", false, false)),
+        true,
+    );
+    assert_eq!(
+        f.exchange_hosted(RegistrationAction::Submit, &grant).await,
+        Err(RegistrationError::RegistrationDenied)
+    );
+    assert_eq!(f.status().phase, RegistrationPhase::RetryAvailable);
+    assert_eq!(
+        f.exchange_hosted(RegistrationAction::Submit, &grant).await,
+        Err(RegistrationError::ExplicitRetryRequired)
+    );
+    f.peer.registration_reply(None, false);
+    f.peer.state.lock().unwrap().lose_reply = true;
+    assert_eq!(
+        f.exchange_hosted(RegistrationAction::Retry, &grant).await,
+        Err(RegistrationError::Network)
+    );
+    assert_eq!(f.status().phase, RegistrationPhase::OutcomeUnknown);
+    assert_eq!(
+        f.exchange_hosted(RegistrationAction::Retry, &grant).await,
+        Err(RegistrationError::RetryUnavailable)
+    );
+    assert_eq!(
+        f.exchange_hosted(RegistrationAction::Confirm, &grant).await,
+        Err(RegistrationError::InvalidInput)
+    );
+    drop(grant);
+
+    let reopened = LocalData::start(f.dir.path(), Some(Box::new(f.keys.clone()))).unwrap();
+    f.peer.registration_reply(None, false);
+    let store = reopened.store().unwrap();
+    let result = f
+        .server
+        .exchange_registration(
+            &reopened,
+            store.clone(),
+            f.status.operation_id,
+            RegistrationAction::Confirm,
+            &RegistrationCancellation::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(result.phase, RegistrationPhase::Committed);
+    assert_eq!(result.dispatch_generation, 2);
+    let confirmed = store.pending_registration().unwrap().unwrap();
+    assert_eq!(original.payload, confirmed.payload);
+    assert_eq!(original.private_material, confirmed.private_material);
+    let state = f.peer.state.lock().unwrap();
+    assert_eq!(
+        state.paths,
+        [
+            HOSTED_PERSONAL_REGISTRATION_CHALLENGE_ROUTE,
+            "/api/v1/auth/accounts/register",
+            HOSTED_PERSONAL_REGISTRATION_CHALLENGE_ROUTE,
+            "/api/v1/auth/accounts/register",
+            "/api/v1/auth/accounts/requests/challenge",
+            "/api/v1/auth/accounts/register",
+        ]
+    );
+    assert_eq!(
+        state.requests.iter().map(|request| request.intent).collect::<Vec<_>>(),
+        [AccountRequestIntent::Submit, AccountRequestIntent::Submit, AccountRequestIntent::Confirm]
+    );
+    drop(state);
+    f.no_authority();
+    f.peer.healthy();
+}
+
+#[tokio::test]
+async fn hosted_registration_rejects_mismatched_origins_and_invalid_challenges_before_handoff() {
+    let f = Fixture::new().await;
+    let grant = f.hosted_grant();
+    let other = Peer::new().await;
+    let wrong_origin = HostedRegistrationGrant::new(
+        other.origin.clone(),
+        grant.grant_id,
+        grant.grant_secret.clone(),
+    )
+    .unwrap();
+    assert_eq!(
+        f.exchange_hosted(RegistrationAction::Submit, &wrong_origin).await,
+        Err(RegistrationError::InvalidInput)
+    );
+    assert!(f.peer.state.lock().unwrap().paths.is_empty());
+    assert!(other.state.lock().unwrap().paths.is_empty());
+
+    let rejected = HostedRegistrationGrant::new(
+        f.peer.origin.clone(),
+        grant.grant_id,
+        SecretVec::new(vec![24; 32]),
+    )
+    .unwrap();
+    assert_eq!(
+        f.exchange_hosted(RegistrationAction::Submit, &rejected).await,
+        Err(RegistrationError::AuthenticationDenied)
+    );
+    f.peer.state.lock().unwrap().challenge_reply = Some(Reply::json(200, vec![b' '; 1025]));
+    assert_eq!(
+        f.exchange_hosted(RegistrationAction::Submit, &grant).await,
+        Err(RegistrationError::InvalidResponse)
+    );
+    assert_eq!(f.status().phase, RegistrationPhase::Ready);
+    assert_eq!(f.status().dispatch_generation, 0);
+    {
+        let state = f.peer.state.lock().unwrap();
+        assert_eq!(state.paths, [HOSTED_PERSONAL_REGISTRATION_CHALLENGE_ROUTE; 2]);
+        assert!(state.requests.is_empty());
+    }
+
+    f.peer.state.lock().unwrap().challenge_reply = None;
+    assert_eq!(
+        f.exchange_hosted(RegistrationAction::Submit, &grant).await.unwrap().phase,
+        RegistrationPhase::Committed
+    );
     f.no_authority();
     f.peer.healthy();
 }

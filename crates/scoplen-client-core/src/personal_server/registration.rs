@@ -29,7 +29,7 @@ use crate::{
 
 pub(in crate::personal_server) mod http;
 pub(in crate::personal_server) mod install;
-pub use http::{RegistrationAction, RegistrationCancellation};
+pub use http::{HostedRegistrationGrant, RegistrationAction, RegistrationCancellation};
 
 // Process-wide, fail-fast admission also covers separate PersonalServer instances. A caller
 // runs these synchronous preparation methods on its blocking worker, never on the renderer.

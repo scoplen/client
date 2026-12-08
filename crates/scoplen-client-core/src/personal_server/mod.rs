@@ -27,8 +27,8 @@ pub(crate) mod trust;
 pub use account::{PersonalAccountDevice, PersonalAccountSnapshot};
 pub use background::{PersonalBackgroundStatus, PersonalSyncRuntime};
 pub use registration::{
-    RegistrationAction, RegistrationCancellation, RegistrationError, RegistrationPhase,
-    RegistrationStatus,
+    HostedRegistrationGrant, RegistrationAction, RegistrationCancellation, RegistrationError,
+    RegistrationPhase, RegistrationStatus,
 };
 pub(crate) use sync::load_retained_bootstrap;
 pub use sync::{

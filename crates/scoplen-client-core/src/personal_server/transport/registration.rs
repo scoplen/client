@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Native Account JSON exchanges share the bounded TLS 1.3/H2 client without credentials.
+//! Native Account JSON exchanges use the bounded TLS 1.3/H2 client without ambient credentials.
 
 use reqwest::header;
 use scoplen_api::{
     account_admission::{AccountEntryOperation, MAX_ACCOUNT_ENTRY_PROBLEM_BYTES},
     auth::AuthRateLimitHeaders,
+    hosted_personal_registration::{
+        HOSTED_PERSONAL_REGISTRATION_CHALLENGE_ROUTE, MAX_HOSTED_PERSONAL_CHALLENGE_RESPONSE_BYTES,
+        MAX_HOSTED_PERSONAL_REQUEST_BYTES,
+    },
 };
 use scoplen_crypto::{SecretVec, validate_server_origin};
 
@@ -25,7 +29,6 @@ impl Transport {
         operation: AccountEntryOperation,
         body: SecretVec,
     ) -> Result<RegistrationResponse, RegistrationError> {
-        validate_server_origin(origin).map_err(|_| RegistrationError::InvalidInput)?;
         let path = match operation {
             AccountEntryOperation::RequestChallenge => "/api/v1/auth/accounts/requests/challenge",
             AccountEntryOperation::Register => "/api/v1/auth/accounts/register",
@@ -34,7 +37,31 @@ impl Transport {
             AccountEntryOperation::DeviceAdmission => "/api/v1/auth/accounts/device-admissions",
             AccountEntryOperation::PasswordChange => "/api/v1/auth/accounts/password-changes",
         };
-        let (request_limit, success_limit) = operation.body_limits();
+        self.registration_exchange(origin, path, operation.body_limits(), body).await
+    }
+
+    pub(in crate::personal_server) async fn hosted_registration_challenge(
+        &self,
+        origin: &str,
+        body: SecretVec,
+    ) -> Result<RegistrationResponse, RegistrationError> {
+        self.registration_exchange(
+            origin,
+            HOSTED_PERSONAL_REGISTRATION_CHALLENGE_ROUTE,
+            (MAX_HOSTED_PERSONAL_REQUEST_BYTES, MAX_HOSTED_PERSONAL_CHALLENGE_RESPONSE_BYTES),
+            body,
+        )
+        .await
+    }
+
+    async fn registration_exchange(
+        &self,
+        origin: &str,
+        path: &str,
+        (request_limit, success_limit): (usize, usize),
+        body: SecretVec,
+    ) -> Result<RegistrationResponse, RegistrationError> {
+        validate_server_origin(origin).map_err(|_| RegistrationError::InvalidInput)?;
         if body.len() > request_limit {
             return Err(RegistrationError::InvalidInput);
         }
