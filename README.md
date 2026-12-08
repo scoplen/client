@@ -739,10 +739,9 @@ page. Use a URL with a host and optional path and leave credentials, query, and 
 With the setting, **Set up hosted Personal in browser** opens the configured page in the system
 browser. **Create account** and **Sign in** are available with or without a hosted page.
 
-Open the downloaded `.scoplen-setup` file or select **Choose setup file…** in **Create account**.
-On macOS, a packaged app can open the file from Finder into a new or running instance. On Windows,
-the packaged file association passes the setup file to Scoplen on launch. Use **Choose setup file…**
-in a running Windows instance. Review the Personal server URL and expiry before preparing the
+Open the downloaded `.scoplen-setup` file with the packaged macOS or Windows app. If Scoplen is
+already running, it opens the setup review in the existing window. You can also select **Choose
+setup file…** in **Create account**. Review the Personal server URL and expiry before preparing the
 account. Rust keeps the grant secret in memory. The encrypted local preparation keeps the grant ID
 with the original operation. After a restart or a trusted unchanged result, choose the original file
 for Submit or Retry. Use **Replace setup file…** to choose a new file for the same server when Submit

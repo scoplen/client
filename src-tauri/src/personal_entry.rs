@@ -57,15 +57,17 @@ impl RegistrationSetupLaunch {
     pub(crate) fn at_startup() -> Self {
         let state = Self::default();
         #[cfg(windows)]
-        {
-            let mut arguments = std::env::args_os().skip(1);
-            if let Some(path) = arguments.next()
-                && arguments.next().is_none()
-            {
-                state.offer(PathBuf::from(path));
-            }
-        }
+        state.offer_arguments(std::env::args_os().map(PathBuf::from));
         state
+    }
+
+    #[cfg(windows)]
+    fn offer_arguments(&self, arguments: impl Iterator<Item = PathBuf>) -> bool {
+        let mut files = arguments.skip(1);
+        match (files.next(), files.next()) {
+            (Some(file), None) => self.offer(file),
+            _ => false,
+        }
     }
 
     #[cfg(any(test, windows, target_os = "macos"))]
@@ -83,6 +85,23 @@ impl RegistrationSetupLaunch {
 
     pub(crate) fn take(&self) -> Result<Option<PathBuf>, String> {
         self.0.lock().map(|mut pending| pending.take()).map_err(|_| "setupFile".into())
+    }
+}
+
+#[cfg(windows)]
+pub(crate) fn open_forwarded_setup(app: &tauri::AppHandle, arguments: Vec<String>) {
+    use tauri::Manager as _;
+    use tauri_specta::Event as _;
+
+    let launch = app.state::<RegistrationSetupLaunch>();
+    if launch.offer_arguments(arguments.into_iter().map(PathBuf::from))
+        && app.try_state::<crate::local_data::LocalDataState>().is_some()
+    {
+        let _ = RegistrationSetupOpened.emit(app);
+    }
+    if let Some(window) = crate::window_state::main_window(app) {
+        let _ = window.unminimize();
+        let _ = window.set_focus();
     }
 }
 
@@ -144,6 +163,20 @@ mod tests {
         assert!(!launch.offer(directory.path().join("another.scoplen-setup")));
         assert_eq!(launch.take().unwrap(), Some(path));
         assert_eq!(launch.take().unwrap(), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn forwarded_windows_arguments_offer_only_one_setup_file() {
+        let launch = RegistrationSetupLaunch::default();
+        let executable = PathBuf::from("Scoplen.exe");
+        let setup = PathBuf::from(r"C:\User documents\registration.scoplen-setup");
+        assert!(!launch.offer_arguments([executable.clone()].into_iter()));
+        assert!(
+            !launch.offer_arguments([executable.clone(), setup.clone(), setup.clone()].into_iter())
+        );
+        assert!(launch.offer_arguments([executable, setup.clone()].into_iter()));
+        assert_eq!(launch.take().unwrap(), Some(setup));
     }
 
     #[cfg(windows)]

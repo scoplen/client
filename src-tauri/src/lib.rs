@@ -314,7 +314,12 @@ pub fn write_bindings(path: &std::path::Path) -> Result<(), specta_typescript::E
 pub fn run() {
     let ipc = ipc();
     let smoke = smoke::SmokeTest::from_env();
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(windows)]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, arguments, _| {
+        personal_entry::open_forwarded_setup(app, arguments);
+    }));
+    builder
         .plugin(tauri_plugin_dialog::init())
         .manage(personal_entry::RegistrationSetupLaunch::at_startup())
         .manage(smoke)
