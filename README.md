@@ -991,6 +991,26 @@ Conflicts merge and retry within a fixed budget. Unknown write outcomes retain t
 require a fresh pull on the next cycle. Immutable adoption copies can be restored as
 fresh local objects, preserving the original copies and leaving remote state unchanged.
 
+The `plystra/cloud` acceptance runner at `acceptance/run.ps1` controls disposable
+hosted Personal acceptance. For the native test, set
+`SCOPLEN_LIVE_HOSTED_PERSONAL_FIXTURE` to its private JSON file. The file supplies
+`origin` for the loopback HTTPS deployment, a `ca_certificate` path, and `grants`
+with two `{id, secret}` entries. Grant secrets use unpadded base64url. The native
+test publishes `registrations.json` with the two grant and Account IDs. After
+checking the receipts and stopping the hosting service, the controller publishes
+`continue` with a trailing newline.
+The test then admits a second Device by native password sign-in and checks
+bidirectional automatic synchronization and Account isolation. For offline catch-up,
+the test publishes `stop.ready`. The controller stops the native server, publishes
+`stopped.ready` once its HTTPS endpoint is down, and waits for `restart.ready`.
+The test saves a Personal Host offline before requesting the restart. The controller
+restarts the same native deployment with its existing data and TLS configuration.
+The test checks that the Host appears automatically on the second Device.
+
+```sh
+cargo test --locked -p scoplen-client-core --features live-server-integration --lib personal_server::live_server::password_entry::personal_add_host::hosted::live_hosted_personal_registration_and_native_sync -- --exact
+```
+
 After Verify sync keys succeeds, Inventory sync exposes local status, exact object selection,
 a shared-secret preview, and a separate confirmation before enabling upload. Referenced objects
 are listed when missing; they are never silently selected. A one-use five-minute review ticket

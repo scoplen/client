@@ -6,7 +6,9 @@ use std::future::Future;
 use scoplen_api::{
     ProblemDetails,
     account_admission::{AccountEntryOperation, MAX_ACCOUNT_ENTRY_PROBLEM_BYTES},
+    hosted_personal_registration::HostedRegistrationChallengeRequest,
 };
+use scoplen_crypto::validate_server_origin;
 use tokio::sync::watch;
 
 use super::*;
@@ -21,6 +23,31 @@ pub enum RegistrationAction {
     Confirm,
     /// Another fresh Submit after a trusted unchanged result for the latest dispatch.
     Retry,
+}
+
+/// A one-time hosted registration grant for an exact native deployment.
+///
+/// The caller obtains it through an authorized handoff and may keep it in
+/// native memory for an explicit retry. The exchange never persists the secret.
+pub struct HostedRegistrationGrant {
+    origin: String,
+    grant_id: Uuid,
+    grant_secret: SecretVec,
+}
+
+impl HostedRegistrationGrant {
+    /// Bind raw grant bytes to the exact canonical HTTPS deployment origin.
+    ///
+    /// # Errors
+    /// Rejects an invalid deployment origin. The native codec validates the grant when used.
+    pub fn new(
+        origin: String,
+        grant_id: Uuid,
+        grant_secret: SecretVec,
+    ) -> Result<Self, RegistrationError> {
+        validate_server_origin(&origin).map_err(|_| RegistrationError::InvalidInput)?;
+        Ok(Self { origin, grant_id, grant_secret })
+    }
 }
 
 /// Cancellation of one exchange. Cancelling never erases the pending keys or handoff evidence.
@@ -72,6 +99,48 @@ impl PersonalServer {
         action: RegistrationAction,
         cancellation: &RegistrationCancellation,
     ) -> Result<RegistrationStatus, RegistrationError> {
+        self.exchange_registration_inner(local, store, operation_id, action, None, cancellation)
+            .await
+    }
+
+    /// Submit or explicitly retry native first-Device registration with a hosted grant.
+    ///
+    /// Confirm a historical result through [Self::exchange_registration] without a grant.
+    ///
+    /// # Errors
+    /// Rejects a mismatched deployment, invalid grant, Confirm action or native exchange failure.
+    pub async fn exchange_hosted_registration(
+        &self,
+        local: &LocalData,
+        store: Arc<Store>,
+        operation_id: Uuid,
+        action: RegistrationAction,
+        grant: &HostedRegistrationGrant,
+        cancellation: &RegistrationCancellation,
+    ) -> Result<RegistrationStatus, RegistrationError> {
+        if action == RegistrationAction::Confirm {
+            return Err(RegistrationError::InvalidInput);
+        }
+        self.exchange_registration_inner(
+            local,
+            store,
+            operation_id,
+            action,
+            Some(grant),
+            cancellation,
+        )
+        .await
+    }
+
+    async fn exchange_registration_inner(
+        &self,
+        local: &LocalData,
+        store: Arc<Store>,
+        operation_id: Uuid,
+        action: RegistrationAction,
+        grant: Option<&HostedRegistrationGrant>,
+        cancellation: &RegistrationCancellation,
+    ) -> Result<RegistrationStatus, RegistrationError> {
         let _operation = self.operation.try_lock().map_err(|_| RegistrationError::Busy)?;
         let mut changes = local.context_changes();
         let original = current(local, &store, || {
@@ -100,15 +169,29 @@ impl PersonalServer {
         }
         let transport = self.transport.as_ref().map_err(|_| RegistrationError::Network)?;
         checked(local, &store, cancellation, &original, || Ok(()))?;
-        let response = until_stopped(
-            cancellation,
-            &mut changes,
-            transport.registration_post(
-                &origin,
-                AccountEntryOperation::RequestChallenge,
-                SecretVec::new(requested.to_json().map_err(identity)?),
-            ),
-        )
+        let response = until_stopped(cancellation, &mut changes, async {
+            if let Some(grant) = grant {
+                if grant.origin != origin {
+                    return Err(RegistrationError::InvalidInput);
+                }
+                let body = HostedRegistrationChallengeRequest {
+                    grant_id: grant.grant_id,
+                    grant_secret: grant.grant_secret.clone(),
+                    operation_id: requested.operation_id,
+                    device_id: requested.device_id,
+                }
+                .to_json()
+                .map_err(|_| RegistrationError::InvalidInput)?;
+                return transport.hosted_registration_challenge(&origin, body).await;
+            }
+            transport
+                .registration_post(
+                    &origin,
+                    AccountEntryOperation::RequestChallenge,
+                    SecretVec::new(requested.to_json().map_err(identity)?),
+                )
+                .await
+        })
         .await?;
         checked(local, &store, cancellation, &original, || Ok(()))?;
         if response.status != 200 {
