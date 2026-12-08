@@ -168,17 +168,35 @@ async fn sign_in(
     password: SecretVec,
 ) -> ProfileLease {
     let source = device.profiles.current().expect("independent Local context");
+    let begin = async |password: SecretVec| {
+        // Parallel fixtures share ingress and may reach its normal sign-in limit.
+        tokio::time::timeout(Duration::from_secs(90), async {
+            loop {
+                let result = manager
+                    .begin_password_login(
+                        &device.profiles,
+                        &source,
+                        origin,
+                        username,
+                        "Second device",
+                        password.clone(),
+                        &RegistrationCancellation::default(),
+                    )
+                    .await;
+                match result {
+                    Err(PasswordLoginError::RateLimited { retry_after_seconds }) => {
+                        tokio::time::sleep(Duration::from_secs(u64::from(retry_after_seconds)))
+                            .await;
+                    }
+                    result => return result,
+                }
+            }
+        })
+        .await
+        .expect("native sign-in completes within the fixture budget")
+    };
     assert_eq!(
-        manager
-            .begin_password_login(
-                &device.profiles,
-                &source,
-                origin,
-                username,
-                "Second device",
-                SecretVec::new(b"Incorrect disposable account password".to_vec()),
-                &RegistrationCancellation::default(),
-            )
+        begin(SecretVec::new(b"Incorrect disposable account password".to_vec()))
             .await
             .expect_err("wrong password must fail through the public server"),
         PasswordLoginError::AuthenticationDenied,
@@ -186,16 +204,7 @@ async fn sign_in(
     assert!(device.profiles.list().expect("unchanged Local catalog").is_empty());
     // The first admitted denial carries the contract's one-second cooldown.
     tokio::time::sleep(Duration::from_secs(1)).await;
-    let ready = manager
-        .begin_password_login(
-            &device.profiles,
-            &source,
-            origin,
-            username,
-            "Second device",
-            password,
-            &RegistrationCancellation::default(),
-        )
+    let ready = begin(password)
         .await
         .expect("recover the existing Account using only its username and password");
     assert_eq!(ready.phase, PasswordLoginPhase::Ready);

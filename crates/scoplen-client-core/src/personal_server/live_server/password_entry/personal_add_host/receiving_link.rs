@@ -24,9 +24,12 @@ impl ReceivingLink {
             return None;
         }
         let port = origin.port_or_known_default().expect("disposable HTTPS port");
-        // Separate the IPv4 deployment and IPv6 relay without changing the signed origin.
+        // Use separate loopback addresses so multiple Device relays can share the signed origin.
         let upstream = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
-        let listener = TcpListener::bind((Ipv6Addr::LOCALHOST, port))
+        let relay_addresses = std::iter::once(SocketAddr::from((Ipv6Addr::LOCALHOST, port)))
+            .chain((2..=254).map(|last| SocketAddr::from((Ipv4Addr::new(127, 0, 0, last), port))))
+            .collect::<Vec<_>>();
+        let listener = TcpListener::bind(relay_addresses.as_slice())
             .await
             .expect("bind a test-only address for the receiving Device");
         let address = listener.local_addr().expect("receiving Device address");
