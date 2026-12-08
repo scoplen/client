@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { Button, Field } from "@scoplen/ui";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   commands as applicationCommands,
   type RegistrationView,
@@ -11,7 +11,7 @@ import {
 import { AccountError, useProfile, useProfileCommands } from "./account-profiles";
 import { useI18n } from "./i18n";
 
-export function AccountRegistration() {
+export function AccountRegistration({ setupRequest = 0 }: { setupRequest?: number } = {}) {
   const profile = useProfile();
   const retained = profile?.snapshot.retainedProfile ?? false;
   const commands = useProfileCommands();
@@ -25,9 +25,11 @@ export function AccountRegistration() {
   const [reload, setReload] = useState(0);
   const [manualOrigin, setManualOrigin] = useState("");
   const [setup, setSetup] = useState<{ preview: RegistrationSetupView; operationId: string | null } | null>(null);
+  const [hosted, setHosted] = useState(false);
   const mounted = useRef(false);
   const ticket = useRef<string | null>(null);
   const form = useRef<HTMLFormElement>(null);
+  const handledSetup = useRef(0);
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -63,38 +65,54 @@ export function AccountRegistration() {
       active = false;
     };
   }, [commands, reload, retained]);
+  useEffect(() => {
+    if (retained) return;
+    let active = true;
+    void applicationCommands.hostedPersonalAvailable().then(
+      (available) => {
+        if (active) setHosted(available);
+      },
+      () => undefined,
+    );
+    return () => {
+      active = false;
+    };
+  }, [retained]);
 
-  const run = async (
-    operation: (
-      id: string,
-    ) => Promise<
-      { status: "ok"; data: RegistrationView | PasswordSignInView | null } | { status: "error"; error: string }
-    >,
-  ) => {
-    if (ticket.current) return;
-    const id = crypto.randomUUID();
-    ticket.current = id;
-    setBusy(true);
-    setFailed(null);
-    try {
-      const result = await operation(id);
-      if (!mounted.current) return;
-      if (result.status === "ok") {
-        if (result.data) {
-          setPending(result.data);
-          setOpen(true);
+  const run = useCallback(
+    async (
+      operation: (
+        id: string,
+      ) => Promise<
+        { status: "ok"; data: RegistrationView | PasswordSignInView | null } | { status: "error"; error: string }
+      >,
+    ) => {
+      if (ticket.current) return;
+      const id = crypto.randomUUID();
+      ticket.current = id;
+      setBusy(true);
+      setFailed(null);
+      try {
+        const result = await operation(id);
+        if (!mounted.current) return;
+        if (result.status === "ok") {
+          if (result.data) {
+            setPending(result.data);
+            setOpen(true);
+          }
+        } else setFailed(result.error);
+      } catch {
+        if (mounted.current) setFailed("storage");
+      } finally {
+        ticket.current = null;
+        if (mounted.current) {
+          setBusy(false);
+          setReload((value) => value + 1);
         }
-      } else setFailed(result.error);
-    } catch {
-      if (mounted.current) setFailed("storage");
-    } finally {
-      ticket.current = null;
-      if (mounted.current) {
-        setBusy(false);
-        setReload((value) => value + 1);
       }
-    }
-  };
+    },
+    [],
+  );
   const prepare = () => {
     const current = form.current;
     if (!current || !current.reportValidity()) return;
@@ -134,31 +152,38 @@ export function AccountRegistration() {
       return { status: "ok", data: null };
     });
   };
+  const installProfile = async (id: string, operationId: string, passphrase: string | null) => {
+    if (!profile) return { status: "error", error: "profileChanged" } as const;
+    const apply =
+      mode === "signIn"
+        ? applicationCommands.installPasswordSignInProfile
+        : applicationCommands.installRegisteredProfile;
+    const result = await apply(profile.snapshot.generation, id, operationId, passphrase);
+    if (result.status === "error") return result;
+    if (mounted.current) profile.accept(result.data);
+    return { status: "ok", data: null } as const;
+  };
   const install = () => {
-    if (!profile || !pending) return;
+    if (!pending) return;
     const input = form.current?.elements.namedItem("passphrase") as HTMLInputElement | null;
-    void run(async (id) => {
-      const apply =
-        mode === "signIn"
-          ? applicationCommands.installPasswordSignInProfile
-          : applicationCommands.installRegisteredProfile;
-      const request = apply(profile.snapshot.generation, id, pending.operationId, input?.value || null);
+    void run((id) => {
+      const request = installProfile(id, pending.operationId, input?.value || null);
       if (input) input.value = "";
-      const result = await request;
-      if (result.status === "ok") {
-        profile.accept(result.data);
-        return { status: "ok", data: null };
-      }
-      return result;
+      return request;
     });
   };
-  const exchange = (intent: RegistrationIntent) => {
+  const exchange = (intent: RegistrationIntent, confirmRecovery = false) => {
     if (!pending) return;
-    void run((id) => {
-      if (mode === "signIn") return commands.exchangePasswordSignIn(id, pending.operationId, intent);
+    void run(async (id) => {
       const usingSetup = intent !== "confirm" && setup?.operationId === pending.operationId;
-      if (setup?.operationId === pending.operationId) setSetup(null);
-      return commands.exchangeAccountRegistration(id, pending.operationId, intent, usingSetup);
+      if (mode === "registration" && setup?.operationId === pending.operationId) setSetup(null);
+      const result =
+        mode === "signIn"
+          ? await commands.exchangePasswordSignIn(id, pending.operationId, intent)
+          : await commands.exchangeAccountRegistration(id, pending.operationId, intent, usingSetup, confirmRecovery);
+      if (result.status !== "ok" || !mounted.current || result.data.phase !== "committed") return result;
+      setPending(result.data);
+      return installProfile(id, pending.operationId, null);
     });
   };
   const discard = () => {
@@ -180,6 +205,30 @@ export function AccountRegistration() {
   const canChoosePendingSetup =
     requiresSetup &&
     (pending.phase === "recoveryRequired" || pending.phase === "ready" || pending.phase === "retryAvailable");
+  useEffect(() => {
+    if (
+      !setupRequest ||
+      handledSetup.current === setupRequest ||
+      loading ||
+      busy ||
+      retained ||
+      (pending && !canChoosePendingSetup)
+    )
+      return;
+    handledSetup.current = setupRequest;
+    const operationId = pending?.operationId ?? null;
+    void run(async (id) => {
+      const result = await commands.stageRegistrationSetup(id, operationId);
+      if (result.status === "error") return result;
+      if (result.data && mounted.current) {
+        form.current?.reset();
+        setMode("registration");
+        setSetup({ preview: result.data, operationId });
+        setOpen(true);
+      }
+      return { status: "ok", data: null };
+    });
+  }, [busy, canChoosePendingSetup, commands, loading, pending, retained, run, setupRequest]);
   const expiry = (selection: RegistrationSetupView) =>
     t("accounts.setupExpiry", { time: new Date(Number(selection.expiresAtMs)).toLocaleString(locale) });
   if (profile?.snapshot.retainedProfile)
@@ -214,6 +263,20 @@ export function AccountRegistration() {
           >
             {t("accounts.signIn")}
           </Button>
+          {hosted ? (
+            <Button
+              variant="secondary"
+              disabled={busy}
+              onClick={() =>
+                void run(async () => {
+                  const result = await applicationCommands.openHostedPersonal();
+                  return result.status === "ok" ? { status: "ok", data: null } : result;
+                })
+              }
+            >
+              {t("accounts.hostedPersonal")}
+            </Button>
+          ) : null}
         </div>
       ) : null}
       {open && !pending && !loading ? (
@@ -353,8 +416,8 @@ export function AccountRegistration() {
                 {pending.recoverySaved ? (
                   <Button
                     variant="primary"
-                    disabled={busy}
-                    onClick={() => void run(() => commands.confirmRegistrationRecovery(pending.operationId))}
+                    disabled={busy || (requiresSetup && !pendingSetup)}
+                    onClick={() => exchange("submit", true)}
                   >
                     {t("accounts.confirmRecovery")}
                   </Button>

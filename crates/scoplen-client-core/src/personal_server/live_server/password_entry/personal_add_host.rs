@@ -294,6 +294,36 @@ async fn verify_installed_devices(
             team_inventory::member_view(other_manager, &other_store, &team.id, &[]).await;
         }
 
+        second.runtime.set_store(None);
+        tokio::time::timeout(STATUS_WAIT, async {
+            second
+                .runtime
+                .subscribe()
+                .wait_for(|status| *status == PersonalBackgroundStatus::Inactive)
+                .await
+                .expect("the receiving Device detached its sync store");
+        })
+        .await
+        .expect("the receiving Device stopped synchronization");
+        let missed = first_inventory
+            .add_personal_host(
+                host_input("Personal Host added while the second Device was away", sign_in()),
+                vault,
+            )
+            .expect("the sending Device can save with the receiving Device away");
+        tokio::time::timeout(STATUS_WAIT, async {
+            while !first_store.pending_personal_objects(vault, 1).unwrap().is_empty() {
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+        })
+        .await
+        .expect("the online sending Device received durable acknowledgement");
+        assert_eq!(first.runtime.status(), PersonalBackgroundStatus::Connected);
+        assert!(second_inventory.host(missed.summary.id.clone()).unwrap().is_none());
+        second.runtime.set_store(Some(second_store.clone()));
+        wait_for_connection(&second.runtime, true).await;
+        wait_for_list_change(&mut second_events, &second_inventory, &missed).await;
+
         if let Some(restart_directory) = restart_directory {
             checkpoint(restart_directory, "stop.ready");
             wait_for_checkpoint(restart_directory, "stopped.ready").await;

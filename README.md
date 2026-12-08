@@ -725,26 +725,28 @@ recover its last durable checkpoint. A save failure keeps the tab/window open wi
 Close without saving option; it does not interrupt ordinary live SSH. Workspace restoration
 and remote-process resumption remain separate capabilities.
 
-Settings -> Personal account keeps access for an existing confirmed profile. It can authenticate
-that device with its saved signing key, query account/device metadata, and explicitly verify
-sync keys. From Local, Create account prepares a new independent Account, exports its recovery key
-through a native Save dialog, requires explicit safe-storage confirmation, and offers Submit,
-exact-result Confirm, and explicit Retry according to the durable operation state. Sign in verifies
-an existing account password and prepares a new independent Device; Admit this device explicitly
-submits that original admission before profile installation. It never creates a replacement Account,
-reuses another Device, or overwrites an existing local Account profile. Invitation enrollment,
-invitation replacement, and device pairing have been retired.
-An unfinished old setup is preserved and cannot resume its retired entry protocol.
+Settings > Personal account lets a confirmed profile authenticate this Device with its saved
+signing key, query account and device metadata, and verify sync keys. From Local, **Create
+account** prepares an independent Account. Save its recovery key through the native Save dialog,
+then select **I saved the recovery key. Create workspace** to confirm the backup and submit
+registration. **Sign in** verifies the existing Account password and prepares a separate Device.
+Select **Admit this device** to submit its original admission. An Account already saved on this
+device opens through its existing profile. Invitation enrollment, invitation replacement, and
+device pairing have been retired. An unfinished old setup is preserved as retained local data.
 
-For first registration with a `.scoplen-setup` file, select **Choose setup file…** in
-**Create account** and review the Personal server URL and expiry before preparing the
-account. Continue with the ordinary recovery-key save and explicit Submit. Scoplen
-keeps the grant secret in Rust memory. The encrypted local preparation keeps the
-grant ID with the original operation. After a restart or a trusted unchanged result,
-choose the original file for Submit or Retry. Use **Replace setup file…** to choose
-a new file for the same server when Submit or Retry is available. **Confirm original
-result** uses the original native keys and works when the file is unavailable. Keep
-the setup file private until registration is confirmed.
+A distribution can set `SCOPLEN_HOSTED_PERSONAL_URL` at build time to its public HTTPS setup
+page. Use a URL with a host and optional path and leave credentials, query, and fragment empty.
+With the setting, **Set up hosted Personal in browser** opens the configured page in the system
+browser. **Create account** and **Sign in** are available with or without a hosted page.
+
+Open the downloaded `.scoplen-setup` file with the packaged macOS or Windows app. If Scoplen is
+already running, it opens the setup review in the existing window. You can also select **Choose
+setup file…** in **Create account**. Review the Personal server URL and expiry before preparing the
+account. Rust keeps the grant secret in memory. The encrypted local preparation keeps the grant ID
+with the original operation. After a restart or a trusted unchanged result, choose the original file
+for Submit or Retry. Use **Replace setup file…** to choose a new file for the same server when Submit
+or Retry is available. **Confirm original result** uses the original native keys and works when the
+file is unavailable. Keep the setup file private until registration is confirmed.
 
 In an installed Account, Settings -> Personal account -> Change account password
 verifies the current password, saves one encrypted replacement, then requires an
@@ -777,13 +779,14 @@ Account by canonical origin and Account id, with independent local key protectio
 selection/reopen gives each namespace a fresh generation and Store; Local inventory stays local.
 Failed installation keeps the original keys and directory reservation for explicit retry.
 Device keys are software keys protected by SQLCipher, not hardware-held non-exportable keys.
-The desktop exposes these APIs through generated native IPC. After confirmation, Install account
-profile verifies current Device authority and K-4 before opening the Account. The header selects
-Local or any ready Account. Switching closes SSH sessions, transfers and tunnels; a bounded drain
-asks the person to finish a native file dialog when necessary. Each view and invocation retains
-its original profile generation, and delayed events cannot refresh another Account. Closing the
-account view or Stop retains pending/unknown work; restart resumes local status without submitting
-automatically. Existing retained-account databases remain accessible under their original identity.
+After trusted registration or Device admission, the desktop attempts to open the new Account
+profile after current Device authentication and verified K-4 bootstrap. If local passphrase
+protection is required or installation stops, continue with **Install account profile**. The header
+selects Local or any ready Account. Switching closes SSH sessions, transfers and tunnels. Wait for
+any native file dialog to finish before switching. Each view and invocation retains its original
+profile generation. Stop, closing the account view, or restarting retains the pending operation.
+After restart, submitting, confirming, retrying, and installing require an explicit action.
+Existing retained-account databases remain accessible under their original identity.
 Sign-in also resumes unknown admission with exact Confirm only. Known unchanged or never-sent
 expired admission can be safely cancelled before fresh password entry. An existing catalog Account
 directs the person to its saved profile; re-entry after that Device is revoked remains incomplete.

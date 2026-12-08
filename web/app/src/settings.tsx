@@ -29,15 +29,19 @@ export function SettingsView({
   status,
   onStatus,
   section: initial = "appearance",
+  setupRequest = 0,
   onConnect,
 }: {
   status: Status & { state: "open" };
   onStatus: (status: Status) => void;
   section?: SettingsSection;
+  setupRequest?: number;
   onConnect?: (target: SessionTarget) => void;
 }) {
   const { t } = useI18n();
-  const [section, setSection] = useState<SettingsSection>(initial);
+  const [selection, setSelection] = useState({ section: initial, setupRequest });
+  const section = selection.setupRequest === setupRequest ? selection.section : initial;
+  const selectSection = (section: SettingsSection) => setSelection({ section, setupRequest });
   return (
     <main id="main" tabIndex={-1} className="h-full overflow-y-auto focus:outline-none">
       <div className="mx-auto max-w-3xl px-6 py-10">
@@ -56,7 +60,7 @@ export function SettingsView({
               tabIndex={section === id ? 0 : -1}
               aria-selected={section === id}
               aria-controls="settings-panel"
-              onClick={() => setSection(id)}
+              onClick={() => selectSection(id)}
               onKeyDown={(event) => {
                 const index = sections.indexOf(id);
                 const next =
@@ -71,7 +75,7 @@ export function SettingsView({
                           : undefined;
                 if (!next) return;
                 event.preventDefault();
-                setSection(next);
+                selectSection(next);
                 document.getElementById(`settings-tab-${next}`)?.focus();
               }}
               className="rounded-full border-(length:--scoplen-border-width) border-transparent px-4 py-1.5 text-sm text-muted-foreground transition-[background-color,color,box-shadow] duration-(--duration-state) hover:text-foreground aria-selected:border-border aria-selected:bg-raised aria-selected:font-medium aria-selected:text-foreground aria-selected:shadow-(--scoplen-shadow-control)"
@@ -97,7 +101,7 @@ export function SettingsView({
               <TeamInventoryImportSettings onConnect={onConnect} />
             </>
           ) : null}
-          {section === "personal" ? <PersonalSettings onConnect={onConnect} /> : null}
+          {section === "personal" ? <PersonalSettings onConnect={onConnect} setupRequest={setupRequest} /> : null}
         </div>
       </div>
     </main>

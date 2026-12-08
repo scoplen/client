@@ -40,6 +40,19 @@ export function makeCommands(__TAURI_INVOKE: typeof import("@tauri-apps/api/core
 	/**  Grant expiry as decimal Unix milliseconds. */
 	expiresAtMs: string,
 } | null, string>(__TAURI_INVOKE("choose_registration_setup", { ticket, operationId, replace })),
+	/**  Review a file opened by the operating system under the captured Local profile. */
+	stageRegistrationSetup: (ticket: string, operationId: string | null) => typedError<{
+	/**  Exact canonical native deployment address. */
+	origin: string,
+	/**  Grant expiry as decimal Unix milliseconds. */
+	expiresAtMs: string,
+} | null, string>(__TAURI_INVOKE("stage_registration_setup", { ticket, operationId })),
+	/**  Check whether a setup file was opened before the interface was ready. */
+	registrationSetupPending: () => __TAURI_INVOKE<boolean>("registration_setup_pending"),
+	/**  Report whether this build includes a valid hosted Personal destination. */
+	hostedPersonalAvailable: () => __TAURI_INVOKE<boolean>("hosted_personal_available"),
+	/**  Open this build's configured destination in the system browser. */
+	openHostedPersonal: () => typedError<null, string>(__TAURI_INVOKE("open_hosted_personal")),
 	/**  Forget one transient selection; any pending historical registration remains available. */
 	clearRegistrationSetup: (operationId: string | null) => typedError<null, string>(__TAURI_INVOKE("clear_registration_setup", { operationId })),
 	/**  Derive real password material and save an independent pending registration in Rust. */
@@ -63,10 +76,11 @@ export function makeCommands(__TAURI_INVOKE: typeof import("@tauri-apps/api/core
 	/**  A fresh Submit or Retry requires the matching native setup selection. */
 	setupRequired: boolean,
 } | null, string>(__TAURI_INVOKE("save_registration_recovery", { operationId, ticket })),
-	/**  Record explicit safe-storage confirmation for the original recovery key. */
-	confirmRegistrationRecovery: (operationId: string) => typedError<RegistrationView, string>(__TAURI_INVOKE("confirm_registration_recovery", { operationId })),
-	/**  Submit, exactly confirm, or explicitly retry the captured original registration. */
-	exchangeAccountRegistration: (ticket: string, operationId: string, intent: RegistrationIntent, useSetup: boolean) => typedError<RegistrationView, string>(__TAURI_INVOKE("exchange_account_registration", { ticket, operationId, intent, useSetup })),
+	/**
+	 *  Submit, exactly confirm, or explicitly retry the captured original registration.
+	 *  A first submit can also record the user's explicit recovery backup confirmation.
+	 */
+	exchangeAccountRegistration: (ticket: string, operationId: string, intent: RegistrationIntent, useSetup: boolean, confirmRecovery: boolean | null) => typedError<RegistrationView, string>(__TAURI_INVOKE("exchange_account_registration", { ticket, operationId, intent, useSetup, confirmRecovery })),
 	/**  Stops only the captured exchange; it never discards a possibly committed registration. */
 	stopAccountOperation: (ticket: string) => __TAURI_INVOKE<void>("stop_account_operation", { ticket }),
 	/**  Discard only a safe, never-dispatched registration preparation. */
@@ -659,6 +673,7 @@ export const events = {
 	forwardChanged: makeEvent<ForwardChanged>("forward-changed"),
 	personalSyncChanged: makeEvent<PersonalSyncChanged>("personal-sync-changed"),
 	profileChanged: makeEvent<ProfileChanged>("profile-changed"),
+	registrationSetupOpened: makeEvent<RegistrationSetupOpened>("registration-setup-opened"),
 	sessionChanged: makeEvent<SessionChanged>("session-changed"),
 	sessionFileDrag: makeEvent<SessionFileDrag>("session-file-drag"),
 	storeChanged: makeEvent<StoreChanged>("store-changed"),
@@ -2619,6 +2634,9 @@ export type RegistrationIntent =
 "confirm" |
 /**  Explicitly retry only after a trusted unchanged result. */
 "retry";
+
+/**  Signal an OS setup file activation without exposing the path or its contents. */
+export type RegistrationSetupOpened = null;
 
 /**  The public values the person reviews before using the selected setup file. */
 export type RegistrationSetupView = {

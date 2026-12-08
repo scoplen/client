@@ -45,6 +45,7 @@ function fixture(initial = empty) {
       calls.push(command);
       if (handlers.has(command)) return handlers.get(command)!();
       if (command === "personal_server_status") return status;
+      if (command === "hosted_personal_available") return false;
       if (command === "registration_status" || command === "password_sign_in_status") return null;
       if (command === "authenticate_personal_server") {
         status = { ...status, phase: "authenticated" };
@@ -93,7 +94,12 @@ it.each(["en", "zh-Hans"] as const)(
     expect(screen.queryByRole("textbox")).toBeNull();
     expect(await screen.findByRole("button", { name: locale === "en" ? "Create account" : "创建账号" })).toBeTruthy();
     expect(screen.getByRole("button", { name: locale === "en" ? "Sign in" : "登录" })).toBeTruthy();
-    expect(f.calls).toEqual(["personal_server_status", "registration_status", "password_sign_in_status"]);
+    expect(f.calls).toEqual([
+      "personal_server_status",
+      "registration_status",
+      "password_sign_in_status",
+      "hosted_personal_available",
+    ]);
     expect(await violations(container)).toEqual([]);
   },
 );
@@ -171,6 +177,7 @@ it.each<PersonalServerError>(["admissionUnverified", "storage"])(
       "personal_server_status",
       "registration_status",
       "password_sign_in_status",
+      "hosted_personal_available",
     ]);
   },
 );
@@ -304,4 +311,32 @@ it("reaches Personal account with keyboard tab navigation and one tab stop", asy
   expect(await violations(container)).toEqual([]);
   await userEvent.keyboard("{ArrowRight}");
   expect(document.activeElement).toBe(appearance);
+});
+
+it("reveals Personal settings when a setup file arrives while Settings is already open", async () => {
+  const f = fixture();
+  const origin = "https://personal.example.test";
+  f.handlers.set("stage_registration_setup", () => ({ origin, expiresAtMs: "1893456000000" }));
+  const settings = (setupRequest: number) => (
+    <AppearanceProvider>
+      <TerminalColorsProvider>
+        <I18nProvider locale="en">
+          <SettingsView
+            status={{ state: "open", protection: "keystore" }}
+            onStatus={() => undefined}
+            section={setupRequest ? "personal" : "appearance"}
+            setupRequest={setupRequest}
+          />
+        </I18nProvider>
+      </TerminalColorsProvider>
+    </AppearanceProvider>
+  );
+  const { rerender } = render(settings(0));
+  expect(screen.getByRole("tab", { name: "Appearance", selected: true })).toBeTruthy();
+  expect(f.matching("stage_registration_setup")).toHaveLength(0);
+  rerender(settings(1));
+  expect(screen.getByRole("tab", { name: "Personal account", selected: true })).toBeTruthy();
+  expect(await screen.findByLabelText("Personal server URL")).toHaveProperty("value", origin);
+  expect(f.matching("stage_registration_setup")).toHaveLength(1);
+  expect(f.matching("prepare_account_registration")).toHaveLength(0);
 });

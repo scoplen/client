@@ -225,6 +225,8 @@ export function AccountError({ code }: { code: string }) {
     "setupExpired",
     "setupRequired",
     "setupMismatch",
+    "hostedPersonalUnavailable",
+    "hostedPersonalBrowser",
     "busy",
     "profileChanged",
     "profileChanging",

@@ -16,6 +16,7 @@ pub mod inventory;
 pub mod local_data;
 pub mod password_change;
 pub mod password_sign_in;
+mod personal_entry;
 pub mod personal_inventory;
 pub mod personal_server;
 pub mod portable_archives;
@@ -59,10 +60,13 @@ pub fn ipc() -> Builder<tauri::Wry> {
             account_registration::account_profiles_snapshot,
             account_registration::registration_status,
             account_registration::choose_registration_setup,
+            account_registration::stage_registration_setup,
+            personal_entry::registration_setup_pending,
+            personal_entry::hosted_personal_available,
+            personal_entry::open_hosted_personal,
             account_registration::clear_registration_setup,
             account_registration::prepare_account_registration,
             account_registration::save_registration_recovery,
-            account_registration::confirm_registration_recovery,
             account_registration::exchange_account_registration,
             account_registration::stop_account_operation,
             account_registration::discard_registration_preparation,
@@ -280,6 +284,7 @@ pub fn ipc() -> Builder<tauri::Wry> {
             profile_context::ProfileChanged,
             events::SessionChanged,
             events::PersonalSyncChanged,
+            personal_entry::RegistrationSetupOpened,
             forwards::ForwardChanged,
             file_drop::SessionFileDrag
         ])
@@ -309,8 +314,14 @@ pub fn write_bindings(path: &std::path::Path) -> Result<(), specta_typescript::E
 pub fn run() {
     let ipc = ipc();
     let smoke = smoke::SmokeTest::from_env();
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(windows)]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, arguments, _| {
+        personal_entry::open_forwarded_setup(app, arguments);
+    }));
+    builder
         .plugin(tauri_plugin_dialog::init())
+        .manage(personal_entry::RegistrationSetupLaunch::at_startup())
         .manage(smoke)
         .invoke_handler(ipc.invoke_handler())
         .setup(move |app| {
@@ -363,6 +374,17 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("the application failed to start")
         .run(|app, event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = &event
+                && let [url] = urls.as_slice()
+                && url.scheme() == "file"
+                && let Ok(path) = url.to_file_path()
+                && app.state::<personal_entry::RegistrationSetupLaunch>().offer(path)
+            {
+                use tauri_specta::Event as _;
+
+                let _ = personal_entry::RegistrationSetupOpened.emit(app);
+            }
             if let tauri::RunEvent::ExitRequested { api, code: None, .. } = &event
                 && let Some(window) = window_state::main_window(app)
             {
