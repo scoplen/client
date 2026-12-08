@@ -734,19 +734,29 @@ Select **Admit this device** to submit its original admission. An Account alread
 device opens through its existing profile. Invitation enrollment, invitation replacement, and
 device pairing have been retired. An unfinished old setup is preserved as retained local data.
 
-A distribution can set `SCOPLEN_HOSTED_PERSONAL_URL` at build time to its public HTTPS setup
-page. Use a URL with a host and optional path and leave credentials, query, and fragment empty.
-With the setting, **Set up hosted Personal in browser** opens the configured page in the system
-browser. **Create account** and **Sign in** are available with or without a hosted page.
+#### Hosted Personal sync
 
-Open the downloaded `.scoplen-setup` file with the packaged macOS or Windows app. If Scoplen is
-already running, it opens the setup review in the existing window. You can also select **Choose
-setup file…** in **Create account**. Review the Personal server URL and expiry before preparing the
-account. Rust keeps the grant secret in memory. The encrypted local preparation keeps the grant ID
-with the original operation. After a restart or a trusted unchanged result, choose the original file
-for Submit or Retry. Use **Replace setup file…** to choose a new file for the same server when Submit
-or Retry is available. **Confirm original result** uses the original native keys and works when the
-file is unavailable. Keep the setup file private until registration is confirmed.
+1. In **Settings → Personal account**, choose **Set up hosted Personal in browser**.
+   On the airily.io setup page, sign in with EvenRel or create an account and verify your email.
+   The same page starts or resumes your Personal service.
+2. Download the one-time setup file and open it in Scoplen. You can also use **Choose setup
+   file…** in **Create account**. Review the server address, choose your Scoplen username
+   and password, save the recovery key, and confirm creation. Scoplen opens the Personal
+   workspace after it verifies registration and device trust.
+3. On each additional device, use **Settings → Personal account → Sign in** with the same
+   server address and Scoplen credentials. Choose **Admit this device** when asked to
+   confirm trust. Hosts saved in the Personal workspace sync to your other devices.
+
+The packaged macOS and Windows apps handle a `.scoplen-setup` file opened through the
+operating system. If Scoplen is already running, its existing window handles the review.
+Keep the file private until registration is confirmed. For a pending operation, use its
+original file or **Replace setup file…** when Submit or Retry is available. **Confirm
+original result** uses the original native keys and can run without the file.
+
+Distributions enable the browser entry with `SCOPLEN_HOSTED_PERSONAL_URL` at build time.
+Provide an absolute HTTPS URL with a host and optional path. Leave credentials, query, and
+fragment empty. Native **Create account** and **Sign in** work for self-hosted servers
+with or without this setting.
 
 In an installed Account, Settings -> Personal account -> Change account password
 verifies the current password, saves one encrypted replacement, then requires an
