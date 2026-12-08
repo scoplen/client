@@ -1,0 +1,247 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Native registration and sync on an owned disposable hosted deployment.
+
+use std::io::ErrorKind;
+
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use serde::Serialize;
+use uuid::Uuid;
+
+use super::*;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Fixture<'a> {
+    origin: String,
+    ca_certificate: PathBuf,
+    #[serde(borrow)]
+    grants: [Grant<'a>; 2],
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Grant<'a> {
+    id: String,
+    secret: &'a str,
+}
+
+struct Deployment {
+    directory: PathBuf,
+    origin: String,
+    ca_certificate: PathBuf,
+    grants: [(Uuid, HostedRegistrationGrant); 2],
+}
+
+impl Deployment {
+    fn read() -> Self {
+        let file = std::env::var_os("SCOPLEN_LIVE_HOSTED_PERSONAL_FIXTURE")
+            .expect("provide a private disposable hosted Personal fixture");
+        let path = std::fs::canonicalize(file).expect("locate the private fixture");
+        let directory = path.parent().expect("private fixture directory").to_owned();
+        let mut bytes = Zeroizing::new(Vec::new());
+        std::fs::File::open(path)
+            .expect("open the private fixture")
+            .take(8_193)
+            .read_to_end(&mut bytes)
+            .expect("read the private fixture");
+        assert!(bytes.len() <= 8_192, "private fixture exceeds its bound");
+        let fixture: Fixture<'_> =
+            serde_json::from_slice(&bytes).unwrap_or_else(|_| panic!("invalid private fixture"));
+        let origin = fixture.origin;
+        let url = reqwest::Url::parse(&origin).expect("valid native fixture origin");
+        assert!(
+            matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]")),
+            "native fixture requires a loopback deployment"
+        );
+        let ca_certificate = directory.join(fixture.ca_certificate);
+        let grants = fixture.grants.map(|grant| {
+            let id = Uuid::parse_str(&grant.id).expect("valid grant identifier");
+            assert!(id.to_string() == grant.id, "canonical grant identifier");
+            let mut decoded = Zeroizing::new([0; 33]);
+            assert!(
+                grant.secret.len() == 43
+                    && URL_SAFE_NO_PAD.decode_slice(grant.secret, decoded.as_mut()) == Ok(32),
+                "valid canonical grant secret"
+            );
+            let grant = HostedRegistrationGrant::new(
+                origin.clone(),
+                id,
+                SecretVec::new(decoded[..32].to_vec()),
+            )
+            .expect("bind grant to the canonical deployment");
+            (id, grant)
+        });
+        assert_ne!(grants[0].0, grants[1].0);
+        Self { directory, origin, ca_certificate, grants }
+    }
+}
+
+#[derive(Serialize)]
+struct Registration {
+    grant_id: String,
+    account_id: String,
+}
+
+fn publish_registrations(directory: &Path, registrations: [Registration; 2]) {
+    #[derive(Serialize)]
+    struct Registrations {
+        registrations: [Registration; 2],
+    }
+
+    let mut staged = tempfile::NamedTempFile::new_in(directory).expect("create private result");
+    serde_json::to_writer(&mut staged, &Registrations { registrations })
+        .expect("write the public registration identities");
+    staged.as_file().sync_all().expect("flush the complete result");
+    staged
+        .persist_noclobber(directory.join("registrations.json"))
+        .unwrap_or_else(|_| panic!("publish new registration identities without replacement"));
+}
+
+async fn wait_for_continue(directory: &Path) {
+    let marker = directory.join("continue");
+    tokio::time::timeout(Duration::from_secs(180), async {
+        loop {
+            match std::fs::File::open(&marker) {
+                Ok(file) => {
+                    let mut bytes = Vec::new();
+                    file.take(10).read_to_end(&mut bytes).expect("read the controller marker");
+                    assert!(bytes.as_slice() == b"continue\n", "invalid controller marker");
+                    return;
+                }
+                Err(error) if error.kind() == ErrorKind::NotFound => {
+                    tokio::time::sleep(Duration::from_millis(25)).await;
+                }
+                Err(_) => panic!("cannot read the controller marker"),
+            }
+        }
+    })
+    .await
+    .expect("controller verified the registrations and stopped hosted services");
+}
+
+async fn submit(
+    device: &Device,
+    manager: &PersonalServer,
+    origin: &str,
+    username: &str,
+    password: SecretVec,
+    recovery_path: &Path,
+    grant: &HostedRegistrationGrant,
+) -> (ProfileLease, RegistrationStatus) {
+    let source = device.profiles.current().expect("independent Local context");
+    let store = device.store(&source);
+    let prepared = manager
+        .prepare_registration(&device.local, &store, origin, username, "First device", password)
+        .expect("prepare the native Account and Device");
+    manager
+        .save_registration_recovery(&device.local, &store, prepared.operation_id, recovery_path)
+        .expect("save private recovery material");
+    manager
+        .confirm_registration_recovery(&device.local, &store, prepared.operation_id)
+        .expect("confirm recovery custody");
+    let committed = manager
+        .exchange_hosted_registration(
+            &device.local,
+            store,
+            prepared.operation_id,
+            RegistrationAction::Submit,
+            grant,
+            &RegistrationCancellation::default(),
+        )
+        .await
+        .expect("commit hosted registration through the native HTTPS API");
+    assert_eq!(committed.phase, RegistrationPhase::Committed);
+    (source, committed)
+}
+
+async fn install(
+    device: &Device,
+    manager: &PersonalServer,
+    source: &ProfileLease,
+    committed: &RegistrationStatus,
+) -> ProfileLease {
+    manager
+        .install_registration_profile(
+            &device.profiles,
+            source,
+            committed.operation_id,
+            local_passphrase(),
+            &RegistrationCancellation::default(),
+        )
+        .await
+        .expect("authenticate the original Device using native authority")
+}
+
+#[tokio::test]
+async fn live_hosted_personal_registration_and_native_sync() {
+    let deployment = Deployment::read();
+    let directory = OwnedDirectory::new();
+    verify(deployment, directory.path()).await;
+    directory.close();
+}
+
+async fn verify(deployment: Deployment, directory: &Path) {
+    let ca = bounded_file(&deployment.ca_certificate, 65_536);
+    let first = Device::new(&directory.join("first"));
+    let second = Device::new(&directory.join("second"));
+    let other = Device::new(&directory.join("other-account"));
+    let first_manager = manager(&ca);
+    let second_manager = manager(&ca);
+    let other_manager = manager(&ca);
+    let suffix = scoplen_model::new_uuid_v7().expect("unique disposable identity");
+    let first_user = format!("hosted-{}", suffix.simple());
+    let other_user = format!("other-{}", suffix.simple());
+    let password = SecretVec::new(format!("Disposable hosted Account {suffix}").into_bytes());
+    let [(first_grant_id, first_grant), (other_grant_id, other_grant)] = deployment.grants;
+    let (first_source, first_result) = submit(
+        &first,
+        &first_manager,
+        &deployment.origin,
+        &first_user,
+        password.clone(),
+        &directory.join("first-recovery.txt"),
+        &first_grant,
+    )
+    .await;
+    let (other_source, other_result) = submit(
+        &other,
+        &other_manager,
+        &deployment.origin,
+        &other_user,
+        SecretVec::new(format!("Independent disposable Account {suffix}").into_bytes()),
+        &directory.join("other-recovery.txt"),
+        &other_grant,
+    )
+    .await;
+    drop((first_grant, other_grant));
+    assert_ne!(first_result.account_id, other_result.account_id);
+    publish_registrations(
+        &deployment.directory,
+        [
+            Registration {
+                grant_id: first_grant_id.to_string(),
+                account_id: first_result.account_id.to_string(),
+            },
+            Registration {
+                grant_id: other_grant_id.to_string(),
+                account_id: other_result.account_id.to_string(),
+            },
+        ],
+    );
+    wait_for_continue(&deployment.directory).await;
+
+    let second_lease =
+        sign_in(&second, &second_manager, &deployment.origin, &first_user, password).await;
+    let first_lease = install(&first, &first_manager, &first_source, &first_result).await;
+    let other_lease = install(&other, &other_manager, &other_source, &other_result).await;
+    assert_eq!(first_lease.account().unwrap().account_id, first_result.account_id);
+    assert_eq!(other_lease.account().unwrap().account_id, other_result.account_id);
+    verify_installed_devices(
+        SyncDevice { device: &first, manager: &first_manager, lease: &first_lease },
+        SyncDevice { device: &second, manager: &second_manager, lease: &second_lease },
+        SyncDevice { device: &other, manager: &other_manager, lease: &other_lease },
+        Some(&deployment.directory),
+        None,
+    )
+    .await;
+}

@@ -9,6 +9,8 @@ use tokio::sync::mpsc;
 
 use super::*;
 
+mod hosted;
+
 const STATUS_WAIT: Duration = Duration::from_secs(30);
 
 fn host_input(name: &str, sign_in: SignIn) -> NewHost {
@@ -147,6 +149,32 @@ async fn verify(
         &directory.join("other-recovery.txt"),
     )
     .await;
+    verify_installed_devices(
+        SyncDevice { device: &first, manager: &first_manager, lease: &first_lease },
+        SyncDevice { device: &second, manager: &second_manager, lease: &second_lease },
+        SyncDevice { device: &other, manager: &other_manager, lease: &other_lease },
+        restart_directory,
+        with_team_member.then_some(other_user.as_str()),
+    )
+    .await;
+}
+
+struct SyncDevice<'a> {
+    device: &'a Device,
+    manager: &'a PersonalServer,
+    lease: &'a ProfileLease,
+}
+
+async fn verify_installed_devices(
+    first: SyncDevice<'_>,
+    second: SyncDevice<'_>,
+    other: SyncDevice<'_>,
+    restart_directory: Option<&Path>,
+    team_member: Option<&str>,
+) {
+    let SyncDevice { device: first, manager: first_manager, lease: first_lease } = first;
+    let SyncDevice { device: second, manager: second_manager, lease: second_lease } = second;
+    let SyncDevice { device: other, manager: other_manager, lease: other_lease } = other;
     let first_profile = first_lease.account().unwrap();
     let second_profile = second_lease.account().unwrap();
     let other_profile = other_lease.account().unwrap();
@@ -155,19 +183,19 @@ async fn verify(
     assert_eq!(vault, second_profile.personal_vault_id);
     assert_ne!(first_profile.device_id, second_profile.device_id);
     assert_ne!(first_profile.account_id, other_profile.account_id);
-    let first_store = first.store(&first_lease);
-    let second_store = second.store(&second_lease);
-    let other_store = other.store(&other_lease);
-    let team = if with_team_member {
+    let first_store = first.store(first_lease);
+    let second_store = second.store(second_lease);
+    let other_store = other.store(other_lease);
+    let team = if let Some(other_user) = team_member {
         let team =
-            team_inventory::create_team(&first_manager, &first_store, "Personal isolation").await;
+            team_inventory::create_team(first_manager, &first_store, "Personal isolation").await;
         team_inventory::join_team(
-            &first_manager,
+            first_manager,
             &first_store,
-            &other_manager,
+            other_manager,
             &other_store,
             &team.id,
-            &other_user,
+            other_user,
         )
         .await;
         Some(team)
@@ -193,9 +221,9 @@ async fn verify(
     let (_second_subscription, mut second_events) = subscribe(&second_store);
     let owners = async {
         tokio::join!(
-            first.runtime.run(&first_manager),
-            second.runtime.run(&second_manager),
-            other.runtime.run(&other_manager),
+            first.runtime.run(first_manager),
+            second.runtime.run(second_manager),
+            other.runtime.run(other_manager),
         );
     };
     tokio::pin!(owners);
@@ -258,10 +286,12 @@ async fn verify(
             other_inventory.host(from_second.summary.id).unwrap().is_none(),
             "the independent Account cannot see the Host added by the second Device"
         );
-        isolation::unavailable_keys(&other_manager, &other_store, vault).await;
+        isolation::unavailable_keys(other_manager, &other_store, vault).await;
+        isolation::unavailable_keys(first_manager, &first_store, other_profile.personal_vault_id)
+            .await;
         if let Some(team) = &team {
-            team_inventory::member_view(&first_manager, &first_store, &team.id, &[]).await;
-            team_inventory::member_view(&other_manager, &other_store, &team.id, &[]).await;
+            team_inventory::member_view(first_manager, &first_store, &team.id, &[]).await;
+            team_inventory::member_view(other_manager, &other_store, &team.id, &[]).await;
         }
 
         if let Some(restart_directory) = restart_directory {
