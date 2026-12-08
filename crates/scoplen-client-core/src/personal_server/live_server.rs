@@ -94,8 +94,16 @@ fn bounded_file(path: &Path, limit: u64) -> Vec<u8> {
 }
 
 fn trusted_transport(ca: &[u8]) -> Transport {
+    trusted_transport_with_loopback(ca, None)
+}
+
+fn trusted_transport_with_loopback(ca: &[u8], loopback: Option<std::net::SocketAddr>) -> Transport {
     let certificate = reqwest::Certificate::from_pem(ca).expect("test CA certificate");
-    let mut transport = Transport::fixture(certificate, Duration::from_secs(15));
+    let mut transport = Transport::fixture_with_loopback(
+        certificate,
+        Duration::from_secs(15),
+        loopback.map(|address| ("localhost", address)),
+    );
     let mut roots = rustls::RootCertStore::empty();
     roots
         .add(rustls::pki_types::CertificateDer::from_pem_slice(ca).expect("notification CA"))
@@ -105,6 +113,7 @@ fn trusted_transport(ca: &[u8]) -> Transport {
         .with_no_client_auth();
     tls.alpn_protocols = vec![b"h2".to_vec()];
     transport.notification_tls = Arc::new(tls);
+    transport.notification_loopback = loopback;
     transport
 }
 

@@ -223,9 +223,12 @@ async fn verify(deployment: Deployment, directory: &Path) {
     let first = Device::new(&directory.join("first"));
     let second = Device::new(&directory.join("second"));
     let other = Device::new(&directory.join("other-account"));
-    let first_manager = manager(&ca);
-    let second_manager = manager(&ca);
-    let other_manager = manager(&ca);
+    let receiving_link = ReceivingLink::start(&deployment.origin).await;
+    let upstream = receiving_link.as_ref().map(|link| link.upstream);
+    let first_manager = manager_with_loopback(&ca, upstream);
+    let second_manager =
+        manager_with_loopback(&ca, receiving_link.as_ref().map(|link| link.address));
+    let other_manager = manager_with_loopback(&ca, upstream);
     let suffix = scoplen_model::new_uuid_v7().expect("unique disposable identity");
     let first_user = format!("hosted-{}", suffix.simple());
     let other_user = format!("other-{}", suffix.simple());
@@ -276,6 +279,7 @@ async fn verify(deployment: Deployment, directory: &Path) {
         SyncDevice { device: &first, manager: &first_manager, lease: &first_lease },
         SyncDevice { device: &second, manager: &second_manager, lease: &second_lease },
         SyncDevice { device: &other, manager: &other_manager, lease: &other_lease },
+        receiving_link.as_ref(),
         Some(&deployment.directory),
         None,
     )

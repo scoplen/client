@@ -20,6 +20,8 @@ pub(super) struct Transport {
     sync_client: Client,
     pub(super) notification_tls: std::sync::Arc<rustls::ClientConfig>,
     #[cfg(all(test, feature = "live-server-integration"))]
+    pub(super) notification_loopback: Option<std::net::SocketAddr>,
+    #[cfg(all(test, feature = "live-server-integration"))]
     pub(in crate::personal_server) discard_next_import_reply: std::sync::atomic::AtomicBool,
 }
 
@@ -65,6 +67,8 @@ impl Transport {
             sync_client,
             notification_tls: notification_tls()?,
             #[cfg(all(test, feature = "live-server-integration"))]
+            notification_loopback: None,
+            #[cfg(all(test, feature = "live-server-integration"))]
             discard_next_import_reply: Default::default(),
         })
     }
@@ -78,7 +82,7 @@ impl Transport {
     pub(super) fn fixture_with_loopback(
         certificate: reqwest::Certificate,
         timeout: Duration,
-        loopback: Option<std::net::SocketAddr>,
+        loopback: Option<(&str, std::net::SocketAddr)>,
     ) -> Self {
         let _ = rustls::crypto::ring::default_provider().install_default();
         let builder = || {
@@ -90,9 +94,9 @@ impl Transport {
                 .tls_version_min(reqwest::tls::Version::TLS_1_3)
                 .tls_certs_merge([certificate.clone()])
                 .timeout(timeout);
-            if let Some(address) = loopback {
+            if let Some((host, address)) = loopback {
                 assert!(address.ip().is_loopback());
-                builder.resolve("example.com", address)
+                builder.resolve(host, address)
             } else {
                 builder
             }
@@ -101,6 +105,8 @@ impl Transport {
             client: builder().build().unwrap(),
             sync_client: builder().http2_prior_knowledge().build().unwrap(),
             notification_tls: notification_tls().unwrap(),
+            #[cfg(feature = "live-server-integration")]
+            notification_loopback: None,
             #[cfg(feature = "live-server-integration")]
             discard_next_import_reply: Default::default(),
         }

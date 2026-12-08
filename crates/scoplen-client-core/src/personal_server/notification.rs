@@ -153,10 +153,18 @@ async fn connection(
     changes: &mut watch::Receiver<u64>,
     run: &Arc<super::background::Run>,
 ) -> Result<(), PersonalServerError> {
-    let tls = server.transport.as_ref().map_err(|error| *error)?.notification_tls.clone();
-    let mut socket = timeout(IO_DEADLINE, stream::open(&session.identity.origin, tls))
-        .await
-        .map_err(|_| PersonalServerError::Network)??;
+    let transport = server.transport.as_ref().map_err(|error| *error)?;
+    let mut socket = timeout(
+        IO_DEADLINE,
+        stream::open(
+            &session.identity.origin,
+            transport.notification_tls.clone(),
+            #[cfg(all(test, feature = "live-server-integration"))]
+            transport.notification_loopback,
+        ),
+    )
+    .await
+    .map_err(|_| PersonalServerError::Network)??;
     let handshake = async {
         let context = SyncNotificationContext::from_cbor(&binary(&mut socket).await?)
             .map_err(|_| PersonalServerError::InvalidResponse)?;

@@ -191,6 +191,14 @@ inventory subscription. The two runtime owners use authenticated notifications. 
 verifies each Device's independent store, the received Host and default Login, the isolation
 of an existing device-local SSH key, and denial for a different Account.
 
+The standard disposable deployment uses `https://localhost:<port>` and listens on IPv4
+loopback. The test routes the second Device through an IPv6 loopback relay on the same port.
+The relay forwards encrypted traffic with the original HTTPS authority. During the outage
+the relay closes that Device's notification and HTTP connections, while both inventories stay
+open. The online Device uploads a Host and the disconnected Device saves locally. Verify both
+Hosts arrive automatically after the relay reopens. Use the hostname-based fixture for this
+network phase. Literal-IP hosted fixtures cover the sync-store stop and reopen path.
+
 ```powershell
 $env:SCOPLEN_LIVE_ACCOUNT_DEPLOYMENT = '<absolute descriptor path>'
 cargo test --locked -p scoplen-client-core --lib --features live-server-integration personal_server::live_server::password_entry::personal_add_host::live_personal_add_host_background -- --exact --test-threads=1

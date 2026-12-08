@@ -106,6 +106,7 @@ impl AsyncWrite for H2Stream {
 pub(super) async fn open(
     origin: &str,
     tls: Arc<rustls::ClientConfig>,
+    #[cfg(all(test, feature = "live-server-integration"))] loopback: Option<std::net::SocketAddr>,
 ) -> Result<Socket, PersonalServerError> {
     scoplen_crypto::validate_server_origin(origin)
         .map_err(|_| PersonalServerError::InvalidResponse)?;
@@ -113,12 +114,15 @@ pub(super) async fn open(
     let host = uri.host().ok_or(PersonalServerError::InvalidResponse)?;
     let name = rustls::pki_types::ServerName::try_from(host.trim_matches(['[', ']']).to_owned())
         .map_err(|_| PersonalServerError::InvalidResponse)?;
-    let tcp = tokio::net::TcpStream::connect((
-        host.trim_matches(['[', ']']),
-        uri.port_u16().unwrap_or(443),
-    ))
-    .await
-    .map_err(|_| PersonalServerError::Network)?;
+    let address = (host.trim_matches(['[', ']']), uri.port_u16().unwrap_or(443));
+    #[cfg(not(all(test, feature = "live-server-integration")))]
+    let tcp = tokio::net::TcpStream::connect(address).await;
+    #[cfg(all(test, feature = "live-server-integration"))]
+    let tcp = match loopback {
+        Some(loopback) => tokio::net::TcpStream::connect(loopback).await,
+        None => tokio::net::TcpStream::connect(address).await,
+    };
+    let tcp = tcp.map_err(|_| PersonalServerError::Network)?;
     let tls = tokio_rustls::TlsConnector::from(tls)
         .connect(name, tcp)
         .await

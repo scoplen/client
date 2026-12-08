@@ -107,9 +107,13 @@ fn host(store: &Store, name: &str) -> scoplen_model::Object {
 }
 
 fn manager(ca: &[u8]) -> PersonalServer {
+    manager_with_loopback(ca, None)
+}
+
+fn manager_with_loopback(ca: &[u8], loopback: Option<std::net::SocketAddr>) -> PersonalServer {
     PersonalServer {
         operation: Mutex::new(()),
-        transport: Ok(trusted_transport(ca)),
+        transport: Ok(trusted_transport_with_loopback(ca, loopback)),
         import_preview: Default::default(),
     }
 }

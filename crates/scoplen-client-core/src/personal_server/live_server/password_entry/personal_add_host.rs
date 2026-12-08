@@ -10,6 +10,9 @@ use tokio::sync::mpsc;
 use super::*;
 
 mod hosted;
+mod receiving_link;
+
+use receiving_link::ReceivingLink;
 
 const STATUS_WAIT: Duration = Duration::from_secs(30);
 
@@ -123,9 +126,12 @@ async fn verify(
     let first = Device::new(&directory.join("first"));
     let second = Device::new(&directory.join("second"));
     let other = Device::new(&directory.join("other-account"));
-    let first_manager = manager(&ca);
-    let second_manager = manager(&ca);
-    let other_manager = manager(&ca);
+    let receiving_link = ReceivingLink::start(&deployment.origin).await;
+    let upstream = receiving_link.as_ref().map(|link| link.upstream);
+    let first_manager = manager_with_loopback(&ca, upstream);
+    let second_manager =
+        manager_with_loopback(&ca, receiving_link.as_ref().map(|link| link.address));
+    let other_manager = manager_with_loopback(&ca, upstream);
     let suffix = scoplen_model::new_uuid_v7().expect("unique disposable identity");
     let user = format!("background-{}", suffix.simple());
     let other_user = format!("other-{}", suffix.simple());
@@ -153,6 +159,7 @@ async fn verify(
         SyncDevice { device: &first, manager: &first_manager, lease: &first_lease },
         SyncDevice { device: &second, manager: &second_manager, lease: &second_lease },
         SyncDevice { device: &other, manager: &other_manager, lease: &other_lease },
+        receiving_link.as_ref(),
         restart_directory,
         with_team_member.then_some(other_user.as_str()),
     )
@@ -169,6 +176,7 @@ async fn verify_installed_devices(
     first: SyncDevice<'_>,
     second: SyncDevice<'_>,
     other: SyncDevice<'_>,
+    receiving_link: Option<&ReceivingLink>,
     restart_directory: Option<&Path>,
     team_member: Option<&str>,
 ) {
@@ -294,17 +302,38 @@ async fn verify_installed_devices(
             team_inventory::member_view(other_manager, &other_store, &team.id, &[]).await;
         }
 
-        second.runtime.set_store(None);
+        let disconnected_status = if let Some(link) = receiving_link {
+            link.set_online(false);
+            PersonalBackgroundStatus::Polling
+        } else {
+            second.runtime.set_store(None);
+            PersonalBackgroundStatus::Inactive
+        };
         tokio::time::timeout(STATUS_WAIT, async {
             second
                 .runtime
                 .subscribe()
-                .wait_for(|status| *status == PersonalBackgroundStatus::Inactive)
+                .wait_for(|status| *status == disconnected_status)
                 .await
-                .expect("the receiving Device detached its sync store");
+                .expect("observe the receiving Device after disconnection");
         })
         .await
-        .expect("the receiving Device stopped synchronization");
+        .expect("the receiving Device is disconnected");
+        if receiving_link.is_some() {
+            assert!(
+                matches!(
+                    second_manager.query_account(second_store.clone()).await,
+                    Err(PersonalServerError::Network | PersonalServerError::ConnectionBeforeRequest)
+                ),
+                "the receiving Device's HTTPS connection is also interrupted"
+            );
+        }
+        let from_offline = second_inventory
+            .add_personal_host(
+                host_input("Personal Host saved on the offline Device", sign_in()),
+                vault,
+            )
+            .expect("the receiving Device can save locally while disconnected");
         let missed = first_inventory
             .add_personal_host(
                 host_input("Personal Host added while the second Device was away", sign_in()),
@@ -320,9 +349,15 @@ async fn verify_installed_devices(
         .expect("the online sending Device received durable acknowledgement");
         assert_eq!(first.runtime.status(), PersonalBackgroundStatus::Connected);
         assert!(second_inventory.host(missed.summary.id.clone()).unwrap().is_none());
-        second.runtime.set_store(Some(second_store.clone()));
+        assert!(first_inventory.host(from_offline.summary.id.clone()).unwrap().is_none());
+        if let Some(link) = receiving_link {
+            link.set_online(true);
+        } else {
+            second.runtime.set_store(Some(second_store.clone()));
+        }
         wait_for_connection(&second.runtime, true).await;
         wait_for_list_change(&mut second_events, &second_inventory, &missed).await;
+        wait_for_list_change(&mut first_events, &first_inventory, &from_offline).await;
 
         if let Some(restart_directory) = restart_directory {
             checkpoint(restart_directory, "stop.ready");

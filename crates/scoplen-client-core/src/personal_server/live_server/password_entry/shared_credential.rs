@@ -76,7 +76,7 @@ async fn verify_case(directory: &Path, case: &str) {
         transport: Ok(Transport::fixture_with_loopback(
             certificate,
             Duration::from_secs(15),
-            Some(fixture.loopback),
+            Some(("example.com", fixture.loopback)),
         )),
         import_preview: Default::default(),
     };
