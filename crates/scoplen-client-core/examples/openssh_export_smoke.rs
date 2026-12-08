@@ -57,7 +57,7 @@ fn main() -> Result<()> {
 
 async fn packaged_helper(helper: &Path, directory: &Path) -> Result<()> {
     eprintln!("packaged-helper: phase=fixture");
-    let local = fixture_local_data(directory)?;
+    let local = fixture_local_data(directory, helper)?;
     let inventory = fixture_step("inventory-open", || {
         Ok(Inventory::new(local.store().ok_or("packaged fixture store did not open")?))
     })?;
@@ -102,11 +102,17 @@ async fn run(args: &[String]) -> Result<()> {
     Ok(())
 }
 
-fn fixture_local_data(directory: &Path) -> Result<LocalData> {
+fn fixture_local_data(directory: &Path, helper: &Path) -> Result<LocalData> {
     fixture_step("create-directory", || Ok(fs::create_dir_all(directory)?))?;
-    let local = fixture_step("local-data-start", || {
-        Ok(LocalData::start(directory, local_key_store(directory))?)
-    })?;
+    #[cfg(target_os = "macos")]
+    let slot =
+        Some(scoplen_client_platform::keystore::login_keychain_test_fixture(directory, helper));
+    #[cfg(not(target_os = "macos"))]
+    let slot = {
+        let _ = helper;
+        local_key_store(directory)
+    };
+    let local = fixture_step("local-data-start", || Ok(LocalData::start(directory, slot)?))?;
     let passphrase = "disposable local export passphrase";
     eprintln!("packaged-helper: step=local-data-status");
     match local.status() {
@@ -159,8 +165,8 @@ fn clear_fixture_key(directory: &Path) -> Result<()> {
 }
 
 async fn run_in_directory(args: &[String], scratch: &Path) -> Result<()> {
-    let local = if env::var_os("SCOPLEN_EXPORT_HELPER").is_some() {
-        Some(fixture_local_data(scratch)?)
+    let local = if let Some(helper) = env::var_os("SCOPLEN_EXPORT_HELPER") {
+        Some(fixture_local_data(scratch, Path::new(&helper))?)
     } else {
         None
     };
@@ -621,15 +627,6 @@ async fn publish_generation(
 ) -> Result<PathBuf> {
     if let Some(helper) = helper {
         let packaged = name == "packaged-helper";
-        #[cfg(target_os = "macos")]
-        {
-            if packaged {
-                eprintln!("packaged-helper: step=authorize-helper");
-            }
-            scoplen_client_platform::keystore::authorize_test_login_keychain_helper(
-                scratch, helper,
-            )?;
-        }
         if packaged {
             eprintln!("packaged-helper: step=spawn-helper");
         }

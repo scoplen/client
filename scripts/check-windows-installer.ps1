@@ -1,0 +1,90 @@
+# SPDX-License-Identifier: Apache-2.0
+
+param(
+    [Parameter(Mandatory)]
+    [string]$Installer,
+    [string]$ProductName = 'Scoplen'
+)
+
+$ErrorActionPreference = 'Stop'
+if (-not $IsWindows) { throw 'The NSIS acceptance check requires Windows' }
+$package = (Get-Item -LiteralPath $Installer).FullName
+$extension = 'HKCU:\Software\Classes\.scoplen-setup'
+$association = 'HKCU:\Software\Classes\Scoplen setup'
+$vendor = Join-Path 'HKCU:\Software\scoplen' $ProductName
+$uninstallKey = Join-Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' $ProductName
+foreach ($key in @($extension, $association, $vendor, $uninstallKey,
+        'HKLM:\Software\Classes\.scoplen-setup', 'HKLM:\Software\Classes\Scoplen setup',
+        'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.scoplen-setup')) {
+    if (Test-Path -LiteralPath $key) { throw 'NSIS acceptance requires an unused setup-file association and product registration' }
+}
+if (Get-Process -Name scoplen -ErrorAction SilentlyContinue) {
+    throw 'NSIS acceptance requires an independent desktop instance'
+}
+
+function Wait-Success([Diagnostics.Process]$process, [int]$milliseconds, [string]$phase) {
+    if ($null -eq $process -or -not $process.WaitForExit($milliseconds) -or $process.ExitCode -ne 0) {
+        throw "Windows installer check failed during $phase"
+    }
+}
+
+$temp = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
+$scratch = Join-Path $temp ('scoplen-nsis-acceptance-' + [guid]::NewGuid().ToString('N'))
+$install = Join-Path $scratch 'Scoplen desktop'
+$desktop = Join-Path $install 'scoplen.exe'
+$uninstaller = Join-Path $install 'uninstall.exe'
+$passed = $false
+
+try {
+    New-Item -ItemType Directory -Path $scratch | Out-Null
+    $process = Start-Process -FilePath $package -ArgumentList "/S /NS /D=$install" -WindowStyle Hidden -PassThru
+    Wait-Success $process 90000 'install'
+    if (-not (Test-Path -LiteralPath $desktop -PathType Leaf) -or
+        -not (Test-Path -LiteralPath (Join-Path $install 'spl.exe') -PathType Leaf)) {
+        throw 'The installed desktop or helper is missing'
+    }
+    $command = (Get-Item -LiteralPath (Join-Path $association 'shell\open\command')).GetValue('')
+    if ((Get-Item -LiteralPath $extension).GetValue('') -cne 'Scoplen setup' -or
+        $command -cne ('"{0}" "%1"' -f $desktop)) {
+        throw 'The installed setup-file command must quote both the executable and the selected file'
+    }
+
+    $passed = $true
+} finally {
+    if (Test-Path -LiteralPath $uninstallKey) {
+        $location = (Get-ItemProperty -LiteralPath $uninstallKey -Name InstallLocation).InstallLocation.Trim('"')
+        if ($location -ine $install) { throw 'Refusing to uninstall an application outside the test directory' }
+        $process = Start-Process -FilePath $uninstaller -ArgumentList "/S _?=$install" -WindowStyle Hidden -PassThru
+        Wait-Success $process 90000 'uninstall'
+        if ((Test-Path -LiteralPath $uninstallKey) -or (Test-Path -LiteralPath $association)) {
+            throw 'The uninstaller left an active test installation or setup-file handler'
+        }
+        if (Test-Path -LiteralPath $extension) {
+            $key = Get-Item -LiteralPath $extension
+            $unexpected = @($key.GetValueNames() | Where-Object {
+                $_ -cnotin @('', 'Scoplen setup_backup') -or -not [string]::IsNullOrEmpty($key.GetValue($_))
+            })
+            if ($key.SubKeyCount -ne 0 -or $unexpected.Count -ne 0) {
+                throw 'The uninstaller left an unexpected setup-file registration'
+            }
+            Remove-Item -LiteralPath $extension
+        }
+        if (Test-Path -LiteralPath $vendor) {
+            $key = Get-Item -LiteralPath $vendor
+            if ($key.SubKeyCount -ne 0 -or $key.ValueCount -ne 1 -or $key.GetValue('') -ine $install) {
+                throw 'The uninstaller left unexpected product registration values'
+            }
+            Remove-Item -LiteralPath $vendor
+        }
+    }
+    if ($passed) {
+        $owned = Get-Item -LiteralPath $scratch
+        if ($owned.Parent.FullName -ine $temp -or $owned.Name -notmatch '^scoplen-nsis-acceptance-[0-9a-f]{32}$' -or
+            ($owned.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw 'Refusing cleanup outside the owned installer test directory'
+        }
+        Remove-Item -LiteralPath $owned.FullName -Recurse -Force
+    }
+}
+
+Write-Output 'NSIS install, setup-file command quoting, and uninstall passed.'

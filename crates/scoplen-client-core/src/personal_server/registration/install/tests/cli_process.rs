@@ -101,6 +101,7 @@ impl Namespace {
         profile: Option<AccountProfile>,
         name: &'static str,
         passphrase: &'static str,
+        keystores: &ExportSlots,
     ) -> Self {
         Inventory::new(store.clone())
             .add_host(NewHost {
@@ -119,7 +120,7 @@ impl Namespace {
             store.adopt_personal_objects(profile.personal_vault_id, &selected).unwrap();
         }
         let directory = store.data_dir();
-        let keys = LocalKeys::new(directory, local_key_store(directory)).with_params(FAST);
+        let keys = LocalKeys::new(directory, keystores(directory)).with_params(FAST);
         let Unlock::Ready(key, _) = keys.existing().unwrap() else {
             panic!("fixture starts with an unwrapped native key");
         };
@@ -222,15 +223,27 @@ async fn actual_cli_selects_two_installed_personal_profiles_and_local_without_mu
     let directory = tempfile::tempdir().unwrap();
     let paths = Arc::new(StdMutex::new(BTreeSet::new()));
     let _native_slots = NativeSlots(paths.clone());
+    #[cfg(target_os = "macos")]
+    let fixture_helper = binary.clone();
     let keys: ExportSlots = Arc::new(move |path| {
         paths.lock().unwrap().insert(path.to_path_buf());
-        local_key_store(path)
+        #[cfg(target_os = "macos")]
+        {
+            Some(scoplen_client_platform::keystore::login_keychain_test_fixture(
+                path,
+                &fixture_helper,
+            ))
+        }
+        #[cfg(windows)]
+        {
+            local_key_store(path)
+        }
     });
     let local = Arc::new(LocalData::start(directory.path(), keys(directory.path())).unwrap());
     let profiles = AccountProfiles::with_keystores(
         local.clone(),
         Arc::new(PersonalSyncRuntime::default()),
-        keys,
+        keys.clone(),
     )
     .unwrap();
     let first_peer = Peer::new().await;
@@ -239,23 +252,22 @@ async fn actual_cli_selects_two_installed_personal_profiles_and_local_without_mu
     let second_peer = Peer::new().await;
     let second = install(&second_peer, &local, &profiles, "second").await;
     let namespaces = [
-        Namespace::new(local.store().unwrap(), None, "LocalOnly", PASSPHRASES[0]),
-        Namespace::new(first.store.clone(), first.account().cloned(), "FirstOnly", PASSPHRASES[1]),
+        Namespace::new(local.store().unwrap(), None, "LocalOnly", PASSPHRASES[0], &keys),
+        Namespace::new(
+            first.store.clone(),
+            first.account().cloned(),
+            "FirstOnly",
+            PASSPHRASES[1],
+            &keys,
+        ),
         Namespace::new(
             second.store.clone(),
             second.account().cloned(),
             "SecondOnly",
             PASSPHRASES[2],
+            &keys,
         ),
     ];
-    #[cfg(target_os = "macos")]
-    for namespace in &namespaces {
-        scoplen_client_platform::keystore::authorize_test_login_keychain_helper(
-            namespace.store.data_dir(),
-            &binary,
-        )
-        .expect("authorize the exact helper on this disposable login Keychain slot");
-    }
     let catalog = &namespaces[0].file;
     let installed = profiles.list().unwrap();
     assert_eq!(installed.len(), 2);
