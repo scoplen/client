@@ -82,17 +82,18 @@ impl RegistrationSetupLaunch {
             return false;
         }
         let Ok(mut pending) = self.0.lock() else { return false };
-        if pending.path.is_some() {
-            return false;
-        }
         let Some(sequence) = pending.sequence.checked_add(1) else { return false };
         pending.sequence = sequence;
         pending.path = Some(path);
         true
     }
 
-    pub(crate) fn take(&self) -> Result<Option<PathBuf>, String> {
-        self.0.lock().map(|mut pending| pending.path.take()).map_err(|_| "setupFile".into())
+    pub(crate) fn take(&self, activation: u32) -> Result<Option<PathBuf>, String> {
+        let mut pending = self.0.lock().map_err(|_| "setupFile")?;
+        if pending.sequence != activation {
+            return Ok(None);
+        }
+        Ok(pending.path.take())
     }
 
     fn pending(&self) -> Option<u32> {
@@ -168,21 +169,25 @@ mod tests {
     }
 
     #[test]
-    fn setup_activation_retains_one_local_path_until_review() {
+    fn setup_activation_reviews_the_latest_local_path() {
         let launch = RegistrationSetupLaunch::default();
         assert_eq!(launch.pending(), None);
         assert!(!launch.offer(PathBuf::from("relative.scoplen-setup")));
         let directory = tempfile::tempdir().expect("test paths");
         assert!(!launch.offer(directory.path().join("wrong.json")));
         let path = directory.path().join("registration.scoplen-setup");
-        assert!(launch.offer(path.clone()));
-        assert!(!launch.offer(directory.path().join("another.scoplen-setup")));
+        assert!(launch.offer(path));
         let first = launch.pending().unwrap();
-        assert_eq!(launch.take().unwrap(), Some(path));
+        let latest = directory.path().join("replacement.scoplen-setup");
+        assert!(launch.offer(latest.clone()), "a new open must remain reviewable");
+        let replacement = launch.pending().unwrap();
+        assert!(replacement > first);
+        assert!(!launch.offer(directory.path().join("other.json")));
+        assert_eq!(launch.take(first).unwrap(), None);
+        assert_eq!(launch.pending(), Some(replacement));
+        assert_eq!(launch.take(replacement).unwrap(), Some(latest));
         assert_eq!(launch.pending(), None);
-        assert_eq!(launch.take().unwrap(), None);
-        assert!(launch.offer(directory.path().join("another.scoplen-setup")));
-        assert!(launch.pending().unwrap() > first);
+        assert_eq!(launch.take(replacement).unwrap(), None);
     }
 
     #[cfg(windows)]
@@ -196,7 +201,7 @@ mod tests {
             !launch.offer_arguments([executable.clone(), setup.clone(), setup.clone()].into_iter())
         );
         assert!(launch.offer_arguments([executable, setup.clone()].into_iter()));
-        assert_eq!(launch.take().unwrap(), Some(setup));
+        assert_eq!(launch.take(launch.pending().unwrap()).unwrap(), Some(setup));
     }
 
     #[cfg(windows)]

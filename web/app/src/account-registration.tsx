@@ -218,7 +218,7 @@ export function AccountRegistration({ setupRequest = 0 }: { setupRequest?: numbe
     handledSetup.current = setupRequest;
     const operationId = pending?.operationId ?? null;
     void run(async (id) => {
-      const result = await commands.stageRegistrationSetup(id, operationId);
+      const result = await commands.stageRegistrationSetup(id, operationId, setupRequest);
       if (result.status === "error") return result;
       if (result.data && mounted.current) {
         form.current?.reset();

@@ -40,13 +40,13 @@ export function makeCommands(__TAURI_INVOKE: typeof import("@tauri-apps/api/core
 	/**  Grant expiry as decimal Unix milliseconds. */
 	expiresAtMs: string,
 } | null, string>(__TAURI_INVOKE("choose_registration_setup", { ticket, operationId, replace })),
-	/**  Review a file opened by the operating system under the captured Local profile. */
-	stageRegistrationSetup: (ticket: string, operationId: string | null) => typedError<{
+	/**  Review the file for this operating-system activation under the captured Local profile. */
+	stageRegistrationSetup: (ticket: string, operationId: string | null, activation: number) => typedError<{
 	/**  Exact canonical native deployment address. */
 	origin: string,
 	/**  Grant expiry as decimal Unix milliseconds. */
 	expiresAtMs: string,
-} | null, string>(__TAURI_INVOKE("stage_registration_setup", { ticket, operationId })),
+} | null, string>(__TAURI_INVOKE("stage_registration_setup", { ticket, operationId, activation })),
 	/**  Read the pending native activation number without exposing the setup file or its contents. */
 	registrationSetupPending: () => __TAURI_INVOKE<number | null>("registration_setup_pending"),
 	/**  Report whether this build includes a valid hosted Personal destination. */

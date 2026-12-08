@@ -749,6 +749,7 @@ device pairing have been retired. An unfinished old setup is preserved as retain
 
 The packaged macOS and Windows apps handle a `.scoplen-setup` file opened through the
 operating system. If Scoplen is already running, its existing window handles the review.
+When several files arrive before the app is ready to review them, it keeps the latest one.
 Keep the file private until registration is confirmed. For a pending operation, use its
 original file or **Replace setup file…** when Submit or Retry is available. **Confirm
 original result** uses the original native keys and can run without the file.

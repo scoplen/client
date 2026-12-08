@@ -130,7 +130,7 @@ it("stages a file opened by the OS for native review without preparing or submit
   expect(screen.getByLabelText("Personal server URL")).toHaveProperty("readOnly", true);
   expect(screen.getByText(/Setup file expires/)).toBeTruthy();
   expect(f.calls.filter((call) => call.command === "stage_registration_setup")).toEqual([
-    { command: "stage_registration_setup", args: { ticket: expect.any(String), operationId: null } },
+    { command: "stage_registration_setup", args: { ticket: expect.any(String), operationId: null, activation: 1 } },
   ]);
   expect(f.calls.some((call) => call.command === "prepare_account_registration")).toBe(false);
   expect(f.calls.some((call) => call.command === "exchange_account_registration")).toBe(false);

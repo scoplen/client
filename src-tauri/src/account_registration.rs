@@ -178,7 +178,7 @@ pub async fn choose_registration_setup(
     .map_err(|_| "setupFile")?
 }
 
-/// Review a file opened by the operating system under the captured Local profile.
+/// Review the file for this operating-system activation under the captured Local profile.
 #[tauri::command]
 #[specta::specta]
 pub async fn stage_registration_setup(
@@ -186,13 +186,15 @@ pub async fn stage_registration_setup(
     context: ProfileRequest,
     ticket: String,
     operation_id: Option<String>,
+    activation: u32,
 ) -> Result<Option<RegistrationSetupView>, String> {
     let operation_id = operation_id.as_deref().map(operation).transpose()?;
     let run = context.owner.register_operation(ticket)?;
     tauri::async_runtime::spawn_blocking(move || {
         run.check()?;
         context.get().map_err(|_| "profileChanged")?;
-        let Some(path) = app.state::<crate::personal_entry::RegistrationSetupLaunch>().take()?
+        let Some(path) =
+            app.state::<crate::personal_entry::RegistrationSetupLaunch>().take(activation)?
         else {
             return Ok(None);
         };
