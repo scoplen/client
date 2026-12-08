@@ -29,7 +29,14 @@ function Check-LastExit([string]$operation) {
 
 try {
     New-Item -ItemType Directory -Path $scratch | Out-Null
-    if (-not $IsWindows) {
+    if ($IsWindows) {
+        $user = [Security.Principal.WindowsIdentity]::GetCurrent().User
+        $directoryAcl = [Security.AccessControl.DirectorySecurity]::new()
+        $directoryAcl.SetAccessRuleProtection($true, $false)
+        $directoryAcl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
+            $user, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow'))
+        Set-Acl -LiteralPath $scratch -AclObject $directoryAcl
+    } else {
         [IO.File]::SetUnixFileMode($scratch, [IO.UnixFileMode]::UserRead -bor [IO.UnixFileMode]::UserWrite -bor [IO.UnixFileMode]::UserExecute)
     }
     Set-Content -LiteralPath (Join-Path $scratch 'owner') -Value $owner -NoNewline
