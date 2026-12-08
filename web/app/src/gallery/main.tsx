@@ -127,6 +127,7 @@ mockIPC(
       messages?: { onmessage: (event: SessionEvent) => void };
     };
     if (cmd === "account_profiles_snapshot") return profilePreview;
+    if (cmd === "hosted_personal_available") return false;
     if (cmd === "personal_server_status")
       return {
         phase: "not_configured",
@@ -166,13 +167,6 @@ mockIPC(
       });
     if (cmd === "save_registration_recovery")
       return (registrationPreview = { ...(registrationPreview ?? registrationFixture), recoverySaved: true });
-    if (cmd === "confirm_registration_recovery")
-      return (registrationPreview = {
-        ...(registrationPreview ?? registrationFixture),
-        recoverySaved: true,
-        recoveryConfirmed: true,
-        phase: "ready",
-      });
     if (cmd === "exchange_account_registration")
       return (registrationPreview = {
         ...(registrationPreview ?? registrationFixture),

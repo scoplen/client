@@ -1861,6 +1861,7 @@ export const en = {
   "accounts.createBody":
     "Prepare an independent account on your Personal server, save its recovery key, and review before submitting. Local hosts and credentials stay in Local.",
   "accounts.create": "Create account",
+  "accounts.hostedPersonal": "Set up hosted Personal in browser",
   "accounts.origin": "Personal server URL",
   "accounts.setupChoose": "Choose setup file…",
   "accounts.setupOriginal": "Choose original setup file…",
@@ -1868,6 +1869,7 @@ export const en = {
   "accounts.setupManual": "Enter server URL",
   "accounts.setupExpiry": "Setup file expires {time}.",
   "accounts.setupPending": "Choose the original setup file to continue. A replacement must be for the same server.",
+  "accounts.setupLocalProfile": "Switch to Local to review the setup file.",
   "accounts.username": "Username",
   "accounts.usernameHint": "Use 3–64 characters. The server decides whether this name is available.",
   "accounts.deviceName": "Name for this device",
@@ -1877,7 +1879,7 @@ export const en = {
   "accounts.prepare": "Prepare account",
   "accounts.preparing": "Preparing…",
   "accounts.saveRecovery": "Save recovery key…",
-  "accounts.confirmRecovery": "I saved the recovery key safely",
+  "accounts.confirmRecovery": "I saved the recovery key. Create workspace",
   "accounts.submit": "Submit registration",
   "accounts.confirmResult": "Confirm original result",
   "accounts.retry": "Retry registration",
@@ -1888,7 +1890,7 @@ export const en = {
   "accounts.working": "Account operation in progress…",
   "accounts.stop": "Stop",
   "accounts.phase.recoveryRequired":
-    "Save the recovery key using the native file dialog, keep it safe, then confirm. Registration has not been submitted.",
+    "Save the recovery key somewhere safe. When you confirm, Scoplen submits the registration to this server and opens the new profile. Switching profiles closes running SSH sessions, transfers, and tunnels.",
   "accounts.phase.ready": "Recovery key confirmed. Submit when you are ready to create this account.",
   "accounts.phase.outcomeUnknown":
     "The original request may have committed. Confirm its result before taking another action. Closing this view preserves the pending operation.",
@@ -1898,6 +1900,9 @@ export const en = {
     "Registration is confirmed. Install its independent profile to authenticate this device and open the account.",
   "accounts.error.invalidInput": "Check the server URL, username, device name, and password.",
   "accounts.error.setupFile": "The setup file could not be read. Choose a valid .scoplen-setup file.",
+  "accounts.error.hostedPersonalUnavailable": "Hosted Personal setup is unavailable in this build.",
+  "accounts.error.hostedPersonalBrowser":
+    "Scoplen could not open the hosted setup. Check your default browser and try again.",
   "accounts.error.setupExpired": "This setup file has expired. Request a new one for the same server.",
   "accounts.error.setupRequired": "Choose the setup file before submitting this registration.",
   "accounts.error.setupMismatch": "Choose the original setup file or select a replacement for the same server.",
@@ -1944,7 +1949,8 @@ export const en = {
   "accounts.signIn.submit": "Admit this device",
   "accounts.signIn.retry": "Retry device admission",
   "accounts.signIn.discard": "Cancel and sign in again",
-  "accounts.signIn.phase.ready": "Your password and account keys were verified. Admit this device when you are ready.",
+  "accounts.signIn.phase.ready":
+    "Your password and account keys were verified. Admitting this device opens the account profile and closes running SSH sessions, transfers, and tunnels.",
   "accounts.signIn.phase.outcomeUnknown":
     "Device admission may have committed. Confirm the exact original result; keep this operation even if its sign-in window expires.",
   "accounts.signIn.phase.retryAvailable":

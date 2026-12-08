@@ -10,7 +10,10 @@ import { PersonalAccountSettings } from "./personal-account-settings";
 import { PasswordChangeSettings } from "./password-change-settings";
 import { TeamSettings } from "./team-settings";
 
-export function PersonalSettings({ onConnect }: { onConnect?: (target: SessionTarget) => void } = {}) {
+export function PersonalSettings({
+  onConnect,
+  setupRequest = 0,
+}: { onConnect?: (target: SessionTarget) => void; setupRequest?: number } = {}) {
   const commands = useProfileCommands();
   const { t } = useI18n();
   const [status, setStatus] = useState<PersonalServerStatus | null>(null);
@@ -117,7 +120,7 @@ export function PersonalSettings({ onConnect }: { onConnect?: (target: SessionTa
         </p>
       ) : null}
       {status?.phase === "not_configured" ? (
-        <AccountRegistration />
+        <AccountRegistration setupRequest={setupRequest} />
       ) : status?.phase === "retired_entry" ? (
         <p role="status" className="mt-2 text-sm text-muted-foreground">
           {t("settings.personal.error.retiredEntry")}
@@ -125,6 +128,11 @@ export function PersonalSettings({ onConnect }: { onConnect?: (target: SessionTa
       ) : null}
       {configured && status ? (
         <div key={context}>
+          {setupRequest ? (
+            <p role="status" className="mt-2 text-sm text-muted-foreground">
+              {t("accounts.setupLocalProfile")}
+            </p>
+          ) : null}
           <dl className="mt-4 grid gap-3 text-sm">
             <div>
               <dt className="text-muted-foreground">{t("settings.personal.server")}</dt>

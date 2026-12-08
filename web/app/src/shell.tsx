@@ -4,6 +4,7 @@ import { TerminalWorkspace, type TerminalLayoutNode, type TerminalSplitDirection
 import { Button } from "@scoplen/ui";
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { commands as applicationCommands, events } from "./ipc/bindings";
 import { useI18n } from "./i18n";
 import type {
   AppInfo,
@@ -99,6 +100,31 @@ export function Shell({
   const setActiveTab = (id: string) => workspace.setActiveTab(id === "hosts" ? null : id);
   const [states, setStates] = useState<Record<string, SessionState>>({});
   const [settingsSection, setSettingsSection] = useState<SettingsSection>("appearance");
+  const [setupRequest, setSetupRequest] = useState(0);
+  const setupSequence = useRef(0);
+  useEffect(() => {
+    if (!isTauri() || !profileGeneration) return;
+    let active = true;
+    let received = false;
+    const reveal = () => {
+      if (!active) return;
+      received = true;
+      setSettingsSection("personal");
+      setView("settings");
+      setSetupRequest(++setupSequence.current);
+    };
+    const subscription = events.registrationSetupOpened.listen(reveal);
+    void subscription
+      .then(() => applicationCommands.registrationSetupPending())
+      .then((pending) => {
+        if (pending && !received) reveal();
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+      void subscription.then((unlisten) => unlisten()).catch(() => undefined);
+    };
+  }, [profileGeneration]);
   const inventory = useMemo(() => createInventoryApi(commands, profileGeneration), [commands, profileGeneration]);
   const forwards = useForwards();
   const closeControllers = useRef(new Map<string, (discard?: boolean) => Promise<boolean>>());
@@ -418,6 +444,7 @@ export function Shell({
                 status={status}
                 onStatus={onStatus}
                 section={settingsSection}
+                setupRequest={setupRequest}
                 onConnect={(target) => openSession(target, target.profileId)}
               />
             </InventoryContext.Provider>
