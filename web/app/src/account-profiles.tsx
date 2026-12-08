@@ -221,6 +221,10 @@ export function AccountError({ code }: { code: string }) {
   const { t } = useI18n();
   const known = [
     "invalidInput",
+    "setupFile",
+    "setupExpired",
+    "setupRequired",
+    "setupMismatch",
     "busy",
     "profileChanged",
     "profileChanging",

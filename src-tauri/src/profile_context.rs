@@ -5,7 +5,7 @@ use std::sync::{Arc, Condvar, Mutex};
 
 use scoplen_client_core::{
     local_data::{LocalData, LocalDataError},
-    personal_server::{PersonalSyncRuntime, RegistrationCancellation},
+    personal_server::{PersonalSyncRuntime, RegistrationCancellation, RegistrationSetup},
     profiles::{AccountProfiles, ProfileLease},
     store::{Store, Subscription},
 };
@@ -62,6 +62,7 @@ struct State {
     active: usize,
     switching: bool,
     registration: Option<(String, RegistrationCancellation, Arc<std::sync::atomic::AtomicBool>)>,
+    registration_setup: Option<SelectedRegistrationSetup>,
     stopped_tickets: std::collections::VecDeque<String>,
 }
 
@@ -188,6 +189,7 @@ impl NativeProfiles {
             return Err("profileChanged".into());
         }
         state.switching = true;
+        state.registration_setup = None;
         if let Some((ticket, cancellation, stopped)) = &state.registration
             && keep_ticket != Some(ticket.as_str())
         {
@@ -234,7 +236,27 @@ impl NativeProfiles {
         {
             stopped.store(true, std::sync::atomic::Ordering::Release);
             cancellation.cancel();
+            state.registration_setup = None;
         }
+        if ticket.is_none() {
+            state.registration_setup = None;
+        }
+    }
+
+    pub(crate) fn clear_registration_setup(
+        &self,
+        generation: &str,
+        operation_id: Option<uuid::Uuid>,
+    ) -> Result<(), String> {
+        let mut state = self.state.lock().map_err(|_| "profileUnavailable")?;
+        if state
+            .registration_setup
+            .as_ref()
+            .is_some_and(|setup| setup.matches(generation, operation_id))
+        {
+            state.registration_setup = None;
+        }
+        Ok(())
     }
 
     pub(crate) fn register_operation(
@@ -393,6 +415,19 @@ pub(crate) struct RegistrationRun {
     stopped: Arc<std::sync::atomic::AtomicBool>,
 }
 
+pub(crate) struct SelectedRegistrationSetup {
+    pub(crate) generation: String,
+    pub(crate) operation_id: Option<uuid::Uuid>,
+    pub(crate) setup: RegistrationSetup,
+    pub(crate) replace: bool,
+}
+
+impl SelectedRegistrationSetup {
+    fn matches(&self, generation: &str, operation_id: Option<uuid::Uuid>) -> bool {
+        self.generation == generation && self.operation_id == operation_id
+    }
+}
+
 impl RegistrationRun {
     pub(crate) fn check(&self) -> Result<(), String> {
         if self.stopped.load(std::sync::atomic::Ordering::Acquire) {
@@ -400,6 +435,23 @@ impl RegistrationRun {
         } else {
             Ok(())
         }
+    }
+
+    pub(crate) fn remember_setup(&self, setup: SelectedRegistrationSetup) -> Result<(), String> {
+        let mut state = self.owner.state.lock().map_err(|_| "profileUnavailable")?;
+        self.check()?;
+        state.registration_setup = Some(setup);
+        Ok(())
+    }
+
+    pub(crate) fn take_setup(
+        &self,
+        generation: &str,
+        operation_id: Option<uuid::Uuid>,
+    ) -> Result<Option<SelectedRegistrationSetup>, String> {
+        let mut state = self.owner.state.lock().map_err(|_| "profileUnavailable")?;
+        self.check()?;
+        Ok(state.registration_setup.take_if(|setup| setup.matches(generation, operation_id)))
     }
 }
 
