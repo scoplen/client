@@ -472,6 +472,7 @@ fn prepare(
             dispatch_generation: 0,
             unchanged_generation: 0,
             retry_not_before_ms: 0,
+            setup_grant_id: None,
         },
         snapshot: response.snapshot,
         token: response.admission_token,

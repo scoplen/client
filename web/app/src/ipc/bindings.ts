@@ -30,9 +30,20 @@ export function makeCommands(__TAURI_INVOKE: typeof import("@tauri-apps/api/core
 	recoveryConfirmed: boolean,
 	/**  Trusted retry deadline as decimal Unix milliseconds. */
 	retryNotBeforeMs: string | null,
+	/**  A fresh Submit or Retry requires the matching native setup selection. */
+	setupRequired: boolean,
 } | null, string>(__TAURI_INVOKE("registration_status")),
+	/**  Open the native picker and retain one operation-scoped setup file in Rust. */
+	chooseRegistrationSetup: (ticket: string, operationId: string | null, replace: boolean) => typedError<{
+	/**  Exact canonical native deployment address. */
+	origin: string,
+	/**  Grant expiry as decimal Unix milliseconds. */
+	expiresAtMs: string,
+} | null, string>(__TAURI_INVOKE("choose_registration_setup", { ticket, operationId, replace })),
+	/**  Forget one transient selection; any pending historical registration remains available. */
+	clearRegistrationSetup: (operationId: string | null) => typedError<null, string>(__TAURI_INVOKE("clear_registration_setup", { operationId })),
 	/**  Derive real password material and save an independent pending registration in Rust. */
-	prepareAccountRegistration: (ticket: string, origin: string, username: string, deviceName: string, password: string) => typedError<RegistrationView, string>(__TAURI_INVOKE("prepare_account_registration", { ticket, origin, username, deviceName, password })),
+	prepareAccountRegistration: (ticket: string, origin: string, username: string, deviceName: string, password: string, useSetup: boolean) => typedError<RegistrationView, string>(__TAURI_INVOKE("prepare_account_registration", { ticket, origin, username, deviceName, password, useSetup })),
 	/**  Export the recovery key to a new native file without returning its key or path. */
 	saveRegistrationRecovery: (operationId: string, ticket: string) => typedError<{
 	/**  Safe explicit next action. */
@@ -49,11 +60,13 @@ export function makeCommands(__TAURI_INVOKE: typeof import("@tauri-apps/api/core
 	recoveryConfirmed: boolean,
 	/**  Trusted retry deadline as decimal Unix milliseconds. */
 	retryNotBeforeMs: string | null,
+	/**  A fresh Submit or Retry requires the matching native setup selection. */
+	setupRequired: boolean,
 } | null, string>(__TAURI_INVOKE("save_registration_recovery", { operationId, ticket })),
 	/**  Record explicit safe-storage confirmation for the original recovery key. */
 	confirmRegistrationRecovery: (operationId: string) => typedError<RegistrationView, string>(__TAURI_INVOKE("confirm_registration_recovery", { operationId })),
 	/**  Submit, exactly confirm, or explicitly retry the captured original registration. */
-	exchangeAccountRegistration: (ticket: string, operationId: string, intent: RegistrationIntent) => typedError<RegistrationView, string>(__TAURI_INVOKE("exchange_account_registration", { ticket, operationId, intent })),
+	exchangeAccountRegistration: (ticket: string, operationId: string, intent: RegistrationIntent, useSetup: boolean) => typedError<RegistrationView, string>(__TAURI_INVOKE("exchange_account_registration", { ticket, operationId, intent, useSetup })),
 	/**  Stops only the captured exchange; it never discards a possibly committed registration. */
 	stopAccountOperation: (ticket: string) => __TAURI_INVOKE<void>("stop_account_operation", { ticket }),
 	/**  Discard only a safe, never-dispatched registration preparation. */
@@ -2607,6 +2620,14 @@ export type RegistrationIntent =
 /**  Explicitly retry only after a trusted unchanged result. */
 "retry";
 
+/**  The public values the person reviews before using the selected setup file. */
+export type RegistrationSetupView = {
+	/**  Exact canonical native deployment address. */
+	origin: string,
+	/**  Grant expiry as decimal Unix milliseconds. */
+	expiresAtMs: string,
+};
+
 /**  Explicit next action for one retained registration. */
 export type RegistrationStep =
 /**  Recovery export and safe-storage confirmation are still required. */
@@ -2636,6 +2657,8 @@ export type RegistrationView = {
 	recoveryConfirmed: boolean,
 	/**  Trusted retry deadline as decimal Unix milliseconds. */
 	retryNotBeforeMs: string | null,
+	/**  A fresh Submit or Retry requires the matching native setup selection. */
+	setupRequired: boolean,
 };
 
 /**  One bounded listing from the current authenticated SSH connection. */

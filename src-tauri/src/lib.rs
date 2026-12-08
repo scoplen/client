@@ -58,6 +58,8 @@ pub fn ipc() -> Builder<tauri::Wry> {
             commands::shell_ready,
             account_registration::account_profiles_snapshot,
             account_registration::registration_status,
+            account_registration::choose_registration_setup,
+            account_registration::clear_registration_setup,
             account_registration::prepare_account_registration,
             account_registration::save_registration_recovery,
             account_registration::confirm_registration_recovery,

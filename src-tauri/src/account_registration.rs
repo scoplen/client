@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Native registration intents. Secret material and recovery export stay in Rust.
 
-use crate::profile_context::{NativeProfiles, ProfileRequest, ProfileSnapshot};
+use crate::profile_context::{
+    NativeProfiles, ProfileRequest, ProfileSnapshot, SelectedRegistrationSetup,
+};
 use scoplen_client_core::personal_server::{
-    PersonalServer, RegistrationAction, RegistrationError, RegistrationPhase, RegistrationStatus,
+    PersonalServer, RegistrationAction, RegistrationError, RegistrationPhase, RegistrationSetup,
+    RegistrationStatus,
 };
 use scoplen_crypto::SecretVec;
 use serde::{Deserialize, Serialize};
@@ -45,6 +48,8 @@ pub struct RegistrationView {
     pub recovery_confirmed: bool,
     /// Trusted retry deadline as decimal Unix milliseconds.
     pub retry_not_before_ms: Option<String>,
+    /// A fresh Submit or Retry requires the matching native setup selection.
+    pub setup_required: bool,
 }
 
 impl From<RegistrationStatus> for RegistrationView {
@@ -63,6 +68,7 @@ impl From<RegistrationStatus> for RegistrationView {
             recovery_saved: status.recovery_saved,
             recovery_confirmed: status.recovery_confirmed,
             retry_not_before_ms: status.retry_not_before_ms.map(|value| value.to_string()),
+            setup_required: status.setup_required,
         }
     }
 }
@@ -71,6 +77,10 @@ fn failure(error: RegistrationError) -> String {
     use RegistrationError::*;
     match error {
         InvalidInput => "invalidInput",
+        SetupFile => "setupFile",
+        SetupExpired => "setupExpired",
+        SetupRequired => "setupRequired",
+        SetupMismatch => "setupMismatch",
         Busy => "busy",
         ContextChanged => "profileChanged",
         ExistingProfile => "existingProfile",
@@ -126,9 +136,79 @@ pub async fn registration_status(
     .map_err(|_| "storage")?
 }
 
+#[derive(Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+/// The public values the person reviews before using the selected setup file.
+pub struct RegistrationSetupView {
+    /// Exact canonical native deployment address.
+    pub origin: String,
+    /// Grant expiry as decimal Unix milliseconds.
+    pub expires_at_ms: String,
+}
+
+/// Open the native picker and retain one operation-scoped setup file in Rust.
+#[tauri::command]
+#[specta::specta]
+pub async fn choose_registration_setup(
+    app: tauri::AppHandle,
+    context: ProfileRequest,
+    ticket: String,
+    operation_id: Option<String>,
+    replace: bool,
+) -> Result<Option<RegistrationSetupView>, String> {
+    let operation_id = operation_id.as_deref().map(operation).transpose()?;
+    let run = context.owner.register_operation(ticket)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri_plugin_dialog::DialogExt as _;
+
+        run.check()?;
+        let local = context.get().map_err(|_| "profileChanged")?;
+        let store = context.store().ok_or("profileChanged")?;
+        let Some(path) = app
+            .dialog()
+            .file()
+            .add_filter("Scoplen setup", &["scoplen-setup"])
+            .blocking_pick_file()
+        else {
+            return Ok(None);
+        };
+        run.check()?;
+        let path = path.into_path().map_err(|_| "setupFile")?;
+        let setup = RegistrationSetup::read(&path).map_err(failure)?;
+        app.state::<PersonalServer>()
+            .review_registration_setup(&local, &store, operation_id, &setup, replace)
+            .map_err(failure)?;
+        let view = RegistrationSetupView {
+            origin: setup.origin().into(),
+            expires_at_ms: setup.expires_at_ms().to_string(),
+        };
+        run.remember_setup(SelectedRegistrationSetup {
+            generation: context.generation(),
+            operation_id,
+            setup,
+            replace,
+        })?;
+        Ok(Some(view))
+    })
+    .await
+    .map_err(|_| "setupFile")?
+}
+
+/// Forget one transient selection; any pending historical registration remains available.
+#[tauri::command]
+#[specta::specta]
+pub fn clear_registration_setup(
+    context: ProfileRequest,
+    operation_id: Option<String>,
+) -> Result<(), String> {
+    let operation_id = operation_id.as_deref().map(operation).transpose()?;
+    context.owner.clear_registration_setup(&context.generation(), operation_id)
+}
+
 /// Derive real password material and save an independent pending registration in Rust.
 #[tauri::command]
 #[specta::specta]
+#[allow(clippy::too_many_arguments)]
 pub async fn prepare_account_registration(
     app: tauri::AppHandle,
     context: ProfileRequest,
@@ -137,6 +217,7 @@ pub async fn prepare_account_registration(
     username: String,
     device_name: String,
     password: String,
+    use_setup: bool,
 ) -> Result<RegistrationView, String> {
     let password = SecretVec::new(password.into_bytes());
     let run = context.owner.register_operation(ticket)?;
@@ -144,13 +225,30 @@ pub async fn prepare_account_registration(
         run.check()?;
         let local = context.get().map_err(|_| "profileChanged")?;
         let store = context.store().ok_or("profileChanged")?;
-        let result = app
-            .state::<PersonalServer>()
-            .prepare_registration(&local, &store, &origin, &username, &device_name, password)
-            .map(Into::into)
-            .map_err(failure);
+        let selected = run.take_setup(&context.generation(), None)?;
+        let selected = if use_setup { Some(selected.ok_or("setupRequired")?) } else { None };
+        let server = app.state::<PersonalServer>();
+        let result = if let Some(selected) = &selected {
+            if selected.setup.origin() != origin {
+                return Err("setupMismatch".into());
+            }
+            server.prepare_registration_with_setup(
+                &local,
+                &store,
+                &selected.setup,
+                &username,
+                &device_name,
+                password,
+            )
+        } else {
+            server.prepare_registration(&local, &store, &origin, &username, &device_name, password)
+        };
         run.check()?;
-        result
+        if let Some(mut selected) = selected {
+            selected.operation_id = result.as_ref().ok().map(|status| status.operation_id);
+            run.remember_setup(selected)?;
+        }
+        result.map(Into::into).map_err(failure)
     })
     .await
     .map_err(|_| "storage")?
@@ -229,6 +327,7 @@ pub async fn exchange_account_registration(
     ticket: String,
     operation_id: String,
     intent: RegistrationIntent,
+    use_setup: bool,
 ) -> Result<RegistrationView, String> {
     let run = context.owner.register_operation(ticket)?;
     let local = context.get().map_err(|_| "profileChanged")?;
@@ -238,11 +337,26 @@ pub async fn exchange_account_registration(
         RegistrationIntent::Confirm => RegistrationAction::Confirm,
         RegistrationIntent::Retry => RegistrationAction::Retry,
     };
-    app.state::<PersonalServer>()
-        .exchange_registration(&local, store, operation(&operation_id)?, action, &run.cancellation)
-        .await
-        .map(Into::into)
-        .map_err(failure)
+    let operation_id = operation(&operation_id)?;
+    let selected = run.take_setup(&context.generation(), Some(operation_id))?;
+    let server = app.state::<PersonalServer>();
+    let result = if use_setup && action != RegistrationAction::Confirm {
+        let selected = selected.ok_or("setupRequired")?;
+        server
+            .exchange_registration_with_setup(
+                &local,
+                store,
+                operation_id,
+                action,
+                &selected.setup,
+                selected.replace,
+                &run.cancellation,
+            )
+            .await
+    } else {
+        server.exchange_registration(&local, store, operation_id, action, &run.cancellation).await
+    };
+    result.map(Into::into).map_err(failure)
 }
 
 /// Stops only the captured exchange; it never discards a possibly committed registration.
@@ -266,7 +380,8 @@ pub async fn discard_registration_preparation(
         let store = context.store().ok_or("profileChanged")?;
         app.state::<PersonalServer>()
             .cancel_registration(&local, &store, operation_id)
-            .map_err(failure)
+            .map_err(failure)?;
+        context.owner.clear_registration_setup(&context.generation(), Some(operation_id))
     })
     .await
     .map_err(|_| "storage")?

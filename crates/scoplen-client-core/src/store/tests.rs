@@ -109,6 +109,7 @@ fn registration_dispatch_migration_retains_legacy_prepared_unknown_and_committed
         assert_eq!(record.dispatch_generation, i64::from(phase > 0));
         assert_eq!(record.unchanged_generation, 0);
         assert_eq!(record.retry_not_before_ms, 0);
+        assert_eq!(record.setup_grant_id, None);
         assert_eq!(record.payload.as_bytes(), b"original");
         assert_eq!(record.private_material.as_bytes(), [9; 225]);
         assert_eq!(

@@ -113,6 +113,7 @@ impl PersonalServer {
                     dispatch_generation: 1,
                     unchanged_generation: 0,
                     retry_not_before_ms: 0,
+                    setup_grant_id: None,
                 };
                 let payload = verify(&historical)?;
                 if payload.operation_id != operation_id

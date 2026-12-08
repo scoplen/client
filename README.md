@@ -736,6 +736,16 @@ reuses another Device, or overwrites an existing local Account profile. Invitati
 invitation replacement, and device pairing have been retired.
 An unfinished old setup is preserved and cannot resume its retired entry protocol.
 
+For first registration with a `.scoplen-setup` file, select **Choose setup file…** in
+**Create account** and review the Personal server URL and expiry before preparing the
+account. Continue with the ordinary recovery-key save and explicit Submit. Scoplen
+keeps the grant secret in Rust memory. The encrypted local preparation keeps the
+grant ID with the original operation. After a restart or a trusted unchanged result,
+choose the original file for Submit or Retry. Use **Replace setup file…** to choose
+a new file for the same server when Submit or Retry is available. **Confirm original
+result** uses the original native keys and works when the file is unavailable. Keep
+the setup file private until registration is confirmed.
+
 In an installed Account, Settings -> Personal account -> Change account password
 verifies the current password, saves one encrypted replacement, then requires an
 explicit Change password action. Equivalent normalized passwords are rejected
@@ -995,7 +1005,10 @@ The `plystra/cloud` acceptance runner at `acceptance/run.ps1` controls disposabl
 hosted Personal acceptance. For the native test, set
 `SCOPLEN_LIVE_HOSTED_PERSONAL_FIXTURE` to its private JSON file. The file supplies
 `origin` for the loopback HTTPS deployment, a `ca_certificate` path, and `grants`
-with two `{id, secret}` entries. Grant secrets use unpadded base64url. The native
+with two `{id, secret}` entries. Grant secrets use unpadded base64url. To test
+browser downloads, use `setup_files` with two paths inside the private fixture
+directory and omit `grants`. For a mixed fixture, use `null` opposite each file
+or inline grant so every position has one source. The native
 test publishes `registrations.json` with the two grant and Account IDs. After
 checking the receipts and stopping the hosting service, the controller publishes
 `continue` with a trailing newline.

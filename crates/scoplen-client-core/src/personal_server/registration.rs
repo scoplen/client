@@ -29,7 +29,9 @@ use crate::{
 
 pub(in crate::personal_server) mod http;
 pub(in crate::personal_server) mod install;
+mod setup;
 pub use http::{HostedRegistrationGrant, RegistrationAction, RegistrationCancellation};
+pub use setup::RegistrationSetup;
 
 // Process-wide, fail-fast admission also covers separate PersonalServer instances. A caller
 // runs these synchronous preparation methods on its blocking worker, never on the renderer.
@@ -79,6 +81,8 @@ pub struct RegistrationStatus {
     pub dispatch_generation: u64,
     /// Earliest time for an explicit retry after a trusted rate response, in Unix milliseconds.
     pub retry_not_before_ms: Option<u64>,
+    /// Submit and Retry require the registration's native setup file.
+    pub setup_required: bool,
 }
 
 /// Input-free preparation failures; never include passwords, filesystem paths, or crypto details.
@@ -98,6 +102,20 @@ pub enum RegistrationError {
     /// Canonical origin, username, password, or device name is invalid.
     #[error("Check the server address, username, account password, and device name.")]
     InvalidInput,
+    /// The selected setup file was not readable or had invalid contents.
+    #[error("Choose a valid .scoplen-setup file for first registration.")]
+    SetupFile,
+    /// The selected setup grant is past its expiry.
+    #[error("This setup file has expired. Request a new file for the same server.")]
+    SetupExpired,
+    /// A matching file must be explicitly selected before sending a new Submit.
+    #[error("Choose the setup file before submitting this registration.")]
+    SetupRequired,
+    /// The file targets another server or requires the explicit replacement intent.
+    #[error(
+        "Choose the original setup file or explicitly replace it with one for the same server."
+    )]
+    SetupMismatch,
     /// Local keys, signatures, or artifacts could not be generated or verified.
     #[error("The registration keys could not be prepared or verified. Existing data was retained.")]
     Identity,
@@ -192,6 +210,44 @@ impl PersonalServer {
         device_name: &str,
         password: SecretVec,
     ) -> Result<RegistrationStatus, RegistrationError> {
+        self.prepare_registration_inner(local, store, origin, username, device_name, password, None)
+    }
+
+    /// Prepare an independent first Account using the selected native setup file.
+    ///
+    /// # Errors
+    /// Rejects an expired setup or any ordinary registration preparation failure.
+    pub fn prepare_registration_with_setup(
+        &self,
+        local: &LocalData,
+        store: &Arc<Store>,
+        setup: &RegistrationSetup,
+        username: &str,
+        device_name: &str,
+        password: SecretVec,
+    ) -> Result<RegistrationStatus, RegistrationError> {
+        self.prepare_registration_inner(
+            local,
+            store,
+            setup.origin(),
+            username,
+            device_name,
+            password,
+            Some(setup),
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn prepare_registration_inner(
+        &self,
+        local: &LocalData,
+        store: &Arc<Store>,
+        origin: &str,
+        username: &str,
+        device_name: &str,
+        password: SecretVec,
+        setup: Option<&RegistrationSetup>,
+    ) -> Result<RegistrationStatus, RegistrationError> {
         let _operation = self.operation.try_lock().map_err(|_| RegistrationError::Busy)?;
         let _derivation = PASSWORD_DERIVATION.try_acquire().map_err(|_| RegistrationError::Busy)?;
         current(local, store, || {
@@ -207,10 +263,17 @@ impl PersonalServer {
         {
             return Err(RegistrationError::InvalidInput);
         }
-        let record = prepare(origin, username, device_name, password)?;
+        if let Some(setup) = setup {
+            setup.check_expiry()?;
+        }
+        let mut record = prepare(origin, username, device_name, password)?;
         current(local, store, || {
             if !store.registration_available().map_err(storage)? {
                 return Err(RegistrationError::ExistingProfile);
+            }
+            if let Some(setup) = setup {
+                setup.check_expiry()?;
+                record.setup_grant_id = Some(setup.grant_id());
             }
             store.insert_registration(&record).map_err(storage)?;
             status(&record)
@@ -264,7 +327,14 @@ impl PersonalServer {
                 display.as_str(),
             ));
             save_file(path, contents.as_bytes())?;
-            changed(store.update_registration(&record, true, record.recovery_confirmed, 0, None))?;
+            changed(store.update_registration(
+                &record,
+                true,
+                record.recovery_confirmed,
+                0,
+                None,
+                record.setup_grant_id,
+            ))?;
             record.recovery_saved = true;
             status(&record)
         })
@@ -290,7 +360,14 @@ impl PersonalServer {
             if !record.recovery_saved {
                 return Err(RegistrationError::RecoveryRequired);
             }
-            changed(store.update_registration(&record, true, true, 0, None))?;
+            changed(store.update_registration(
+                &record,
+                true,
+                true,
+                0,
+                None,
+                record.setup_grant_id,
+            ))?;
             record.recovery_confirmed = true;
             status(&record)
         })
@@ -310,6 +387,9 @@ impl PersonalServer {
     ) -> Result<AccountRequestChallengeRequest, RegistrationError> {
         current(local, store, || {
             let record = record(store, operation_id)?;
+            if record.phase == 0 && record.setup_grant_id.is_some() {
+                return Err(RegistrationError::SetupRequired);
+            }
             challenge(&record)
         })
     }
@@ -332,7 +412,7 @@ impl PersonalServer {
         let _operation = self.operation.try_lock().map_err(|_| RegistrationError::Busy)?;
         current(local, store, || {
             let record = record(store, requested.operation_id)?;
-            request_for(store, &record, requested, response, false)
+            request_for(store, &record, requested, response, false, None)
         })
     }
 
@@ -397,7 +477,14 @@ fn confirm_record(
         )
         .map_err(|_| RegistrationError::InvalidResponse)?;
     let encoded = SecretVec::new(confirmation.to_json().map_err(identity)?);
-    changed(store.update_registration(&record, true, true, 2, Some(encoded.as_bytes())))?;
+    changed(store.update_registration(
+        &record,
+        true,
+        true,
+        2,
+        Some(encoded.as_bytes()),
+        record.setup_grant_id,
+    ))?;
     record.phase = 2;
     record.confirmation = Some(encoded);
     status(&record)
@@ -444,6 +531,7 @@ fn status(record: &RegistrationRecord) -> Result<RegistrationStatus, Registratio
         dispatch_generation: record.dispatch_generation as u64,
         retry_not_before_ms: (record.retry_not_before_ms > 0)
             .then_some(record.retry_not_before_ms as u64),
+        setup_required: record.setup_grant_id.is_some(),
     })
 }
 
@@ -472,6 +560,7 @@ fn request_for(
     requested: &AccountRequestChallengeRequest,
     response: AccountRequestChallengeResponse,
     retry: bool,
+    setup_grant_id: Option<[u8; 16]>,
 ) -> Result<AccountRegistrationRequest, RegistrationError> {
     let mut expected = challenge(record)?;
     if retry {
@@ -480,6 +569,12 @@ fn request_for(
     }
     if &expected != requested || response.expires_at_ms <= now_ms()? {
         return Err(RegistrationError::InvalidResponse);
+    }
+    if requested.intent == AccountRequestIntent::Submit
+        && record.setup_grant_id.is_some()
+        && setup_grant_id.is_none()
+    {
+        return Err(RegistrationError::SetupRequired);
     }
     let payload = verify(record)?;
     let secrets = Secrets::parse(&record.private_material).map_err(identity)?;
@@ -508,7 +603,7 @@ fn request_for(
     };
     request.verify_proof(&payload.origin).map_err(identity)?;
     if requested.intent == AccountRequestIntent::Submit {
-        changed(store.update_registration(record, true, true, 1, None))?;
+        changed(store.update_registration(record, true, true, 1, None, setup_grant_id))?;
     }
     Ok(request)
 }
@@ -639,6 +734,7 @@ fn prepare(
         dispatch_generation: 0,
         unchanged_generation: 0,
         retry_not_before_ms: 0,
+        setup_grant_id: None,
     };
     verify(&record)?;
     Ok(record)
@@ -657,6 +753,10 @@ fn verify(record: &RegistrationRecord) -> Result<AccountRegistrationPayload, Reg
         || record.unchanged_generation > record.dispatch_generation
         || record.retry_not_before_ms < 0
         || (record.phase == 0) != (record.dispatch_generation == 0)
+        || record.setup_grant_id.is_some_and(|bytes| {
+            let id = Uuid::from_bytes(bytes);
+            id.get_version_num() != 7 || id.get_variant() != uuid::Variant::RFC4122
+        })
     {
         return Err(RegistrationError::Identity);
     }

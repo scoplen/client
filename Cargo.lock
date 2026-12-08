@@ -3925,7 +3925,7 @@ dependencies = [
 [[package]]
 name = "pageant"
 version = "0.2.2"
-source = "git+https://github.com/scoplen/proto.git?rev=187b6c6d78244a7f2c0b9a60b0272b9938a9943e#187b6c6d78244a7f2c0b9a60b0272b9938a9943e"
+source = "git+https://github.com/scoplen/proto.git?rev=be12fcdf246f1cab4602e65e495f7bc123d62e7a#be12fcdf246f1cab4602e65e495f7bc123d62e7a"
 dependencies = [
  "base16ct",
  "byteorder",
@@ -5201,7 +5201,7 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 [[package]]
 name = "scoplen-api"
 version = "0.1.0"
-source = "git+https://github.com/scoplen/proto.git?rev=187b6c6d78244a7f2c0b9a60b0272b9938a9943e#187b6c6d78244a7f2c0b9a60b0272b9938a9943e"
+source = "git+https://github.com/scoplen/proto.git?rev=be12fcdf246f1cab4602e65e495f7bc123d62e7a#be12fcdf246f1cab4602e65e495f7bc123d62e7a"
 dependencies = [
  "base64 0.22.1",
  "cedar-policy",
@@ -5307,7 +5307,7 @@ dependencies = [
 [[package]]
 name = "scoplen-crypto"
 version = "0.1.0"
-source = "git+https://github.com/scoplen/proto.git?rev=187b6c6d78244a7f2c0b9a60b0272b9938a9943e#187b6c6d78244a7f2c0b9a60b0272b9938a9943e"
+source = "git+https://github.com/scoplen/proto.git?rev=be12fcdf246f1cab4602e65e495f7bc123d62e7a#be12fcdf246f1cab4602e65e495f7bc123d62e7a"
 dependencies = [
  "age",
  "argon2 0.5.3",
@@ -5334,7 +5334,7 @@ dependencies = [
 [[package]]
 name = "scoplen-model"
 version = "0.1.0"
-source = "git+https://github.com/scoplen/proto.git?rev=187b6c6d78244a7f2c0b9a60b0272b9938a9943e#187b6c6d78244a7f2c0b9a60b0272b9938a9943e"
+source = "git+https://github.com/scoplen/proto.git?rev=be12fcdf246f1cab4602e65e495f7bc123d62e7a#be12fcdf246f1cab4602e65e495f7bc123d62e7a"
 dependencies = [
  "base64 0.22.1",
  "serde",
@@ -5352,7 +5352,7 @@ version = "0.1.0"
 [[package]]
 name = "scoplen-ssh"
 version = "0.1.0"
-source = "git+https://github.com/scoplen/proto.git?rev=187b6c6d78244a7f2c0b9a60b0272b9938a9943e#187b6c6d78244a7f2c0b9a60b0272b9938a9943e"
+source = "git+https://github.com/scoplen/proto.git?rev=be12fcdf246f1cab4602e65e495f7bc123d62e7a#be12fcdf246f1cab4602e65e495f7bc123d62e7a"
 dependencies = [
  "pageant",
  "russh",
@@ -5973,7 +5973,7 @@ dependencies = [
 [[package]]
 name = "ssh-key"
 version = "0.7.0-rc.11"
-source = "git+https://github.com/scoplen/proto.git?rev=187b6c6d78244a7f2c0b9a60b0272b9938a9943e#187b6c6d78244a7f2c0b9a60b0272b9938a9943e"
+source = "git+https://github.com/scoplen/proto.git?rev=be12fcdf246f1cab4602e65e495f7bc123d62e7a#be12fcdf246f1cab4602e65e495f7bc123d62e7a"
 dependencies = [
  "argon2 0.6.0",
  "bcrypt-pbkdf",

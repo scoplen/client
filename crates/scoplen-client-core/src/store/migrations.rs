@@ -1009,4 +1009,14 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     r#"
     ALTER TABLE session_history ADD COLUMN owner_slot INTEGER CHECK(owner_slot IS NULL OR owner_slot >= 0);
     "#,
+    // 31: retain only the non-secret setup grant identity with the original registration.
+    r#"
+    ALTER TABLE personal_registration ADD COLUMN setup_grant_id BLOB
+        CHECK (setup_grant_id IS NULL OR length(setup_grant_id)=16);
+    CREATE TRIGGER personal_registration_setup_binding BEFORE UPDATE ON personal_registration
+    WHEN NEW.setup_grant_id IS NOT OLD.setup_grant_id AND (
+        NEW.setup_grant_id IS NULL OR NEW.phase!=1
+        OR NEW.dispatch_generation!=OLD.dispatch_generation+1)
+    BEGIN SELECT RAISE(ABORT,'Registration setup can change only with a new dispatch'); END;
+    "#,
 ];

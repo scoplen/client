@@ -119,6 +119,7 @@ impl PersonalServer {
                     dispatch_generation: 1,
                     unchanged_generation: 0,
                     retry_not_before_ms: 0,
+                    setup_grant_id: None,
                 };
                 AccountCommittedConfirmation::from_json(provenance.confirmation.as_bytes())
                     .map_err(|_| AccountProfileError::Verification)?

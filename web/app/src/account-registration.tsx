@@ -6,6 +6,7 @@ import {
   type RegistrationView,
   type PasswordSignInView,
   type RegistrationIntent,
+  type RegistrationSetupView,
 } from "./ipc/bindings";
 import { AccountError, useProfile, useProfileCommands } from "./account-profiles";
 import { useI18n } from "./i18n";
@@ -22,6 +23,8 @@ export function AccountRegistration() {
   const [failed, setFailed] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [reload, setReload] = useState(0);
+  const [manualOrigin, setManualOrigin] = useState("");
+  const [setup, setSetup] = useState<{ preview: RegistrationSetupView; operationId: string | null } | null>(null);
   const mounted = useRef(false);
   const ticket = useRef<string | null>(null);
   const form = useRef<HTMLFormElement>(null);
@@ -97,11 +100,38 @@ export function AccountRegistration() {
     if (!current || !current.reportValidity()) return;
     const value = (name: string) => (current.elements.namedItem(name) as HTMLInputElement).value;
     const input = current.elements.namedItem("password") as HTMLInputElement;
-    void run((id) => {
-      const begin = mode === "signIn" ? commands.beginPasswordSignIn : commands.prepareAccountRegistration;
-      const result = begin(id, value("origin"), value("username"), value("deviceName"), input.value);
+    const selectedSetup = mode === "registration" && setup?.operationId === null ? setup.preview : null;
+    void run(async (id) => {
+      const origin = value("origin");
+      const username = value("username");
+      const deviceName = value("deviceName");
+      const result =
+        mode === "signIn"
+          ? commands.beginPasswordSignIn(id, origin, username, deviceName, input.value)
+          : commands.prepareAccountRegistration(id, origin, username, deviceName, input.value, selectedSetup !== null);
       input.value = "";
-      return result;
+      const prepared = await result;
+      if (selectedSetup && prepared.status === "ok" && mounted.current) {
+        setSetup({ preview: selectedSetup, operationId: prepared.data.operationId });
+      }
+      return prepared;
+    });
+  };
+  const chooseSetup = (operationId: string | null, replace: boolean) => {
+    void run(async (id) => {
+      const result = await commands.chooseRegistrationSetup(id, operationId, replace);
+      if (result.status === "error") return result;
+      if (result.data && mounted.current) setSetup({ preview: result.data, operationId });
+      return { status: "ok", data: null };
+    });
+  };
+  const clearSetup = () => {
+    if (!setup) return;
+    void run(async () => {
+      const result = await commands.clearRegistrationSetup(setup.operationId);
+      if (result.status === "error") return result;
+      if (mounted.current) setSetup(null);
+      return { status: "ok", data: null };
     });
   };
   const install = () => {
@@ -124,17 +154,34 @@ export function AccountRegistration() {
   };
   const exchange = (intent: RegistrationIntent) => {
     if (!pending) return;
-    const send = mode === "signIn" ? commands.exchangePasswordSignIn : commands.exchangeAccountRegistration;
-    void run((id) => send(id, pending.operationId, intent));
+    void run((id) => {
+      if (mode === "signIn") return commands.exchangePasswordSignIn(id, pending.operationId, intent);
+      const usingSetup = intent !== "confirm" && setup?.operationId === pending.operationId;
+      if (setup?.operationId === pending.operationId) setSetup(null);
+      return commands.exchangeAccountRegistration(id, pending.operationId, intent, usingSetup);
+    });
   };
   const discard = () => {
     if (!pending) return;
     void run(async () => {
       const cancel = mode === "signIn" ? commands.discardPasswordSignIn : commands.discardRegistrationPreparation;
       const result = await cancel(pending.operationId);
+      if (result.status === "ok" && mounted.current) {
+        setSetup(null);
+        setManualOrigin("");
+      }
       return result.status === "ok" ? { status: "ok", data: null } : result;
     });
   };
+  const entrySetup = mode === "registration" && setup?.operationId === null ? setup.preview : null;
+  const pendingSetup = setup && setup.operationId === pending?.operationId ? setup.preview : null;
+  const requiresSetup =
+    mode === "registration" && pending !== null && "setupRequired" in pending && pending.setupRequired;
+  const canChoosePendingSetup =
+    requiresSetup &&
+    (pending.phase === "recoveryRequired" || pending.phase === "ready" || pending.phase === "retryAvailable");
+  const expiry = (selection: RegistrationSetupView) =>
+    t("accounts.setupExpiry", { time: new Date(Number(selection.expiresAtMs)).toLocaleString(locale) });
   if (profile?.snapshot.retainedProfile)
     return <p className="mt-4 text-sm text-muted-foreground">{t("accounts.retainedBody")}</p>;
   return (
@@ -191,8 +238,30 @@ export function AccountRegistration() {
             label={t("accounts.origin")}
             placeholder="https://"
             disabled={busy}
+            readOnly={entrySetup !== null}
+            value={entrySetup?.origin ?? manualOrigin}
+            onChange={(event) => setManualOrigin(event.currentTarget.value)}
             autoComplete="url"
           />
+          {mode === "registration" ? (
+            <div className="grid gap-2">
+              {entrySetup ? (
+                <p role="status" className="text-sm text-muted-foreground">
+                  {expiry(entrySetup)}
+                </p>
+              ) : null}
+              <div className="flex flex-wrap gap-2">
+                <Button disabled={busy} onClick={() => chooseSetup(null, false)}>
+                  {t(entrySetup ? "accounts.setupReplace" : "accounts.setupChoose")}
+                </Button>
+                {entrySetup ? (
+                  <Button variant="ghost" disabled={busy} onClick={clearSetup}>
+                    {t("accounts.setupManual")}
+                  </Button>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
           <Field
             name="username"
             required
@@ -226,7 +295,9 @@ export function AccountRegistration() {
             <Button
               disabled={busy}
               onClick={() => {
+                clearSetup();
                 form.current?.reset();
+                setManualOrigin("");
                 setOpen(false);
               }}
             >
@@ -255,6 +326,21 @@ export function AccountRegistration() {
               {t("accounts.retryAt", { time: new Date(Number(pending.retryNotBeforeMs)).toLocaleTimeString(locale) })}
             </p>
           ) : null}
+          {canChoosePendingSetup ? (
+            <div className="mt-3 grid gap-2">
+              <p role="status" className="text-sm text-muted-foreground">
+                {pendingSetup ? expiry(pendingSetup) : t("accounts.setupPending")}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button disabled={busy} onClick={() => chooseSetup(pending.operationId, false)}>
+                  {t("accounts.setupOriginal")}
+                </Button>
+                <Button disabled={busy} onClick={() => chooseSetup(pending.operationId, true)}>
+                  {t("accounts.setupReplace")}
+                </Button>
+              </div>
+            </div>
+          ) : null}
           <div className="mt-4 flex flex-wrap gap-3">
             {pending.phase === "recoveryRequired" ? (
               <>
@@ -276,7 +362,11 @@ export function AccountRegistration() {
               </>
             ) : null}
             {pending.phase === "ready" ? (
-              <Button variant="primary" disabled={busy} onClick={() => exchange("submit")}>
+              <Button
+                variant="primary"
+                disabled={busy || (requiresSetup && !pendingSetup)}
+                onClick={() => exchange("submit")}
+              >
                 {t(mode === "signIn" ? "accounts.signIn.submit" : "accounts.submit")}
               </Button>
             ) : null}
@@ -286,7 +376,11 @@ export function AccountRegistration() {
               </Button>
             ) : null}
             {pending.phase === "retryAvailable" ? (
-              <Button variant="primary" disabled={busy} onClick={() => exchange("retry")}>
+              <Button
+                variant="primary"
+                disabled={busy || (requiresSetup && !pendingSetup)}
+                onClick={() => exchange("retry")}
+              >
                 {t(mode === "signIn" ? "accounts.signIn.retry" : "accounts.retry")}
               </Button>
             ) : null}

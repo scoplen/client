@@ -30,8 +30,8 @@ pub enum RegistrationAction {
 /// The caller obtains it through an authorized handoff and may keep it in
 /// native memory for an explicit retry. The exchange never persists the secret.
 pub struct HostedRegistrationGrant {
-    origin: String,
-    grant_id: Uuid,
+    pub(super) origin: String,
+    pub(super) grant_id: Uuid,
     grant_secret: SecretVec,
 }
 
@@ -126,7 +126,37 @@ impl PersonalServer {
             store,
             operation_id,
             action,
-            Some(grant),
+            Some((grant, false)),
+            cancellation,
+        )
+        .await
+    }
+
+    /// Submit or retry using the selected setup file and the explicit replacement intent.
+    ///
+    /// # Errors
+    /// Rejects expired or mismatched setup, unsafe replacement and native exchange failures.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn exchange_registration_with_setup(
+        &self,
+        local: &LocalData,
+        store: Arc<Store>,
+        operation_id: Uuid,
+        action: RegistrationAction,
+        setup: &RegistrationSetup,
+        replace: bool,
+        cancellation: &RegistrationCancellation,
+    ) -> Result<RegistrationStatus, RegistrationError> {
+        if action == RegistrationAction::Confirm {
+            return Err(RegistrationError::InvalidInput);
+        }
+        setup.check_expiry()?;
+        self.exchange_registration_inner(
+            local,
+            store,
+            operation_id,
+            action,
+            Some((&setup.grant, replace)),
             cancellation,
         )
         .await
@@ -138,7 +168,7 @@ impl PersonalServer {
         store: Arc<Store>,
         operation_id: Uuid,
         action: RegistrationAction,
-        grant: Option<&HostedRegistrationGrant>,
+        grant: Option<(&HostedRegistrationGrant, bool)>,
         cancellation: &RegistrationCancellation,
     ) -> Result<RegistrationStatus, RegistrationError> {
         let _operation = self.operation.try_lock().map_err(|_| RegistrationError::Busy)?;
@@ -167,13 +197,26 @@ impl PersonalServer {
             }
             _ => {}
         }
+        let grant = if let Some((grant, replace)) = grant {
+            if grant.origin != origin {
+                return Err(RegistrationError::InvalidInput);
+            }
+            if !replace
+                && original.setup_grant_id.is_some_and(|id| &id != grant.grant_id.as_bytes())
+            {
+                return Err(RegistrationError::SetupMismatch);
+            }
+            Some(grant)
+        } else {
+            if action != RegistrationAction::Confirm && original.setup_grant_id.is_some() {
+                return Err(RegistrationError::SetupRequired);
+            }
+            None
+        };
         let transport = self.transport.as_ref().map_err(|_| RegistrationError::Network)?;
         checked(local, &store, cancellation, &original, || Ok(()))?;
         let response = until_stopped(cancellation, &mut changes, async {
             if let Some(grant) = grant {
-                if grant.origin != origin {
-                    return Err(RegistrationError::InvalidInput);
-                }
                 let body = HostedRegistrationChallengeRequest {
                     grant_id: grant.grant_id,
                     grant_secret: grant.grant_secret.clone(),
@@ -210,6 +253,7 @@ impl PersonalServer {
                 &requested,
                 response,
                 action == RegistrationAction::Retry,
+                grant.map(|grant| *grant.grant_id.as_bytes()),
             )?;
             Ok((
                 SecretVec::new(request.to_json().map_err(identity)?),

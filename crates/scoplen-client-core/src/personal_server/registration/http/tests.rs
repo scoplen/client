@@ -8,7 +8,8 @@ use scoplen_api::{
     ErrorCode,
     auth::AuthRateLimitHeaders,
     hosted_personal_registration::{
-        HOSTED_PERSONAL_REGISTRATION_CHALLENGE_ROUTE, MAX_HOSTED_PERSONAL_REQUEST_BYTES,
+        HOSTED_PERSONAL_REGISTRATION_CHALLENGE_ROUTE, HostedPersonalSetupFile,
+        MAX_HOSTED_PERSONAL_REQUEST_BYTES,
     },
 };
 use scoplen_crypto::SecretBytes;
@@ -399,6 +400,10 @@ pub(in crate::personal_server) struct Fixture {
 
 impl Fixture {
     pub(in crate::personal_server) async fn new() -> Self {
+        Self::create(false).await.0
+    }
+
+    async fn create(with_setup: bool) -> (Self, Option<RegistrationSetup>) {
         let serial = TEST_SERIAL.lock().await;
         let peer = Peer::new().await;
         let server = peer.manager(Duration::from_secs(2));
@@ -406,16 +411,28 @@ impl Fixture {
         let keys = MemoryKeystore::default();
         let local = Arc::new(LocalData::start(dir.path(), Some(Box::new(keys.clone()))).unwrap());
         let store = local.store().unwrap();
-        let status = server
-            .prepare_registration(
-                &local,
-                &store,
-                &peer.origin,
-                "alice",
-                "Desktop",
-                SecretVec::new(b"a real account password".to_vec()),
+        let setup = with_setup.then(|| {
+            let document = HostedPersonalSetupFile {
+                deployment_origin: peer.origin.clone(),
+                grant_id: Uuid::now_v7(),
+                grant_secret: SecretVec::new(vec![73; 32]),
+            };
+            peer.state.lock().unwrap().hosted_grant =
+                Some((document.grant_id, document.grant_secret.clone()));
+            let path = dir.path().join("original.scoplen-setup");
+            std::fs::write(&path, document.to_json().unwrap().as_bytes()).unwrap();
+            RegistrationSetup::read(&path).unwrap()
+        });
+        let password = SecretVec::new(b"a real account password".to_vec());
+        let status = if let Some(setup) = &setup {
+            server.review_registration_setup(&local, &store, None, setup, false).unwrap();
+            server.prepare_registration_with_setup(
+                &local, &store, setup, "alice", "Desktop", password,
             )
-            .unwrap();
+        } else {
+            server.prepare_registration(&local, &store, &peer.origin, "alice", "Desktop", password)
+        }
+        .unwrap();
         server
             .save_registration_recovery(
                 &local,
@@ -425,7 +442,7 @@ impl Fixture {
             )
             .unwrap();
         server.confirm_registration_recovery(&local, &store, status.operation_id).unwrap();
-        Self { peer, server, local, store, keys, status, dir, _serial: serial }
+        (Self { peer, server, local, store, keys, status, dir, _serial: serial }, setup)
     }
 
     pub(in crate::personal_server) async fn exchange(
@@ -547,6 +564,131 @@ async fn lost_submit_response_reopens_unknown_and_only_fresh_exact_confirmation_
     assert_ne!(state.requests[0].device_proof, state.requests[1].device_proof);
     drop(state);
     f.no_authority();
+    f.peer.healthy();
+}
+
+#[tokio::test]
+async fn setup_selection_survives_restart_as_id_only_and_replaces_only_on_explicit_retry() {
+    let (f, setup) = Fixture::create(true).await;
+    let setup = setup.unwrap();
+    let operation = f.status.operation_id;
+    let original = f.store.pending_registration().unwrap().unwrap();
+    assert_eq!(original.setup_grant_id, Some(setup.grant_id()));
+    assert!(f.status().setup_required);
+    assert_eq!(f.exchange(RegistrationAction::Submit).await, Err(RegistrationError::SetupRequired));
+    assert!(f.peer.paths().is_empty());
+    f.peer.registration_reply(
+        Some(Reply::problem(409, "auth.registration_denied", false, false)),
+        true,
+    );
+    let cancel = RegistrationCancellation::default();
+    assert_eq!(
+        f.server
+            .exchange_registration_with_setup(
+                &f.local,
+                f.store.clone(),
+                operation,
+                RegistrationAction::Submit,
+                &setup,
+                false,
+                &cancel,
+            )
+            .await,
+        Err(RegistrationError::RegistrationDenied)
+    );
+    drop(setup);
+    let reopened = LocalData::start(f.dir.path(), Some(Box::new(f.keys.clone()))).unwrap();
+    let store = reopened.store().unwrap();
+    assert_eq!(
+        f.server
+            .exchange_registration(
+                &reopened,
+                store.clone(),
+                operation,
+                RegistrationAction::Retry,
+                &cancel
+            )
+            .await,
+        Err(RegistrationError::SetupRequired)
+    );
+    let path = f.dir.path().join("original.scoplen-setup");
+    let original_file = RegistrationSetup::read(&path).unwrap();
+    f.server
+        .review_registration_setup(&reopened, &store, Some(operation), &original_file, false)
+        .unwrap();
+    let mut replacement = HostedPersonalSetupFile {
+        deployment_origin: "https://other.example.test".into(),
+        grant_id: Uuid::now_v7(),
+        grant_secret: SecretVec::new(vec![74; 32]),
+    };
+    let new_path = f.dir.path().join("replacement.scoplen-setup");
+    std::fs::write(&new_path, replacement.to_json().unwrap().as_bytes()).unwrap();
+    let wrong_origin = RegistrationSetup::read(&new_path).unwrap();
+    assert_eq!(
+        f.server.review_registration_setup(&reopened, &store, Some(operation), &wrong_origin, true),
+        Err(RegistrationError::SetupMismatch)
+    );
+    replacement.deployment_origin = f.peer.origin.clone();
+    std::fs::write(&new_path, replacement.to_json().unwrap().as_bytes()).unwrap();
+    let selected = RegistrationSetup::read(&new_path).unwrap();
+    assert_eq!(
+        f.server.review_registration_setup(&reopened, &store, Some(operation), &selected, false),
+        Err(RegistrationError::SetupMismatch)
+    );
+    f.server
+        .review_registration_setup(&reopened, &store, Some(operation), &selected, true)
+        .unwrap();
+    assert_eq!(
+        store.pending_registration().unwrap().unwrap().setup_grant_id,
+        original.setup_grant_id
+    );
+
+    f.peer.registration_reply(None, false);
+    {
+        let mut state = f.peer.state.lock().unwrap();
+        state.hosted_grant = Some((replacement.grant_id, replacement.grant_secret));
+        state.lose_reply = true;
+    }
+    assert_eq!(
+        f.server
+            .exchange_registration_with_setup(
+                &reopened,
+                store.clone(),
+                operation,
+                RegistrationAction::Retry,
+                &selected,
+                true,
+                &cancel,
+            )
+            .await,
+        Err(RegistrationError::Network)
+    );
+    assert_eq!(
+        f.server.review_registration_setup(
+            &reopened,
+            &store,
+            Some(operation),
+            &original_file,
+            true
+        ),
+        Err(RegistrationError::OutcomeUnknown)
+    );
+    let dispatched = store.pending_registration().unwrap().unwrap();
+    assert_eq!(dispatched.setup_grant_id, Some(selected.grant_id()));
+    assert_eq!(dispatched.payload, original.payload);
+    assert_eq!(dispatched.private_material, original.private_material);
+    drop((original_file, selected));
+    std::fs::remove_file(path).unwrap();
+    std::fs::remove_file(new_path).unwrap();
+    f.peer.registration_reply(None, false);
+    let confirmed = f
+        .server
+        .exchange_registration(&reopened, store, operation, RegistrationAction::Confirm, &cancel)
+        .await
+        .unwrap();
+    assert_eq!(confirmed.phase, RegistrationPhase::Committed);
+    assert_eq!(confirmed.dispatch_generation, 2);
+    assert_eq!(f.peer.paths()[4], "/api/v1/auth/accounts/requests/challenge");
     f.peer.healthy();
 }
 

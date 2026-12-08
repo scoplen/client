@@ -48,6 +48,7 @@ const registrationFixture: RegistrationView = {
   recoverySaved: false,
   recoveryConfirmed: false,
   retryNotBeforeMs: null,
+  setupRequired: false,
 };
 let registrationPreview: RegistrationView | null = null;
 const signInFixture: PasswordSignInView = {
@@ -116,6 +117,7 @@ mockIPC(
       origin?: string;
       username?: string;
       intent?: string;
+      useSetup?: boolean;
       profileId?: string;
       target?: SessionTarget;
       sessionId?: string;
@@ -137,6 +139,12 @@ mockIPC(
         recoveryKeyConfirmed: false,
       };
     if (cmd === "registration_status") return registrationPreview;
+    if (cmd === "choose_registration_setup")
+      return {
+        origin: registrationPreview?.origin ?? registrationFixture.origin,
+        expiresAtMs: String(Date.now() + 10 * 60 * 1000),
+      };
+    if (cmd === "clear_registration_setup") return null;
     if (cmd === "password_sign_in_status") return signInPreview;
     if (cmd === "begin_password_sign_in")
       return (signInPreview = { ...signInFixture, origin: payload.origin!, username: payload.username! });
@@ -154,19 +162,20 @@ mockIPC(
         ...registrationFixture,
         origin: payload.origin!,
         username: payload.username!,
+        setupRequired: !!payload.useSetup,
       });
     if (cmd === "save_registration_recovery")
-      return (registrationPreview = { ...registrationFixture, recoverySaved: true });
+      return (registrationPreview = { ...(registrationPreview ?? registrationFixture), recoverySaved: true });
     if (cmd === "confirm_registration_recovery")
       return (registrationPreview = {
-        ...registrationFixture,
+        ...(registrationPreview ?? registrationFixture),
         recoverySaved: true,
         recoveryConfirmed: true,
         phase: "ready",
       });
     if (cmd === "exchange_account_registration")
       return (registrationPreview = {
-        ...registrationFixture,
+        ...(registrationPreview ?? registrationFixture),
         recoverySaved: true,
         recoveryConfirmed: true,
         phase: payload.intent === "confirm" ? "retryAvailable" : "committed",

@@ -32,6 +32,7 @@ const preparation: RegistrationView = {
   recoverySaved: false,
   recoveryConfirmed: false,
   retryNotBeforeMs: null,
+  setupRequired: false,
 };
 
 const signInPreparation: PasswordSignInView = {
@@ -60,10 +61,17 @@ function fixture(initial: RegistrationView | null = null, initialSignIn: Passwor
         signIn = null;
         return null;
       }
-      if (command === "prepare_account_registration") return (pending = preparation);
-      if (command === "save_registration_recovery") return (pending = { ...preparation, recoverySaved: true });
+      if (command === "prepare_account_registration")
+        return (pending = { ...preparation, setupRequired: !!args.useSetup });
+      if (command === "save_registration_recovery")
+        return (pending = { ...(pending ?? preparation), recoverySaved: true });
       if (command === "confirm_registration_recovery")
-        return (pending = { ...preparation, recoverySaved: true, recoveryConfirmed: true, phase: "ready" });
+        return (pending = {
+          ...(pending ?? preparation),
+          recoverySaved: true,
+          recoveryConfirmed: true,
+          phase: "ready",
+        });
       if (command === "discard_registration_preparation") {
         pending = null;
         return null;
@@ -142,6 +150,85 @@ it("keeps a preparation when the native recovery picker is cancelled and discard
   await userEvent.click(screen.getByRole("button", { name: "Discard preparation" }));
   expect(await screen.findByLabelText("Account password")).toBeTruthy();
   expect(f.calls.filter((call) => call.command === "discard_registration_preparation")).toHaveLength(1);
+});
+
+it("shows only setup server and expiry, then explicitly prepares and submits the original operation", async () => {
+  const f = fixture();
+  let selection = 0;
+  f.handlers.set("choose_registration_setup", () =>
+    selection++ === 0 ? null : { origin: preparation.origin, expiresAtMs: "1893456000000" },
+  );
+  f.handlers.set("exchange_account_registration", (args) => {
+    expect(args).toMatchObject({ operationId: preparation.operationId, intent: "submit", useSetup: true });
+    const next = { ...preparation, setupRequired: true, phase: "committed" as const };
+    f.set(next);
+    return next;
+  });
+  const { container } = render(view());
+  await userEvent.click(await screen.findByRole("button", { name: "Create account" }));
+  const manualOrigin = "https://manual.example.test";
+  await userEvent.type(screen.getByLabelText("Personal server URL"), manualOrigin);
+  await userEvent.click(screen.getByRole("button", { name: "Choose setup file…" }));
+  expect(screen.getByLabelText("Personal server URL")).toHaveProperty("value", manualOrigin);
+  expect(screen.queryByText(/Setup file expires/)).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Choose setup file…" }));
+  expect(await screen.findByLabelText("Personal server URL")).toHaveProperty("value", preparation.origin);
+  expect(screen.getByLabelText("Personal server URL")).toHaveProperty("readOnly", true);
+  expect(await screen.findByText(/Setup file expires/)).toBeTruthy();
+  expect(f.calls.find((call) => call.command === "choose_registration_setup")?.args).toMatchObject({
+    operationId: null,
+    replace: false,
+  });
+  expect(f.calls.some((call) => call.command === "prepare_account_registration")).toBe(false);
+  await userEvent.type(screen.getByLabelText("Username"), preparation.username);
+  await userEvent.type(screen.getByLabelText("Name for this device"), "First laptop");
+  await userEvent.type(screen.getByLabelText("Account password"), "test-password-123456");
+  await userEvent.click(screen.getByRole("button", { name: "Prepare account" }));
+  expect(f.calls.find((call) => call.command === "prepare_account_registration")?.args).toMatchObject({
+    origin: preparation.origin,
+    useSetup: true,
+  });
+  await userEvent.click(await screen.findByRole("button", { name: "Save recovery key…" }));
+  await userEvent.click(await screen.findByRole("button", { name: "I saved the recovery key safely" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Submit registration" }));
+  expect(await screen.findByRole("button", { name: "Install account profile" })).toBeTruthy();
+  expect(await violations(container)).toEqual([]);
+});
+
+it("confirms an unknown setup registration without the file and blocks retry until another selection", async () => {
+  const f = fixture({ ...preparation, phase: "outcomeUnknown", setupRequired: true });
+  f.handlers.set("exchange_account_registration", (args) => {
+    if (args.intent === "confirm") {
+      expect(args.useSetup).toBe(false);
+      const next = { ...preparation, phase: "retryAvailable" as const, setupRequired: true };
+      f.set(next);
+      return next;
+    }
+    expect(args).toMatchObject({ operationId: preparation.operationId, intent: "retry", useSetup: true });
+    const next = { ...preparation, phase: "committed" as const, setupRequired: true };
+    f.set(next);
+    return next;
+  });
+  f.handlers.set("choose_registration_setup", (args) => {
+    expect(args.operationId).toBe(preparation.operationId);
+    return args.replace
+      ? { origin: preparation.origin, expiresAtMs: "1893456000000" }
+      : Promise.reject("setupMismatch");
+  });
+  render(view());
+  const confirm = await screen.findByRole("button", { name: "Confirm original result" });
+  expect(screen.queryByRole("button", { name: "Choose original setup file…" })).toBeNull();
+  await userEvent.click(confirm);
+  const retry = await screen.findByRole("button", { name: "Retry registration" });
+  expect(retry).toHaveProperty("disabled", true);
+  await userEvent.click(screen.getByRole("button", { name: "Choose original setup file…" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("same server");
+  expect(retry).toHaveProperty("disabled", true);
+  await userEvent.click(screen.getByRole("button", { name: "Replace setup file…" }));
+  await screen.findByText(/Setup file expires/);
+  await userEvent.click(retry);
+  expect(await screen.findByRole("button", { name: "Install account profile" })).toBeTruthy();
+  expect(f.calls.filter((call) => call.command === "exchange_account_registration")).toHaveLength(2);
 });
 
 it("restores unknown work through remount and exposes only exact Confirm before a trusted explicit Retry", async () => {
@@ -444,6 +531,7 @@ it("signs in only on explicit intent and requires device admission before instal
   render(view());
   await userEvent.click(await screen.findByRole("button", { name: "Sign in" }));
   expect(f.calls.some((call) => call.command === "begin_password_sign_in")).toBe(false);
+  expect(screen.queryByRole("button", { name: "Choose setup file…" })).toBeNull();
   await fillPasswordForm();
   const input = screen.getByLabelText("Account password") as HTMLInputElement;
   await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
