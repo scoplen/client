@@ -44,6 +44,7 @@ enum Action {
 
 enum Opening {
     Healthy,
+    ForwardedGet,
     Fragmented,
     Context(Vec<u8>),
     Ready(Vec<u8>),
@@ -106,9 +107,14 @@ pub(super) async fn answer(
         None,
     )
     .await;
+    let method = if matches!(opening, Opening::ForwardedGet) {
+        SyncNotificationMethod::Get
+    } else {
+        SyncNotificationMethod::Connect
+    };
     let context = match &opening {
         Opening::Context(body) => body.clone(),
-        _ => SyncNotificationContext { htm: SyncNotificationMethod::Connect }.to_cbor().unwrap(),
+        _ => SyncNotificationContext { htm: method }.to_cbor().unwrap(),
     };
     if matches!(opening, Opening::Silent) {
         if let Some(Ok(Message::Close(Some(close)))) = socket.next().await {
@@ -166,7 +172,7 @@ pub(super) async fn answer(
         if auth.access_token != expected.token.as_str() {
             return Err("wrong notification token".into());
         }
-        let target = DpopTarget::new("CONNECT", origin, "/sync/v1/notify").unwrap();
+        let target = DpopTarget::new(method.as_str(), origin, "/sync/v1/notify").unwrap();
         let proof = DpopProof::parse(&auth.dpop_proof)
             .map_err(|_| "invalid notification proof")?
             .verify(
@@ -267,6 +273,30 @@ async fn prepare(peer: &Peer, store: &Arc<Store>) -> PersonalServer {
     peer.state.lock().unwrap().notification = Some(NotificationPeer::default());
     manager.bootstrap_sync(store.clone()).await.unwrap();
     manager
+}
+
+#[tokio::test]
+async fn authenticates_when_the_proxy_forwards_connect_as_an_upgrade() {
+    let peer = Peer::new().await;
+    let dir = tempfile::tempdir().unwrap();
+    let store = local(&dir);
+    let manager = prepare(&peer, &store).await;
+    peer.state
+        .lock()
+        .unwrap()
+        .notification
+        .as_mut()
+        .unwrap()
+        .openings
+        .push_back(Opening::ForwardedGet);
+
+    let running = start(manager, store);
+    wait(|| running.runtime.status() == PersonalBackgroundStatus::Connected).await;
+    let state = peer.state.lock().unwrap();
+    let notifications = state.notification.as_ref().unwrap();
+    assert_eq!(notifications.connections, 1, "the original forwarded connection authenticated");
+    assert_eq!(notifications.authenticated, 1);
+    assert!(state.errors.is_empty());
 }
 
 #[tokio::test]
@@ -599,14 +629,7 @@ async fn protocol_reassembles_fragments_and_rejects_bad_order_type_and_complete_
             1,
         ),
         (Opening::Context(SyncNotificationReady.to_cbor().unwrap()), None, 1008, 0),
-        (
-            Opening::Context(
-                SyncNotificationContext { htm: SyncNotificationMethod::Get }.to_cbor().unwrap(),
-            ),
-            None,
-            1008,
-            0,
-        ),
+        (Opening::Context(b"\xa1\x63htm\x64POST".to_vec()), None, 1008, 0),
         (Opening::Ready(SyncNotification::DeviceRevoked.to_cbor().unwrap()), None, 1008, 1),
     ] {
         let peer = Peer::new().await;

@@ -729,8 +729,9 @@ acceptance.
 
 ## Native Personal notification fault tests
 
-The independent TLS 1.3/H2 peer verifies context/auth/ready, CONNECT/token-bound fresh DPoP,
-fragment reassembly, complete message limits, text and invalid ordering, close replies,
+The independent TLS 1.3/H2 peer verifies context, authentication, and ready messages with fresh
+token-bound DPoP for direct `CONNECT` and a proxy-translated `GET` context. It exercises fragment
+reassembly, complete message limits, text and invalid ordering, close replies,
 bounded handshake timeout, fresh reconnect, durable refresh, typed revocation and stale-session
 invalidation. Runtime tests cover no network before bootstrap, initial catch-up, coalesced hints,
 foreign-vault hints, remote apply without a feedback loop, adopted local edits, 60-second fallback,

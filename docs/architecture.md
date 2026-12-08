@@ -601,10 +601,12 @@ wait at the same FIFO operation mutex, preserving their exact reviewed object/ve
 Background requests always carry an empty adoption list and never consume a review ticket.
 
 Notifications use platform certificate verification, TLS 1.3, negotiated HTTP/2 extended CONNECT
-and the shared D-75 context/auth/ready codecs. A fresh DPoP proof binds the actual CONNECT method,
-canonical HTTPS target, current access token and retained device key. Complete reassembled
-messages are bounded to 16 KiB before CBOR parsing; text, invalid ordering and oversized data
-close safely. Credentials are sent only in the first binary auth message. Control frames and
+and the shared D-75 context/auth/ready codecs. A fresh DPoP proof binds the opening method reported
+by the server, the canonical HTTPS target, current access token and retained device key.
+An ingress that forwards extended CONNECT as a classic WebSocket upgrade causes the server to
+report `GET`. The native client signs that method over the same verified HTTPS origin. It bounds
+each reassembled message to 16 KiB before CBOR parsing and closes on text, invalid ordering or
+oversized data. Credentials are sent only in the first binary auth message. Control frames and
 bounded close handshakes remain active. Thirty-second Ping/Pong checks detect a silent socket.
 Each reconnect uses fresh credentials/proof and schedules catch-up, with exponential delays
 capped at 60 seconds. If a local operation holds the mutex, retry after 250 ms and preserve

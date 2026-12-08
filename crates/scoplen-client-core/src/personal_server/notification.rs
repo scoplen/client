@@ -6,7 +6,7 @@ use std::{sync::Arc, time::Duration};
 use futures_util::{SinkExt as _, StreamExt as _};
 use scoplen_api::sync::{
     MAX_SYNC_NOTIFICATION_BODY_BYTES, SYNC_NOTIFICATION_AUTH_DEADLINE_SECS, SyncNotification,
-    SyncNotificationAuth, SyncNotificationContext, SyncNotificationMethod, SyncNotificationReady,
+    SyncNotificationAuth, SyncNotificationContext, SyncNotificationReady,
 };
 use scoplen_crypto::{
     DeviceAccessToken, DpopProof, DpopTarget, DpopToken, P256SigningKey, SecretVec,
@@ -168,11 +168,12 @@ async fn connection(
     let handshake = async {
         let context = SyncNotificationContext::from_cbor(&binary(&mut socket).await?)
             .map_err(|_| PersonalServerError::InvalidResponse)?;
-        if context.htm != SyncNotificationMethod::Connect || !session.current(store) {
+        if !session.current(store) {
             return Err(PersonalServerError::InvalidResponse);
         }
         let token = std::str::from_utf8(session.access.as_bytes())
             .map_err(|_| PersonalServerError::AuthenticationRequired)?;
+        // An ingress can translate extended CONNECT to a WebSocket GET at the server.
         let target =
             DpopTarget::new(context.htm.as_str(), &session.identity.origin, "/sync/v1/notify")
                 .map_err(|_| PersonalServerError::Identity)?;
