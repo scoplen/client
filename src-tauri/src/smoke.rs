@@ -6,7 +6,7 @@
 //! prove that a built application actually launches. `SPL_SMOKE_LINGER_SECS`
 //! keeps it running that many seconds after the first screen, so that checks
 //! of its behavior while idle, such as the offline check, cover that time.
-//! With `SPL_SMOKE_SETUP_ORIGIN` set, success waits for native review of a
+//! With a nonempty `SPL_SMOKE_SETUP_ORIGIN`, success waits for native review of a
 //! setup file opened by the operating system for that exact origin.
 
 use std::time::Duration;
@@ -27,7 +27,9 @@ impl SmokeTest {
         SmokeTest {
             enabled: std::env::var_os("SPL_SMOKE_TEST").is_some_and(|v| v == "1"),
             linger: Duration::from_secs(linger),
-            setup_origin: std::env::var("SPL_SMOKE_SETUP_ORIGIN").ok(),
+            setup_origin: std::env::var("SPL_SMOKE_SETUP_ORIGIN")
+                .ok()
+                .filter(|origin| !origin.is_empty()),
         }
     }
 
