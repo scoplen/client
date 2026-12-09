@@ -4,6 +4,7 @@
 use std::{
     collections::BTreeSet,
     io::{ErrorKind, Write as _},
+    net::SocketAddr,
 };
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -13,6 +14,9 @@ use uuid::Uuid;
 
 use super::*;
 
+const HOSTED_TEST: &str = "personal_server::live_server::password_entry::personal_add_host::hosted::live_hosted_personal_registration_and_native_sync";
+const INTERRUPTED_SUBMIT: &str = "SCOPLEN_LIVE_HOSTED_PERSONAL_INTERRUPTED_SUBMIT";
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Fixture<'a> {
@@ -21,6 +25,7 @@ struct Fixture<'a> {
     #[serde(borrow)]
     grants: Option<Vec<Option<Grant<'a>>>>,
     setup_files: Option<Vec<Option<PathBuf>>>,
+    registration_reply_proxy: Option<SocketAddr>,
     #[serde(default)]
     sync_load_seconds: u16,
 }
@@ -38,6 +43,7 @@ struct Deployment {
     ca_certificate: PathBuf,
     grants: Vec<(Uuid, RegistrationSetup)>,
     sync_load_duration: Duration,
+    registration_reply_proxy: Option<SocketAddr>,
 }
 
 impl Deployment {
@@ -63,6 +69,11 @@ impl Deployment {
             matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]")),
             "native fixture requires a loopback deployment"
         );
+        assert!(fixture.registration_reply_proxy.is_none_or(|address| {
+            url.host_str() == Some("localhost")
+                && address.ip().is_loopback()
+                && Some(address.port()) == url.port_or_known_default()
+        }));
         let ca_certificate = directory.join(fixture.ca_certificate);
         let mut files = fixture.setup_files.unwrap_or_default();
         let mut inline_grants = fixture.grants.unwrap_or_default();
@@ -92,7 +103,14 @@ impl Deployment {
             })
             .collect();
         assert_eq!(grants.iter().map(|(id, _)| *id).collect::<BTreeSet<_>>().len(), accounts);
-        Self { directory, origin, ca_certificate, grants, sync_load_duration }
+        Self {
+            directory,
+            origin,
+            ca_certificate,
+            grants,
+            sync_load_duration,
+            registration_reply_proxy: fixture.registration_reply_proxy,
+        }
     }
 }
 
@@ -164,7 +182,7 @@ async fn wait_for_continue(directory: &Path) {
     .expect("controller verified the registrations and stopped hosted services");
 }
 
-async fn submit(
+fn prepare(
     device: &Device,
     manager: &PersonalServer,
     username: &str,
@@ -191,10 +209,22 @@ async fn submit(
     manager
         .confirm_registration_recovery(&device.local, &store, prepared.operation_id)
         .expect("confirm recovery custody");
+    (source, prepared)
+}
+
+async fn submit(
+    device: &Device,
+    manager: &PersonalServer,
+    username: &str,
+    password: SecretVec,
+    recovery_path: &Path,
+    setup: &RegistrationSetup,
+) -> (ProfileLease, RegistrationStatus) {
+    let (source, prepared) = prepare(device, manager, username, password, recovery_path, setup);
     let committed = manager
         .exchange_registration_with_setup(
             &device.local,
-            store,
+            device.store(&source),
             prepared.operation_id,
             RegistrationAction::Submit,
             setup,
@@ -205,6 +235,81 @@ async fn submit(
         .expect("commit hosted registration through the native HTTPS API");
     assert_eq!(committed.phase, RegistrationPhase::Committed);
     (source, committed)
+}
+
+fn first_identity(suffix: Uuid) -> (String, SecretVec) {
+    (
+        format!("hosted-{}", suffix.simple()),
+        SecretVec::new(format!("Disposable hosted Account {suffix}").into_bytes()),
+    )
+}
+
+async fn submit_with_lost_reply(deployment: &Deployment, suffix: Uuid) {
+    let directory = deployment.directory.join("interrupted-first-device");
+    std::fs::create_dir(&directory).expect("create a fresh owned first-Device directory");
+    let device = Device::new(&directory);
+    let ca = bounded_file(&deployment.ca_certificate, 65_536);
+    let proxy = deployment.registration_reply_proxy.expect("private reply-loss proxy");
+    let manager = manager_with_loopback(&ca, Some(proxy));
+    let (username, password) = first_identity(suffix);
+    let (_, setup) = deployment.grants.first().expect("first hosted setup file");
+    let (source, prepared) =
+        prepare(&device, &manager, &username, password, &directory.join("recovery.txt"), setup);
+    let store = device.store(&source);
+    assert_eq!(
+        manager
+            .exchange_registration_with_setup(
+                &device.local,
+                store.clone(),
+                prepared.operation_id,
+                RegistrationAction::Submit,
+                setup,
+                false,
+                &RegistrationCancellation::default(),
+            )
+            .await,
+        Err(RegistrationError::Network)
+    );
+    let pending = manager.registration_status(&device.local, &store).unwrap().unwrap();
+    assert_eq!(pending.phase, RegistrationPhase::OutcomeUnknown);
+    assert_eq!(pending.dispatch_generation, 1);
+}
+
+async fn resume_after_lost_reply(
+    directory: &Path,
+    manager: &PersonalServer,
+    suffix: Uuid,
+) -> (Device, ProfileLease, RegistrationStatus) {
+    let mut child = tokio::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", HOSTED_TEST])
+        .env(INTERRUPTED_SUBMIT, suffix.to_string())
+        .kill_on_drop(true)
+        .spawn()
+        .expect("start an independent first-Device registration process");
+    let exit = tokio::time::timeout(Duration::from_secs(60), child.wait())
+        .await
+        .expect("the interrupted registration process exited in time")
+        .expect("read the first-Device process result");
+    assert!(exit.success(), "the first-Device process must retain its unresolved registration");
+
+    let device = Device::reopen(&directory.join("interrupted-first-device"));
+    let source = device.profiles.current().expect("reopened Local context");
+    let store = device.store(&source);
+    let pending = manager.registration_status(&device.local, &store).unwrap().unwrap();
+    assert_eq!(pending.phase, RegistrationPhase::OutcomeUnknown);
+    assert!(pending.recovery_saved && pending.recovery_confirmed);
+    let committed = manager
+        .exchange_registration(
+            &device.local,
+            store,
+            pending.operation_id,
+            RegistrationAction::Confirm,
+            &RegistrationCancellation::default(),
+        )
+        .await
+        .expect("confirm the original registration without submitting the setup grant again");
+    assert_eq!(committed, RegistrationStatus { phase: RegistrationPhase::Committed, ..pending });
+    (device, source, committed)
 }
 
 async fn install(
@@ -228,6 +333,11 @@ async fn install(
 #[tokio::test]
 async fn live_hosted_personal_registration_and_native_sync() {
     let deployment = Deployment::read();
+    if let Ok(suffix) = std::env::var(INTERRUPTED_SUBMIT) {
+        assert!(deployment.registration_reply_proxy.is_some());
+        submit_with_lost_reply(&deployment, Uuid::parse_str(&suffix).unwrap()).await;
+        return;
+    }
     let directory = OwnedDirectory::new();
     verify(deployment, directory.path()).await;
     directory.close();
@@ -235,7 +345,6 @@ async fn live_hosted_personal_registration_and_native_sync() {
 
 async fn verify(deployment: Deployment, directory: &Path) {
     let ca = bounded_file(&deployment.ca_certificate, 65_536);
-    let first = Device::new(&directory.join("first"));
     let second = Device::new(&directory.join("second"));
     let other = Device::new(&directory.join("other-account"));
     let receiving_link = ReceivingLink::start(&deployment.origin).await;
@@ -245,21 +354,27 @@ async fn verify(deployment: Deployment, directory: &Path) {
         manager_with_loopback(&ca, receiving_link.as_ref().map(|link| link.address));
     let other_manager = manager_with_loopback(&ca, upstream);
     let suffix = scoplen_model::new_uuid_v7().expect("unique disposable identity");
-    let first_user = format!("hosted-{}", suffix.simple());
+    let (first_user, password) = first_identity(suffix);
     let other_user = format!("other-{}", suffix.simple());
-    let password = SecretVec::new(format!("Disposable hosted Account {suffix}").into_bytes());
     let mut grants = deployment.grants.into_iter();
     let (first_grant_id, first_setup) = grants.next().expect("first hosted setup grant");
     let (other_grant_id, other_setup) = grants.next().expect("independent hosted setup grant");
-    let (first_source, first_result) = submit(
-        &first,
-        &first_manager,
-        &first_user,
-        password.clone(),
-        &directory.join("first-recovery.txt"),
-        &first_setup,
-    )
-    .await;
+    let (first, first_source, first_result) = if deployment.registration_reply_proxy.is_some() {
+        drop(first_setup);
+        resume_after_lost_reply(&deployment.directory, &first_manager, suffix).await
+    } else {
+        let first = Device::new(&directory.join("first"));
+        let (source, result) = submit(
+            &first,
+            &first_manager,
+            &first_user,
+            password.clone(),
+            &directory.join("first-recovery.txt"),
+            &first_setup,
+        )
+        .await;
+        (first, source, result)
+    };
     let (other_source, other_result) = submit(
         &other,
         &other_manager,
@@ -269,7 +384,7 @@ async fn verify(deployment: Deployment, directory: &Path) {
         &other_setup,
     )
     .await;
-    drop((first_setup, other_setup));
+    drop(other_setup);
     assert_ne!(first_result.account_id, other_result.account_id);
     let mut registrations = vec![
         Registration {

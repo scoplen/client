@@ -77,6 +77,16 @@ impl Device {
     fn new(directory: &Path) -> Self {
         let local = Arc::new(LocalData::start(directory, None).expect("independent Local store"));
         assert!(matches!(local.create(LOCAL_PASSPHRASE), Ok(Status::Open { .. })));
+        Self::with_local(local)
+    }
+
+    fn reopen(directory: &Path) -> Self {
+        let local = Arc::new(LocalData::start(directory, None).expect("reopen owned Local store"));
+        assert!(matches!(local.unlock(LOCAL_PASSPHRASE), Ok(Status::Open { .. })));
+        Self::with_local(local)
+    }
+
+    fn with_local(local: Arc<LocalData>) -> Self {
         let runtime = Arc::new(PersonalSyncRuntime::default());
         let profiles =
             AccountProfiles::with_keystores(local.clone(), runtime.clone(), Arc::new(|_| None))
