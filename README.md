@@ -1026,8 +1026,12 @@ or inline grant so every position has one source. The native test publishes
 `registrations.json` with each grant and Account ID. After
 checking the receipts and stopping the hosting service, the controller publishes
 `continue` with a trailing newline.
-The test then admits a second Device by native password sign-in and checks
-bidirectional automatic synchronization and Account isolation. For offline catch-up,
+The first Device saves a Personal Host and Credential and waits for the normal sync
+runtime to upload them. The test shuts down that Device and closes its stores. A
+fresh Device signs in using the native password flow and automatically reads the
+existing Host and Credential before the first Device reopens. Both Devices reopen
+their saved profiles for the bidirectional sync and Account isolation checks.
+For offline catch-up,
 the test publishes `stop.ready`. The controller stops the native server, publishes
 `stopped.ready` once its HTTPS endpoint is down, and waits for `restart.ready`.
 The test saves a Personal Host offline before requesting the restart. The controller

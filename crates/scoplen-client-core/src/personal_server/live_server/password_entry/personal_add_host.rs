@@ -298,7 +298,8 @@ async fn verify_installed_devices(
         wait_for_connection(&first.runtime, true).await;
         wait_for_connection(&second.runtime, true).await;
         wait_for_connection(&other.runtime, true).await;
-        assert!(second_inventory.hosts(HostSource::All, String::new()).unwrap().is_empty());
+        let existing_hosts = first_inventory.hosts(HostSource::All, String::new()).unwrap();
+        assert_eq!(second_inventory.hosts(HostSource::All, String::new()).unwrap(), existing_hosts);
 
         let mut seed = Zeroizing::new([0; 32]);
         scoplen_crypto::random_bytes(seed.as_mut()).unwrap();
@@ -318,10 +319,10 @@ async fn verify_installed_devices(
                 )
                 .is_err()
         );
-        assert_eq!(
-            first_inventory.hosts(HostSource::All, String::new()).unwrap().as_slice(),
-            std::slice::from_ref(&local.summary)
-        );
+        let with_local = first_inventory.hosts(HostSource::All, String::new()).unwrap();
+        assert_eq!(with_local.len(), existing_hosts.len() + 1);
+        assert!(with_local.contains(&local.summary));
+        assert!(existing_hosts.iter().all(|host| with_local.contains(host)));
 
         let personal = first_inventory
             .add_personal_host(host_input("New Personal Host", sign_in()), vault)

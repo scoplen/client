@@ -3,6 +3,7 @@
 
 use std::{
     collections::BTreeSet,
+    future::Future,
     io::{ErrorKind, Write as _},
     net::SocketAddr,
 };
@@ -330,6 +331,85 @@ async fn install(
         .expect("authenticate the original Device using native authority")
 }
 
+async fn sync_and_shut_down(
+    device: &Device,
+    manager: &PersonalServer,
+    check: impl Future<Output = ()>,
+) {
+    let owner = device.runtime.run(manager);
+    tokio::pin!(owner);
+    tokio::select! {
+        _ = &mut owner => panic!("the Device stopped before synchronizing"),
+        () = async {
+            wait_for_connection(&device.runtime, true).await;
+            check.await;
+        } => {},
+    }
+    device.runtime.shutdown();
+    tokio::time::timeout(Duration::from_secs(5), owner)
+        .await
+        .expect("the Device's synchronization runtime shut down");
+}
+
+async fn save_host_and_close(
+    device: Device,
+    manager: PersonalServer,
+    source: ProfileLease,
+    registration: &RegistrationStatus,
+) -> (Uuid, HostDetails) {
+    let lease = install(&device, &manager, &source, registration).await;
+    let profile = lease.account().unwrap();
+    let vault = profile.personal_vault_id;
+    let store = device.store(&lease);
+    let host = Inventory::new(store.clone())
+        .add_personal_host(
+            host_input("Personal Host saved before device sign-in", SignIn::GenerateKey),
+            vault,
+        )
+        .expect("save a Host and its portable Credential through the normal Personal action");
+    sync_and_shut_down(&device, &manager, wait_for_persisted_changes(&store, vault)).await;
+    (profile.id, host)
+}
+
+async fn sign_in_and_receive_existing_host(
+    directory: &Path,
+    manager: &PersonalServer,
+    origin: &str,
+    username: &str,
+    password: SecretVec,
+    expected: &HostDetails,
+) -> Uuid {
+    let device = Device::new(directory);
+    let lease = sign_in(&device, manager, origin, username, password).await;
+    let profile = lease.account().unwrap();
+    let store = device.store(&lease);
+    let inventory = Inventory::new(store.clone());
+    let receive = async {
+        tokio::time::timeout(STATUS_WAIT, async {
+            loop {
+                if inventory.host(expected.summary.id.clone()).unwrap().as_ref() == Some(expected)
+                    && store.get(credential_id(expected)).unwrap().is_some()
+                {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+        })
+        .await
+        .expect("the new Device automatically opens the existing Host and Credential");
+        assert_eq!(
+            store.object_vault(credential_id(expected)).unwrap(),
+            Some(profile.personal_vault_id)
+        );
+        assert_eq!(
+            inventory.hosts(HostSource::All, String::new()).unwrap().as_slice(),
+            std::slice::from_ref(&expected.summary)
+        );
+    };
+    sync_and_shut_down(&device, manager, receive).await;
+    profile.id
+}
+
 #[tokio::test]
 async fn live_hosted_personal_registration_and_native_sync() {
     let deployment = Deployment::read();
@@ -345,7 +425,7 @@ async fn live_hosted_personal_registration_and_native_sync() {
 
 async fn verify(deployment: Deployment, directory: &Path) {
     let ca = bounded_file(&deployment.ca_certificate, 65_536);
-    let second = Device::new(&directory.join("second"));
+    let second_directory = directory.join("second");
     let other = Device::new(&directory.join("other-account"));
     let receiving_link = ReceivingLink::start(&deployment.origin).await;
     let upstream = receiving_link.as_ref().map(|link| link.upstream);
@@ -359,11 +439,16 @@ async fn verify(deployment: Deployment, directory: &Path) {
     let mut grants = deployment.grants.into_iter();
     let (first_grant_id, first_setup) = grants.next().expect("first hosted setup grant");
     let (other_grant_id, other_setup) = grants.next().expect("independent hosted setup grant");
+    let first_directory = if deployment.registration_reply_proxy.is_some() {
+        deployment.directory.join("interrupted-first-device")
+    } else {
+        directory.join("first")
+    };
     let (first, first_source, first_result) = if deployment.registration_reply_proxy.is_some() {
         drop(first_setup);
         resume_after_lost_reply(&deployment.directory, &first_manager, suffix).await
     } else {
-        let first = Device::new(&directory.join("first"));
+        let first = Device::new(&first_directory);
         let (source, result) = submit(
             &first,
             &first_manager,
@@ -420,9 +505,28 @@ async fn verify(deployment: Deployment, directory: &Path) {
     publish_registrations(&deployment.directory, &registrations);
     wait_for_continue(&deployment.directory).await;
 
-    let second_lease =
-        sign_in(&second, &second_manager, &deployment.origin, &first_user, password).await;
-    let first_lease = install(&first, &first_manager, &first_source, &first_result).await;
+    let (first_profile, existing_host) =
+        save_host_and_close(first, first_manager, first_source, &first_result).await;
+    let second_profile = sign_in_and_receive_existing_host(
+        &second_directory,
+        &second_manager,
+        &deployment.origin,
+        &first_user,
+        password,
+        &existing_host,
+    )
+    .await;
+    let first = Device::reopen(&first_directory);
+    let second = Device::reopen(&second_directory);
+    let first_manager = manager_with_loopback(&ca, upstream);
+    let first_lease = first
+        .profiles
+        .open(first_profile, local_passphrase())
+        .expect("reopen the original Device's Account");
+    let second_lease = second
+        .profiles
+        .open(second_profile, local_passphrase())
+        .expect("reopen the independently admitted Device's Account");
     let other_lease = install(&other, &other_manager, &other_source, &other_result).await;
     assert_eq!(first_lease.account().unwrap().account_id, first_result.account_id);
     assert_eq!(other_lease.account().unwrap().account_id, other_result.account_id);
@@ -436,6 +540,7 @@ async fn verify(deployment: Deployment, directory: &Path) {
         deployment.sync_load_duration,
     )
     .await;
+    assert!(other.store(&other_lease).get(credential_id(&existing_host)).unwrap().is_none());
     if let Some((device, source, result)) = third {
         let lease = install(&device, &other_manager, &source, &result).await;
         let profile = lease.account().unwrap();
