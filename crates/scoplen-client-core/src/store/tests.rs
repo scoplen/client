@@ -53,6 +53,35 @@ fn a_new_store_is_migrated_and_given_a_device_identity() {
     assert_eq!(reopened.device_id(), device, "the device identity is stable");
 }
 
+#[cfg(windows)]
+#[test]
+fn a_long_windows_store_path_can_be_created_reopened_and_exported() {
+    use std::os::windows::ffi::OsStrExt as _;
+
+    let directory = tempfile::tempdir().unwrap();
+    let segment = "data-directory-".repeat(10);
+    let data_dir = directory.path().join(&segment).join(&segment);
+    let path = data_dir.join("local.db");
+    assert!(path.as_os_str().encode_wide().count() > 260);
+    std::fs::create_dir_all(&data_dir).unwrap();
+
+    let secret = key(1);
+    let store = Store::open(&path, &secret).unwrap();
+    let device = store.device_id();
+    let mode: String =
+        store.conn().pragma_query_value(None, "journal_mode", |row| row.get(0)).unwrap();
+    assert_eq!(mode, "wal");
+    assert_eq!(store.data_dir(), data_dir.as_path());
+    drop(store);
+
+    let reopened = Store::open(&path, &secret).unwrap();
+    let export = Store::open_export_profile(&path, &secret, None).unwrap();
+    assert_eq!(reopened.device_id(), device);
+    assert_eq!(export.device_id(), device);
+    assert_eq!(export.data_dir(), data_dir.as_path());
+    assert!(export.conn().is_readonly(rusqlite::MAIN_DB).unwrap());
+}
+
 #[test]
 fn cli_opening_reproduction_second_store_invalidates_existing_team_views() {
     let directory = tempfile::tempdir().unwrap();

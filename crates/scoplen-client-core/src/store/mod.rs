@@ -31,7 +31,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 use scoplen_crypto::LocalDatabaseKey;
 use scoplen_model::{
     FieldEntry, FieldPath, Hlc, MergeError, ModelError, Object, ObjectType, Tombstone, cbor,
@@ -214,6 +214,35 @@ impl Drop for Subscription {
     }
 }
 
+fn open_database(path: &Path, flags: OpenFlags) -> rusqlite::Result<Connection> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt as _;
+
+        const MAX_PATH: usize = 260;
+        // The Win32 limit includes the terminator. Leave room for SQLite's journal suffix.
+        if let Ok(absolute) = std::path::absolute(path)
+            && absolute.as_os_str().encode_wide().count() + "-journal".len() >= MAX_PATH
+            && let (Some(parent), Some(file)) = (absolute.parent(), absolute.file_name())
+        {
+            // The bundled MSVC VFS needs an extended path even with the long-path buffer.
+            // Resolve the parent because the database itself might not exist yet.
+            let directory = parent.canonicalize().map_err(|error| {
+                rusqlite::Error::SqliteFailure(
+                    rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CANTOPEN),
+                    Some(error.to_string()),
+                )
+            })?;
+            return Connection::open_with_flags_and_vfs(
+                directory.join(file),
+                flags,
+                "win32-longpath",
+            );
+        }
+    }
+    Connection::open_with_flags(path, flags)
+}
+
 impl Store {
     /// Opens the store at `path`, creating it if it does not exist, and runs
     /// any pending migrations. A new store is given a new device identity.
@@ -227,7 +256,7 @@ impl Store {
         key: &LocalDatabaseKey,
         profile: Option<&profiles::ProfileRecord>,
     ) -> Result<Store, StoreError> {
-        let mut conn = Connection::open(path)?;
+        let mut conn = open_database(path, OpenFlags::default())?;
         apply_key(&conn, key)?;
         profiles::preflight(&conn, profile)?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
@@ -247,9 +276,9 @@ impl Store {
         key: &LocalDatabaseKey,
         profile: Option<&profiles::ProfileRecord>,
     ) -> Result<Store, StoreError> {
-        let conn = Connection::open_with_flags(
+        let conn = open_database(
             path,
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )?;
         apply_key(&conn, key)?;
         let current: u32 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
