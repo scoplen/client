@@ -43,6 +43,11 @@ impl Response {
     pub fn text(&self) -> Result<&str, PersonalServerError> {
         std::str::from_utf8(self.body.as_bytes()).map_err(|_| PersonalServerError::InvalidResponse)
     }
+
+    // An unavailable upstream response cannot prove the outcome of a write.
+    pub(super) fn temporarily_unavailable(&self) -> bool {
+        matches!(self.status, 502..=504)
+    }
 }
 
 impl Transport {

@@ -435,6 +435,9 @@ async fn trusted_token_keys(
     origin: &str,
 ) -> Result<TrustedDeviceAccessTokenKeys, PersonalServerError> {
     let jwks = transport.get(origin, "/.well-known/jwks.json", 4_096).await?;
+    if jwks.temporarily_unavailable() {
+        return Err(PersonalServerError::Network);
+    }
     if jwks.status != 200 {
         return Err(PersonalServerError::InvalidResponse);
     }

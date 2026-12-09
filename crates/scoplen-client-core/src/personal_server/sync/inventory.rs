@@ -565,6 +565,8 @@ fn local(error: StoreError) -> PersonalSyncError {
 fn remote_error(response: &Response) -> PersonalSyncError {
     if matches!(response.status, 401 | 403) {
         PersonalSyncError::AuthenticationRequired
+    } else if response.temporarily_unavailable() {
+        PersonalServerError::Network.into()
     } else {
         PersonalSyncError::InvalidResponse
     }

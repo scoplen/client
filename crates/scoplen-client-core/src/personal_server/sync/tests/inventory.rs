@@ -27,6 +27,7 @@ pub(super) struct InventoryPeer {
     pub(super) writes: usize,
     acks: Vec<u64>,
     pub(super) queries: Vec<u64>,
+    pub(super) changes_status: Option<u16>,
     uncertain_once: bool,
     lost_once: bool,
     invalid_assignment_once: bool,
@@ -50,6 +51,7 @@ impl Default for InventoryPeer {
             writes: 0,
             acks: vec![],
             queries: vec![],
+            changes_status: None,
             uncertain_once: false,
             lost_once: false,
             invalid_assignment_once: false,
@@ -108,7 +110,11 @@ impl InventoryPeer {
                 let query = SyncChangesQuery::from_query(request.uri().query().ok_or("query")?)
                     .map_err(|_| "change query")?;
                 self.queries.push(query.after);
-                if self.expire_cursor || query.after < self.purge_horizon || query.after > self.seq
+                if let Some(status) = self.changes_status {
+                    Reply { status, content_type: "", ..Reply::cbor(vec![]) }
+                } else if self.expire_cursor
+                    || query.after < self.purge_horizon
+                    || query.after > self.seq
                 {
                     problem_reply(&problem(410, "sync.cursor_expired", false))
                 } else {

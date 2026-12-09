@@ -222,6 +222,9 @@ impl PersonalServer {
                     store.invalidate_personal_session(&pending, &access).map_err(storage)?;
                     return Err(PersonalSyncError::AuthenticationRequired);
                 }
+                _ if response.temporarily_unavailable() => {
+                    return Err(PersonalServerError::Network.into());
+                }
                 _ => return Err(PersonalSyncError::InvalidResponse),
             }
         }

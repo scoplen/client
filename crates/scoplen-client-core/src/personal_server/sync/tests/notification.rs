@@ -565,6 +565,68 @@ async fn reconnect_uses_fresh_proof_and_catches_up_without_revoking_on_1008() {
 }
 
 #[tokio::test]
+async fn temporary_gateway_errors_keep_background_catch_up_active() {
+    for (path, status) in
+        [("/.well-known/jwks.json", 502), ("/sync/v1/session", 503), ("changes", 504)]
+    {
+        let peer = Peer::new().await;
+        let dir = tempfile::tempdir().unwrap();
+        let store = local(&dir);
+        let manager = prepare(&peer, &store).await;
+        let identity = record(&store).unwrap();
+        let vault = identity.personal_vault_id;
+        let running = start(manager, store.clone());
+        wait(|| {
+            running.runtime.status() == PersonalBackgroundStatus::Connected
+                && store.personal_acknowledged_cursor(vault).is_ok_and(|cursor| cursor == 7)
+        })
+        .await;
+
+        let mut remote = inventory::make_host(&store);
+        remote.id = scoplen_model::new_uuid_v7().unwrap();
+        let change = inventory::change(&store, &remote, 9);
+        let previous_reply = {
+            let mut state = peer.state.lock().unwrap();
+            let inventory = state.inventory.as_mut().unwrap();
+            inventory.seq = 9;
+            inventory.objects.insert(remote.id, change);
+            if path == "changes" {
+                inventory.changes_status = Some(status);
+                None
+            } else {
+                let reply = Reply { status, content_type: "", ..Reply::cbor(vec![]) };
+                state.replies.insert(path.into(), reply)
+            }
+        };
+        send(&peer, Action::Event(SyncNotification::VaultAdvanced { vault, seq: 9 }));
+        wait(|| {
+            matches!(
+                running.runtime.status(),
+                PersonalBackgroundStatus::Polling | PersonalBackgroundStatus::Failed
+            )
+        })
+        .await;
+        assert_eq!(running.runtime.status(), PersonalBackgroundStatus::Polling, "{path}");
+        assert_eq!(store.personal_sync_cursor(vault).unwrap(), 7);
+
+        if let Some(reply) = previous_reply {
+            peer.reply(path, reply);
+        } else {
+            peer.state.lock().unwrap().inventory.as_mut().unwrap().changes_status = None;
+        }
+        send(&peer, Action::Close);
+        wait(|| {
+            running.runtime.status() == PersonalBackgroundStatus::Connected
+                && store.personal_acknowledged_cursor(vault).is_ok_and(|cursor| cursor == 9)
+        })
+        .await;
+        assert_eq!(store.get(remote.id).unwrap(), Some(remote));
+        assert_eq!(record(&store).unwrap().auth_generation, identity.auth_generation);
+        peer.assert_healthy();
+    }
+}
+
+#[tokio::test]
 async fn unavailable_socket_polls_at_60_seconds_and_store_detach_stops_work() {
     let peer = Peer::new().await;
     let dir = tempfile::tempdir().unwrap();
