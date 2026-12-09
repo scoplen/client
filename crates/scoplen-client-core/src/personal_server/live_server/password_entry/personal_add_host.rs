@@ -2,7 +2,11 @@
 //! Ordinary Personal Host creation through the same inventory intent as the desktop.
 
 use crate::{
-    inventory::{EditHost, HostDetails, HostSource, Inventory, NewHost, SignIn},
+    inventory::{
+        CredentialBindingInput, CredentialInput, CredentialKindInput, EditHost, HostDetails,
+        HostSource, Inventory, NewHost, SignIn,
+    },
+    repository::credential_secret,
     store::Change,
 };
 use tokio::{sync::mpsc, time::Instant};
@@ -67,6 +71,19 @@ async fn wait_for_persisted_changes(store: &Store, vault: uuid::Uuid) {
     })
     .await
     .expect("the online sending Device received durable acknowledgement");
+}
+
+async fn wait_for_credential_secret(store: &Store, credential: uuid::Uuid, expected: &[u8]) {
+    tokio::time::timeout(STATUS_WAIT, async {
+        while !credential_secret(store, credential)
+            .expect("read the synchronized Credential for SSH")
+            .is_some_and(|secret| secret.as_bytes() == expected)
+        {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .expect("the receiving Device decrypts the expected shared SSH material");
 }
 
 async fn wait_for_list_changes(
@@ -363,6 +380,10 @@ async fn verify_installed_devices(
             assert!(pending.iter().any(|entry| entry.object.id == id && entry.base.is_none()));
         }
         wait_for_list_changes(&mut second_events, &second_inventory, &[&personal]).await;
+        let first_secret = credential_secret(&first_store, personal_credential).unwrap().unwrap();
+        wait_for_credential_secret(&second_store, personal_credential, first_secret.as_bytes())
+            .await;
+        drop(first_secret);
         assert!(second_inventory.host(local.summary.id).unwrap().is_none());
         assert!(second_store.get(local_credential).unwrap().is_none());
 
@@ -427,12 +448,19 @@ async fn verify_installed_devices(
                 "the receiving Device's HTTPS connection is also interrupted"
             );
         }
+        let offline_password =
+            Zeroizing::new(format!("Disposable SSH password {}", uuid::Uuid::now_v7()));
         let from_offline = second_inventory
             .add_personal_host(
-                host_input("Personal Host saved on the offline Device", sign_in()),
+                host_input(
+                    "Personal Host saved on the offline Device",
+                    SignIn::Password { password: offline_password.to_string() },
+                ),
                 vault,
             )
-            .expect("the receiving Device can save locally while disconnected");
+            .expect("the receiving Device saves a Host and its own Credential while disconnected");
+        let offline_credential = credential_id(&from_offline);
+        assert_ne!(offline_credential, personal_credential);
         let older_host = second_inventory
             .update_host(
                 from_second.summary.id.clone(),
@@ -475,6 +503,7 @@ async fn verify_installed_devices(
         assert_eq!(first.runtime.status(), PersonalBackgroundStatus::Connected);
         assert!(second_inventory.host(missed.summary.id.clone()).unwrap().is_none());
         assert!(first_inventory.host(from_offline.summary.id.clone()).unwrap().is_none());
+        assert!(credential_secret(&first_store, offline_credential).unwrap().is_none());
         assert_eq!(
             second_inventory.host(from_second.summary.id.clone()).unwrap(),
             Some(older_host)
@@ -488,6 +517,8 @@ async fn verify_installed_devices(
         wait_for_connection(&second.runtime, true).await;
         wait_for_list_changes(&mut second_events, &second_inventory, &[&missed]).await;
         wait_for_list_changes(&mut first_events, &first_inventory, &[&from_offline]).await;
+        wait_for_credential_secret(&first_store, offline_credential, offline_password.as_bytes())
+            .await;
         wait_for_host_removal(&mut removal_events, &second_inventory, &second_store, &from_second)
             .await;
         wait_for_persisted_changes(&second_store, vault).await;
@@ -503,6 +534,36 @@ async fn verify_installed_devices(
                     .has_secret
             );
         }
+
+        let replacement_password =
+            Zeroizing::new(format!("Replacement SSH password {}", uuid::Uuid::now_v7()));
+        first_inventory
+            .update_credential(
+                offline_credential.to_string(),
+                CredentialInput {
+                    name: None,
+                    kind: CredentialKindInput::Password,
+                    binding: CredentialBindingInput::Shared,
+                    secret: Some(replacement_password.to_string()),
+                    device_secret: None,
+                    public_key: None,
+                    provider: Default::default(),
+                    certificate_scope: None,
+                },
+            )
+            .expect("update the decrypted shared Credential through the normal inventory action");
+        wait_for_credential_secret(
+            &second_store,
+            offline_credential,
+            replacement_password.as_bytes(),
+        )
+        .await;
+        PersonalInventorySettings::default()
+            .synchronize(other_manager, other_store.clone(), None)
+            .await
+            .expect("the separate Account completes a sync of its own Personal vault");
+        assert!(other_inventory.host(from_offline.summary.id.clone()).unwrap().is_none());
+        assert!(credential_secret(&other_store, offline_credential).unwrap().is_none());
 
         if let Some(restart_directory) = restart_directory {
             second.runtime.set_store(None);

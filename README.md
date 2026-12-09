@@ -1032,6 +1032,10 @@ runtime to upload them. The test shuts down that Device and closes its stores. A
 fresh Device signs in using the native password flow and automatically reads the
 existing Host and Credential before the first Device reopens. Both Devices reopen
 their saved profiles for the bidirectional sync and Account isolation checks.
+The second Device creates a Host and a distinct shared password while offline.
+After reconnect, the first Device decrypts that Credential and edits it through
+the inventory. The second Device decrypts the updated password. The separate
+Account remains unable to resolve that Credential.
 During a one-Device outage, that Device edits a Host and the online Device later
 deletes it through the inventory action. On reconnect, the Host and its default
 Login disappear from the receiving inventory. The older pending edit does not
