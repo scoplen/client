@@ -515,6 +515,11 @@ export const zhHans: Messages = {
   "settings.personal.deviceName": "设备名称",
   "settings.personal.working": "正在处理…",
   "settings.personal.server": "服务器",
+  "settings.personal.copyServerUrl": "复制服务器地址",
+  "settings.personal.serverUrlCopied": "已复制服务器地址。",
+  "settings.personal.copyServerUrlFailed": "复制失败。请选中上方的服务器地址并复制。",
+  "settings.personal.addDeviceHint":
+    "在另一台设备上，进入设置 → 个人账号 → 登录，输入此地址和相同的 Scoplen 用户名及密码。",
   "settings.personal.authenticate": "认证此设备",
   "settings.personal.authenticatedBody": "账号身份已就绪。请在下方查看同步密钥状态；本地清单不会自动上传。",
   "settings.personal.sync.title": "个人同步",

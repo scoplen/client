@@ -608,6 +608,11 @@ export const en = {
   "settings.personal.deviceName": "Device name",
   "settings.personal.working": "Working…",
   "settings.personal.server": "Server",
+  "settings.personal.copyServerUrl": "Copy server URL",
+  "settings.personal.serverUrlCopied": "Server URL copied.",
+  "settings.personal.copyServerUrlFailed": "Could not copy the server URL. Select and copy the address above.",
+  "settings.personal.addDeviceHint":
+    "On your other device, go to Settings → Personal account → Sign in. Use this URL and the same Scoplen username and password.",
   "settings.personal.authenticate": "Authenticate this device",
   "settings.personal.authenticatedBody":
     "Your account identity is ready. Review sync key status below. Local inventory is not uploaded automatically.",

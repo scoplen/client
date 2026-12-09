@@ -104,6 +104,33 @@ it.each(["en", "zh-Hans"] as const)(
   },
 );
 
+it("copies the Personal server URL for signing in on another device", async () => {
+  const user = userEvent.setup();
+  const copy = vi.spyOn(navigator.clipboard, "writeText");
+  fixture({ ...confirmed, phase: "authenticated" });
+  const { container } = render(view());
+  const button = await screen.findByRole("button", { name: "Copy server URL" });
+  expect(screen.getByText(/Settings → Personal account → Sign in/)).toBeTruthy();
+  button.focus();
+  await user.keyboard("{Enter}");
+  expect(copy).toHaveBeenCalledExactlyOnceWith(confirmed.origin);
+  expect(await screen.findByText("Server URL copied.")).toBeTruthy();
+  expect(await violations(container)).toEqual([]);
+});
+
+it("keeps the server URL available for manual copying after a clipboard error", async () => {
+  const user = userEvent.setup();
+  vi.spyOn(navigator.clipboard, "writeText").mockRejectedValueOnce(new Error("Clipboard unavailable"));
+  fixture(confirmed);
+  render(view("zh-Hans"));
+  const button = await screen.findByRole("button", { name: "复制服务器地址" });
+  await user.click(button);
+  expect(await screen.findByText("复制失败。请选中上方的服务器地址并复制。")).toBeTruthy();
+  expect(screen.getByText(confirmed.origin!)).toBeTruthy();
+  await user.click(button);
+  expect(await screen.findByText("已复制服务器地址。")).toBeTruthy();
+});
+
 it("preserves a retired pending profile without attempting account access", async () => {
   const f = fixture({ ...confirmed, phase: "retired_entry" });
   const { container } = render(view());

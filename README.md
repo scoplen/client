@@ -743,9 +743,10 @@ device pairing have been retired. An unfinished old setup is preserved as retain
    file…** in **Create account**. Review the server address, choose your Scoplen username
    and password, save the recovery key, and confirm creation. Scoplen opens the Personal
    workspace after it verifies registration and device trust.
-3. On each additional device, use **Settings → Personal account → Sign in** with the same
-   server address and Scoplen credentials. Choose **Admit this device** when asked to
-   confirm trust. Hosts saved in the Personal workspace sync to your other devices.
+3. On your first device, open **Settings → Personal account** and select **Copy server URL**.
+   On each additional device, go to **Settings → Personal account → Sign in**. Enter that
+   URL, your Scoplen username and password, and a name for the device. Choose **Admit this
+   device** to confirm trust. Hosts saved in the Personal workspace sync to your other devices.
 
 The packaged macOS and Windows apps handle a `.scoplen-setup` file opened through the
 operating system. If Scoplen is already running, its existing window handles the review.

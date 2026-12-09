@@ -134,10 +134,7 @@ export function PersonalSettings({
             </p>
           ) : null}
           <dl className="mt-4 grid gap-3 text-sm">
-            <div>
-              <dt className="text-muted-foreground">{t("settings.personal.server")}</dt>
-              <dd className="break-all">{status.origin}</dd>
-            </div>
+            {status.origin ? <PersonalServerAddress key={status.origin} origin={status.origin} /> : null}
             <div>
               <dt className="text-muted-foreground">{t("settings.personal.account.id")}</dt>
               <dd className="break-all">{status.accountId}</dd>
@@ -181,5 +178,40 @@ export function PersonalSettings({
         </div>
       ) : null}
     </section>
+  );
+}
+
+function PersonalServerAddress({ origin }: { origin: string }) {
+  const { t } = useI18n();
+  const [copyResult, setCopyResult] = useState<"copied" | "failed" | null>(null);
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(origin);
+      setCopyResult("copied");
+    } catch {
+      setCopyResult("failed");
+    }
+  };
+
+  return (
+    <div>
+      <dt className="text-muted-foreground">{t("settings.personal.server")}</dt>
+      <dd>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <span className="min-w-0 break-all select-text">{origin}</span>
+          <Button onClick={() => void copy()}>{t("settings.personal.copyServerUrl")}</Button>
+          <span role="status" className="text-xs text-muted-foreground">
+            {copyResult === "copied" ? t("settings.personal.serverUrlCopied") : null}
+          </span>
+        </div>
+        {copyResult === "failed" ? (
+          <p role="alert" className="mt-2 text-sm text-attention">
+            {t("settings.personal.copyServerUrlFailed")}
+          </p>
+        ) : null}
+        <p className="mt-2 text-sm text-muted-foreground">{t("settings.personal.addDeviceHint")}</p>
+      </dd>
+    </div>
   );
 }
