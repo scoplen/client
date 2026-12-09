@@ -1361,6 +1361,13 @@ setup-file command. It starts the installed desktop twice against an isolated Lo
 profile, opens that encrypted store with the installed `spl`, and exercises Include
 generation through system OpenSSH. The check uninstalls the test copy afterward.
 
+In an isolated desktop session, set `SPL_SMOKE_TEST=1` and
+`SPL_SMOKE_SETUP_ORIGIN` to the expected HTTPS address for a native setup-file
+check. Open the test `.scoplen-setup` with the operating system. The installed
+application exits successfully after it reads and reviews that file for the
+expected address. Repeat from an already running instance and check the exit
+code of the original process. The review runs without submitting registration.
+
 ## Data and privacy
 
 Scoplen keeps its local data in the application data directory (`~/Library/Application Support/com.scoplen.client` on macOS, `%APPDATA%\com.scoplen.client` on Windows). The store is a SQLCipher database encrypted with a random 256-bit key. That key is held in the macOS Keychain (only on this device, after the first unlock) or, on Windows, wrapped by a TPM-held key or by DPAPI for the current user. With a local passphrase, the key is additionally wrapped with a key derived from the passphrase by Argon2id; forgetting the passphrase makes the data unrecoverable. If the key is lost, Scoplen keeps the unreadable store under a new name and can start with empty data.

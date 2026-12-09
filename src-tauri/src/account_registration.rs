@@ -198,7 +198,9 @@ pub async fn stage_registration_setup(
         else {
             return Ok(None);
         };
-        review_setup(&app, &context, &run, &path, operation_id, false).map(Some)
+        let preview = review_setup(&app, &context, &run, &path, operation_id, false)?;
+        app.state::<crate::smoke::SmokeTest>().setup_reviewed(&app, &preview.origin);
+        Ok(Some(preview))
     })
     .await
     .map_err(|_| "setupFile")?
