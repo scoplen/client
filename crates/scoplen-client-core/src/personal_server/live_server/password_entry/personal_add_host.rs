@@ -19,6 +19,7 @@ mod receiving_link;
 use receiving_link::ReceivingLink;
 
 const STATUS_WAIT: Duration = Duration::from_secs(30);
+const BACKUP_CONTROLLER_WAIT: Duration = Duration::from_secs(180);
 
 fn host_input(name: &str, sign_in: SignIn) -> NewHost {
     NewHost {
@@ -49,7 +50,7 @@ async fn wait_for_checkpoint(directory: &Path, name: &str, timeout: Duration) {
         }
     })
     .await
-    .expect("the owned server controller completed the requested phase");
+    .unwrap_or_else(|_| panic!("the owned server controller did not publish {name}"));
 }
 
 async fn wait_for_connection(runtime: &PersonalSyncRuntime, connected: bool) {
@@ -576,12 +577,25 @@ async fn verify_installed_devices(
                 .expect("save a Host and distinct portable Credential before the restart");
             let captured_credential = credential_id(&captured);
             wait_for_persisted_changes(&first_store, vault).await;
+            let captured_secret = credential_secret(&first_store, captured_credential)
+                .expect("read the committed Credential for SSH")
+                .expect("the committed portable Credential contains a private key");
             assert!(second_inventory.host(captured.summary.id.clone()).unwrap().is_none());
+            let captured_login = captured.logins[0].id.parse().unwrap();
+            assert!(second_store.get(captured_login).unwrap().is_none());
             assert!(second_store.get(captured_credential).unwrap().is_none());
             checkpoint(restart_directory, "stop.ready");
-            wait_for_checkpoint(restart_directory, "stopped.ready", STATUS_WAIT).await;
+            // The controller may round-trip a live archive through object storage before stopping.
+            let stop_wait = if restart_directory.join("backup.expected").is_file() {
+                BACKUP_CONTROLLER_WAIT
+            } else {
+                STATUS_WAIT
+            };
+            wait_for_checkpoint(restart_directory, "stopped.ready", stop_wait).await;
             wait_for_connection(&first.runtime, false).await;
             wait_for_connection(&second.runtime, false).await;
+            // The restarted endpoint must supply the captured data while its writer is detached.
+            first.runtime.set_store(None);
             let offline = first_inventory
                 .add_personal_host(host_input("Personal Host added offline", sign_in()), vault)
                 .expect("ordinary Add host stays available without the service");
@@ -594,13 +608,23 @@ async fn verify_installed_devices(
             assert!(second_inventory.host(offline.summary.id.clone()).unwrap().is_none());
             checkpoint(restart_directory, "restart.ready");
             second.runtime.set_store(Some(second_store.clone()));
-            wait_for_connection(&first.runtime, true).await;
             wait_for_connection(&second.runtime, true).await;
-            wait_for_list_changes(&mut second_events, &second_inventory, &[&captured, &offline])
-                .await;
+            wait_for_list_changes(&mut second_events, &second_inventory, &[&captured]).await;
+            wait_for_credential_secret(
+                &second_store,
+                captured_credential,
+                captured_secret.as_bytes(),
+            )
+            .await;
+            drop(captured_secret);
             assert_eq!(second_store.object_vault(captured_credential).unwrap(), Some(vault));
-            assert!(other_store.get(captured_credential).unwrap().is_none());
+            assert_eq!(first.runtime.status(), PersonalBackgroundStatus::Inactive);
+            assert!(second_inventory.host(offline.summary.id.clone()).unwrap().is_none());
+            first.runtime.set_store(Some(first_store.clone()));
+            wait_for_connection(&first.runtime, true).await;
+            wait_for_list_changes(&mut second_events, &second_inventory, &[&offline]).await;
             wait_for_connection(&other.runtime, true).await;
+            assert!(other_store.get(captured_credential).unwrap().is_none());
         }
         assert!(other_inventory.hosts(HostSource::All, String::new()).unwrap().is_empty());
         assert!(other_store.get(personal_credential).unwrap().is_none());

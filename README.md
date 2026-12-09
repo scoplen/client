@@ -1040,14 +1040,20 @@ During a one-Device outage, that Device edits a Host and the online Device later
 deletes it through the inventory action. On reconnect, the Host and its default
 Login disappear from the receiving inventory. The older pending edit does not
 restore the Host, and the surviving Host keeps its shared SSH credential.
-For offline catch-up,
-the test publishes `stop.ready`. The controller stops the native server, publishes
+For restart and offline catch-up, the first Device saves a new Host, Login, and portable
+Credential and waits for durable acknowledgement while the second Device is disconnected.
+The test publishes `stop.ready`. A controller may publish `backup.expected`
+before allowing the native sync scenario to continue, then prepare a verified
+archive while the server is still online. The controller stops the server, publishes
 `stopped.ready` once its HTTPS endpoint is down, and waits for `restart.ready`.
-The test saves a Personal Host offline before requesting the restart. The controller
-restarts the same native deployment with its existing data and TLS configuration.
-The test checks that the Host appears automatically on the second Device. If
-the fixture supplies a third setup, that Account completes native sign-in after
-the restart and checks vault-key isolation with the first Account.
+The fixture allows 180 seconds for capture and stop when a backup is expected.
+Ordinary stops and live connection and sync assertions use 30-second limits.
+The first Device saves another Personal Host offline and its sync runtime stays detached.
+When the controller brings the HTTPS endpoint back, the second Device receives the earlier Host
+and Login and decrypts the original Credential before the first Device reconnects. The second
+Device then automatically receives the Host saved offline. If the fixture supplies a third
+setup, that Account completes native sign-in after the restart and checks vault-key isolation
+with the first Account.
 
 ```sh
 cargo test --locked -p scoplen-client-core --features live-server-integration --lib personal_server::live_server::password_entry::personal_add_host::hosted::live_hosted_personal_registration_and_native_sync -- --exact
