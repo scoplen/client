@@ -21,6 +21,8 @@ struct Fixture<'a> {
     #[serde(borrow)]
     grants: Option<Vec<Option<Grant<'a>>>>,
     setup_files: Option<Vec<Option<PathBuf>>>,
+    #[serde(default)]
+    sync_load_seconds: u16,
 }
 
 #[derive(Deserialize)]
@@ -35,6 +37,7 @@ struct Deployment {
     origin: String,
     ca_certificate: PathBuf,
     grants: Vec<(Uuid, RegistrationSetup)>,
+    sync_load_duration: Duration,
 }
 
 impl Deployment {
@@ -52,6 +55,8 @@ impl Deployment {
         assert!(bytes.len() <= 8_192, "private fixture exceeds its bound");
         let fixture: Fixture<'_> =
             serde_json::from_slice(&bytes).unwrap_or_else(|_| panic!("invalid private fixture"));
+        assert!(fixture.sync_load_seconds <= 1_800, "native sync load is bounded to 30 minutes");
+        let sync_load_duration = Duration::from_secs(fixture.sync_load_seconds.into());
         let origin = fixture.origin;
         let url = reqwest::Url::parse(&origin).expect("valid native fixture origin");
         assert!(
@@ -87,7 +92,7 @@ impl Deployment {
             })
             .collect();
         assert_eq!(grants.iter().map(|(id, _)| *id).collect::<BTreeSet<_>>().len(), accounts);
-        Self { directory, origin, ca_certificate, grants }
+        Self { directory, origin, ca_certificate, grants, sync_load_duration }
     }
 }
 
@@ -313,6 +318,7 @@ async fn verify(deployment: Deployment, directory: &Path) {
         receiving_link.as_ref(),
         Some(&deployment.directory),
         None,
+        deployment.sync_load_duration,
     )
     .await;
     if let Some((device, source, result)) = third {

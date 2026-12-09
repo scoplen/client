@@ -2,10 +2,10 @@
 //! Ordinary Personal Host creation through the same inventory intent as the desktop.
 
 use crate::{
-    inventory::{HostDetails, HostSource, Inventory, NewHost, SignIn},
+    inventory::{EditHost, HostDetails, HostSource, Inventory, NewHost, SignIn},
     store::Change,
 };
-use tokio::sync::mpsc;
+use tokio::{sync::mpsc, time::Instant};
 
 use super::*;
 
@@ -38,8 +38,8 @@ fn checkpoint(directory: &Path, name: &str) {
         .expect("publish this run's restart checkpoint");
 }
 
-async fn wait_for_checkpoint(directory: &Path, name: &str) {
-    tokio::time::timeout(STATUS_WAIT, async {
+async fn wait_for_checkpoint(directory: &Path, name: &str, timeout: Duration) {
+    tokio::time::timeout(timeout, async {
         while !directory.join(name).is_file() {
             tokio::time::sleep(Duration::from_millis(25)).await;
         }
@@ -98,6 +98,51 @@ async fn wait_for_list_changes(
     })
     .await
     .expect("the open inventory automatically receives the committed Host and default Login");
+}
+
+async fn sustain_bidirectional_sync(
+    directory: &Path,
+    duration: Duration,
+    host: &HostDetails,
+    (first, first_events): (&Inventory, &mut mpsc::UnboundedReceiver<Change>),
+    (second, second_events): (&Inventory, &mut mpsc::UnboundedReceiver<Change>),
+) {
+    let started = Instant::now();
+    let deadline = started + duration;
+    let mut updates = 0;
+    let mut slowest = Duration::ZERO;
+    while Instant::now() < deadline {
+        for (sender, receiver, events) in
+            [(first, second, &mut *second_events), (second, first, &mut *first_events)]
+        {
+            let sent_at = Instant::now();
+            let updated = sender
+                .update_host(
+                    host.summary.id.clone(),
+                    EditHost {
+                        name: host.summary.name.clone(),
+                        address: host.summary.address.clone(),
+                        port: host.summary.port.into(),
+                        notes: Some(format!("Sustained sync edit {}", updates + 1)),
+                        tags: host.summary.tags.clone(),
+                        groups: host.summary.groups.clone(),
+                        login_credentials: Default::default(),
+                    },
+                )
+                .expect("edit the existing Personal Host through the normal inventory action");
+            wait_for_list_changes(events, receiver, &[&updated]).await;
+            slowest = slowest.max(sent_at.elapsed());
+            updates += 1;
+        }
+        tokio::time::sleep_until((Instant::now() + Duration::from_secs(5)).min(deadline)).await;
+    }
+    let sample = serde_json::json!({
+        "elapsed_millis": started.elapsed().as_millis(),
+        "updates": updates,
+        "slowest_delivery_millis": slowest.as_millis(),
+    });
+    std::fs::write(directory.join("sync-load.json"), sample.to_string())
+        .expect("record confirmed end-to-end Host edits before the restart checkpoint");
 }
 
 #[tokio::test]
@@ -174,6 +219,7 @@ async fn verify(
         receiving_link.as_ref(),
         restart_directory,
         with_team_member.then_some(other_user.as_str()),
+        Duration::ZERO,
     )
     .await;
 }
@@ -191,6 +237,7 @@ async fn verify_installed_devices(
     receiving_link: Option<&ReceivingLink>,
     restart_directory: Option<&Path>,
     team_member: Option<&str>,
+    sync_load_duration: Duration,
 ) {
     let SyncDevice { device: first, manager: first_manager, lease: first_lease } = first;
     let SyncDevice { device: second, manager: second_manager, lease: second_lease } = second;
@@ -314,6 +361,21 @@ async fn verify_installed_devices(
             team_inventory::member_view(other_manager, &other_store, &team.id, &[]).await;
         }
 
+        if !sync_load_duration.is_zero() {
+            let directory =
+                restart_directory.expect("the sustained fixture has an owned checkpoint directory");
+            checkpoint(directory, "sync-load.ready");
+            wait_for_checkpoint(directory, "sync-load.start", Duration::from_secs(180)).await;
+            sustain_bidirectional_sync(
+                directory,
+                sync_load_duration,
+                &personal,
+                (&first_inventory, &mut first_events),
+                (&second_inventory, &mut second_events),
+            )
+            .await;
+        }
+
         let disconnected_status = if let Some(link) = receiving_link {
             link.set_online(false);
             PersonalBackgroundStatus::Polling
@@ -379,7 +441,7 @@ async fn verify_installed_devices(
             assert!(second_inventory.host(captured.summary.id.clone()).unwrap().is_none());
             assert!(second_store.get(captured_credential).unwrap().is_none());
             checkpoint(restart_directory, "stop.ready");
-            wait_for_checkpoint(restart_directory, "stopped.ready").await;
+            wait_for_checkpoint(restart_directory, "stopped.ready", STATUS_WAIT).await;
             wait_for_connection(&first.runtime, false).await;
             wait_for_connection(&second.runtime, false).await;
             let offline = first_inventory
