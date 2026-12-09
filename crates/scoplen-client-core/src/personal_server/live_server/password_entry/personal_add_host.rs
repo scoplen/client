@@ -100,6 +100,29 @@ async fn wait_for_list_changes(
     .expect("the open inventory automatically receives the committed Host and default Login");
 }
 
+async fn wait_for_host_removal(
+    events: &mut mpsc::UnboundedReceiver<Change>,
+    inventory: &Inventory,
+    store: &Store,
+    host: &HostDetails,
+) {
+    let host_id = host.summary.id.parse().unwrap();
+    let login_id = host.logins[0].id.parse().unwrap();
+    tokio::time::timeout(STATUS_WAIT, async {
+        loop {
+            let change = events.recv().await.expect("the inventory subscription stays active");
+            if (change.ids.contains(&host_id) || change.ids.contains(&login_id))
+                && inventory.host(host.summary.id.clone()).unwrap().is_none()
+                && store.get(login_id).unwrap().is_none_or(|object| object.is_tombstoned())
+            {
+                return;
+            }
+        }
+    })
+    .await
+    .expect("the receiving Device automatically removes the deleted Host and default Login");
+}
+
 async fn sustain_bidirectional_sync(
     directory: &Path,
     duration: Duration,
@@ -350,8 +373,9 @@ async fn verify_installed_devices(
             )
             .expect("ordinary Host creation on the second Device selects its Personal vault");
         wait_for_list_changes(&mut first_events, &first_inventory, &[&from_second]).await;
+        assert_eq!(credential_id(&from_second), personal_credential);
         assert!(
-            other_inventory.host(from_second.summary.id).unwrap().is_none(),
+            other_inventory.host(from_second.summary.id.clone()).unwrap().is_none(),
             "the independent Account cannot see the Host added by the second Device"
         );
         isolation::unavailable_keys(other_manager, &other_store, vault).await;
@@ -409,6 +433,38 @@ async fn verify_installed_devices(
                 vault,
             )
             .expect("the receiving Device can save locally while disconnected");
+        let older_host = second_inventory
+            .update_host(
+                from_second.summary.id.clone(),
+                EditHost {
+                    name: from_second.summary.name.clone(),
+                    address: from_second.summary.address.clone(),
+                    port: from_second.summary.port.into(),
+                    notes: Some("Offline edit before the other Device deletes this Host".into()),
+                    tags: from_second.summary.tags.clone(),
+                    groups: from_second.summary.groups.clone(),
+                    login_credentials: Default::default(),
+                },
+            )
+            .expect("edit the Personal Host on the disconnected Device");
+        let removed_id = from_second.summary.id.parse().unwrap();
+        let edit_clock = second_store.get(removed_id).unwrap().unwrap().field(7).unwrap().clock;
+        tokio::time::timeout(STATUS_WAIT, async {
+            // Writes on one host can share a millisecond even across independent profiles.
+            while scoplen_model::system_time_millis().unwrap() <= edit_clock.physical_millis() {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        })
+        .await
+        .expect("advance physical time past the unobserved edit before deletion");
+        first_inventory
+            .delete_host(from_second.summary.id.clone())
+            .expect("delete the same Host through the ordinary inventory action");
+        {
+            let deleted = first_store.get(removed_id).unwrap().unwrap();
+            assert!(deleted.is_tombstoned());
+            assert!(deleted.tombstone.unwrap().clock > edit_clock);
+        }
         let missed = first_inventory
             .add_personal_host(
                 host_input("Personal Host added while the second Device was away", sign_in()),
@@ -419,6 +475,11 @@ async fn verify_installed_devices(
         assert_eq!(first.runtime.status(), PersonalBackgroundStatus::Connected);
         assert!(second_inventory.host(missed.summary.id.clone()).unwrap().is_none());
         assert!(first_inventory.host(from_offline.summary.id.clone()).unwrap().is_none());
+        assert_eq!(
+            second_inventory.host(from_second.summary.id.clone()).unwrap(),
+            Some(older_host)
+        );
+        let (_removal_subscription, mut removal_events) = subscribe(&second_store);
         if let Some(link) = receiving_link {
             link.set_online(true);
         } else {
@@ -427,6 +488,21 @@ async fn verify_installed_devices(
         wait_for_connection(&second.runtime, true).await;
         wait_for_list_changes(&mut second_events, &second_inventory, &[&missed]).await;
         wait_for_list_changes(&mut first_events, &first_inventory, &[&from_offline]).await;
+        wait_for_host_removal(&mut removal_events, &second_inventory, &second_store, &from_second)
+            .await;
+        wait_for_persisted_changes(&second_store, vault).await;
+        for inventory in [&first_inventory, &second_inventory] {
+            assert!(inventory.host(from_second.summary.id.clone()).unwrap().is_none());
+            let retained = inventory.host(personal.summary.id.clone()).unwrap().unwrap();
+            assert_eq!(credential_id(&retained), personal_credential);
+            assert!(
+                inventory
+                    .credential_object(personal_credential.to_string())
+                    .unwrap()
+                    .unwrap()
+                    .has_secret
+            );
+        }
 
         if let Some(restart_directory) = restart_directory {
             second.runtime.set_store(None);

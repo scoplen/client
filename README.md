@@ -1031,6 +1031,10 @@ runtime to upload them. The test shuts down that Device and closes its stores. A
 fresh Device signs in using the native password flow and automatically reads the
 existing Host and Credential before the first Device reopens. Both Devices reopen
 their saved profiles for the bidirectional sync and Account isolation checks.
+During a one-Device outage, that Device edits a Host and the online Device later
+deletes it through the inventory action. On reconnect, the Host and its default
+Login disappear from the receiving inventory. The older pending edit does not
+restore the Host, and the surviving Host keeps its shared SSH credential.
 For offline catch-up,
 the test publishes `stop.ready`. The controller stops the native server, publishes
 `stopped.ready` once its HTTPS endpoint is down, and waits for `restart.ready`.
