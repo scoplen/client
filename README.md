@@ -1338,10 +1338,19 @@ pnpm tauri build --bundles app
 SPL_SMOKE_TEST=1 target/release/bundle/macos/Scoplen.app/Contents/MacOS/scoplen
 ```
 
-On Windows, [the NSIS install check](scripts/check-windows-installer.ps1) takes a built
-installer via its `-Installer` parameter. Run it with an unused Scoplen setup-file
-association. It installs into a disposable path with spaces, verifies that the
-registered command quotes the executable and selected file, and uninstalls the test copy.
+On Windows, use PowerShell 7.4 or later and an unused Scoplen setup-file association.
+Build the helper fixture and pass the NSIS installer reported by Tauri as `$Installer`.
+
+```powershell
+cargo build --locked --release -p scoplen-client-core --example openssh_export_smoke
+$target = (cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json).target_directory
+./scripts/check-windows-installer.ps1 -Installer $Installer -HelperFixture (Join-Path $target 'release/examples/openssh_export_smoke.exe')
+```
+
+The check installs in a disposable path with spaces and verifies the registered
+setup-file command. It starts the installed desktop twice against an isolated Local
+profile, opens that encrypted store with the installed `spl`, and exercises Include
+generation through system OpenSSH. The check uninstalls the test copy afterward.
 
 ## Data and privacy
 

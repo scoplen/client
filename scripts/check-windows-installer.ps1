@@ -3,12 +3,15 @@
 param(
     [Parameter(Mandatory)]
     [string]$Installer,
+    [Parameter(Mandatory)]
+    [string]$HelperFixture,
     [string]$ProductName = 'Scoplen'
 )
 
 $ErrorActionPreference = 'Stop'
 if (-not $IsWindows) { throw 'The NSIS acceptance check requires Windows' }
 $package = (Get-Item -LiteralPath $Installer).FullName
+$fixture = (Get-Item -LiteralPath $HelperFixture).FullName
 $extension = 'HKCU:\Software\Classes\.scoplen-setup'
 $association = 'HKCU:\Software\Classes\Scoplen setup'
 $vendor = Join-Path 'HKCU:\Software\scoplen' $ProductName
@@ -23,7 +26,12 @@ if (Get-Process -Name scoplen -ErrorAction SilentlyContinue) {
 }
 
 function Wait-Success([Diagnostics.Process]$process, [int]$milliseconds, [string]$phase) {
-    if ($null -eq $process -or -not $process.WaitForExit($milliseconds) -or $process.ExitCode -ne 0) {
+    if (-not $process.WaitForExit($milliseconds)) {
+        $process.Kill($true)
+        $process.WaitForExit()
+        throw "Windows installer check timed out during $phase"
+    }
+    if ($process.ExitCode -ne 0) {
         throw "Windows installer check failed during $phase"
     }
 }
@@ -32,15 +40,48 @@ $temp = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
 $scratch = Join-Path $temp ('scoplen-nsis-acceptance-' + [guid]::NewGuid().ToString('N'))
 $install = Join-Path $scratch 'Scoplen desktop'
 $desktop = Join-Path $install 'scoplen.exe'
+$helper = Join-Path $install 'spl.exe'
 $uninstaller = Join-Path $install 'uninstall.exe'
+$data = Join-Path $scratch 'Local profile'
+$testEnvironment = @{
+    SPL_DATA_DIR = $data
+    SPL_SMOKE_TEST = '1'
+    SPL_SMOKE_LINGER_SECS = '0'
+    WEBVIEW2_USER_DATA_FOLDER = (Join-Path $scratch 'WebView profile')
+}
 $passed = $false
+
+function Invoke-InstalledCheck([string]$binary, [string]$phase, [string]$arguments) {
+    $start = @{
+        FilePath = $binary
+        WorkingDirectory = $install
+        Environment = $testEnvironment
+        RedirectStandardOutput = (Join-Path $scratch "$phase.stdout")
+        RedirectStandardError = (Join-Path $scratch "$phase.stderr")
+        WindowStyle = 'Hidden'
+        PassThru = $true
+    }
+    if ($arguments) { $start.ArgumentList = $arguments }
+    Wait-Success (Start-Process @start) 120000 $phase
+}
 
 try {
     New-Item -ItemType Directory -Path $scratch | Out-Null
+    # OpenSSH verifies permissions on the generated configuration and its Includes.
+    $owner = [Security.Principal.WindowsIdentity]::GetCurrent().User
+    $acl = [Security.AccessControl.DirectorySecurity]::new()
+    $acl.SetOwner($owner)
+    $acl.SetAccessRuleProtection($true, $false)
+    $inherit = [Security.AccessControl.InheritanceFlags]'ContainerInherit,ObjectInherit'
+    foreach ($sid in @($owner, [Security.Principal.SecurityIdentifier]::new('S-1-5-18'),
+            [Security.Principal.SecurityIdentifier]::new('S-1-5-32-544'))) {
+        $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($sid, 'FullControl', $inherit, 'None', 'Allow'))
+    }
+    Set-Acl -LiteralPath $scratch -AclObject $acl
     $process = Start-Process -FilePath $package -ArgumentList "/S /NS /D=$install" -WindowStyle Hidden -PassThru
     Wait-Success $process 90000 'install'
     if (-not (Test-Path -LiteralPath $desktop -PathType Leaf) -or
-        -not (Test-Path -LiteralPath (Join-Path $install 'spl.exe') -PathType Leaf)) {
+        -not (Test-Path -LiteralPath $helper -PathType Leaf)) {
         throw 'The installed desktop or helper is missing'
     }
     $command = (Get-Item -LiteralPath (Join-Path $association 'shell\open\command')).GetValue('')
@@ -49,6 +90,12 @@ try {
         throw 'The installed setup-file command must quote both the executable and the selected file'
     }
 
+    foreach ($phase in @('first-launch', 'restart')) {
+        Invoke-InstalledCheck $desktop $phase
+        # The launch signal also covers a rendered error. The helper must open the Local store.
+        Invoke-InstalledCheck $helper "$phase-local-store" 'config generate --profile local --dry-run'
+    }
+    Invoke-InstalledCheck $fixture 'installed-helper' ('--packaged-helper "{0}" "{1}"' -f $helper, $data)
     $passed = $true
 } finally {
     if (Test-Path -LiteralPath $uninstallKey) {
@@ -87,4 +134,4 @@ try {
     }
 }
 
-Write-Output 'NSIS install, setup-file command quoting, and uninstall passed.'
+Write-Output 'NSIS install, setup-file command, Local first launch and restart, installed helper, and uninstall passed.'

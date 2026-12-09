@@ -180,7 +180,6 @@ jobs:
             binary: target/release/bundle/macos/Scoplen.app/Contents/MacOS/scoplen
           - os: windows-latest
             build: pnpm tauri build --bundles nsis
-            binary: target/release/scoplen.exe
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Authorize access to proto
@@ -200,12 +199,14 @@ jobs:
         run: ${{ matrix.build }}
       - name: Verify the packaged console helper independently
         run: node scripts/check-packaged-cli.mjs
-      - name: Verify the installed Windows setup-file association
+      - name: Verify first launch, restart, and helper from the Windows installer
         if: runner.os == 'Windows'
         shell: pwsh
-        run: ./scripts/check-windows-installer.ps1 -Installer (Get-ChildItem target/release/bundle/nsis/*-setup.exe).FullName
+        run: |
+          $installer = (Get-ChildItem target/release/bundle/nsis/*-setup.exe).FullName
+          ./scripts/check-windows-installer.ps1 -Installer $installer -HelperFixture target/release/examples/openssh_export_smoke.exe
       - name: Launch until the first screen renders
-        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' && runner.os == 'macOS' }}
         shell: bash
         env:
           SPL_SMOKE_TEST: "1"
