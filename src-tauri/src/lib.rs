@@ -240,6 +240,7 @@ pub fn ipc() -> Builder<tauri::Wry> {
             team_grants::withdraw_team_grant,
             team_ssh::team_ssh_operations,
             team_ssh::team_user_ca,
+            team_ssh::save_team_user_ca_krl,
             team_ssh::prepare_team_user_ca,
             team_ssh::confirm_team_ssh_operation,
             team_ssh::discard_team_ssh_operation,

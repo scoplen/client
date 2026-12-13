@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Explicit authenticated team JSON exchanges; no redirect, cookie, or automatic retry.
+//! Explicit authenticated team exchanges; no redirect, cookie, or automatic retry.
 
 use reqwest::{Method, header};
+use scoplen_api::krl::{MAX_USER_CA_KRL_BYTES, USER_CA_KRL_CONTENT_TYPE};
 use scoplen_api::organization::{MAX_ORGANIZATION_PROBLEM_BYTES, MAX_ORGANIZATION_RESOURCE_BYTES};
 use scoplen_crypto::{DpopProof, SecretVec, validate_server_origin};
 use uuid::Uuid;
@@ -9,7 +10,33 @@ use uuid::Uuid;
 use super::{Response, Transport, read_body};
 use crate::personal_server::PersonalServerError;
 
+enum TeamBody {
+    Json(usize),
+    UserCaKrl,
+}
+
 impl Transport {
+    pub(in crate::personal_server) async fn team_krl(
+        &self,
+        origin: &str,
+        path: &str,
+        access: &str,
+        proof: &DpopProof,
+    ) -> Result<Response, PersonalServerError> {
+        self.team_request(
+            origin,
+            path,
+            Method::GET,
+            None,
+            access,
+            proof,
+            None,
+            None,
+            TeamBody::UserCaKrl,
+        )
+        .await
+    }
+
     pub(in crate::personal_server) async fn team_get(
         &self,
         origin: &str,
@@ -79,6 +106,37 @@ impl Transport {
         etag: Option<&str>,
         limit: usize,
     ) -> Result<Response, PersonalServerError> {
+        self.team_request(
+            origin,
+            path,
+            method,
+            body,
+            access,
+            proof,
+            operation_id,
+            etag,
+            TeamBody::Json(limit),
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn team_request(
+        &self,
+        origin: &str,
+        path: &str,
+        method: Method,
+        body: Option<&[u8]>,
+        access: &str,
+        proof: &DpopProof,
+        operation_id: Option<Uuid>,
+        etag: Option<&str>,
+        expected: TeamBody,
+    ) -> Result<Response, PersonalServerError> {
+        let (accept, limit) = match expected {
+            TeamBody::Json(limit) => ("application/json", limit),
+            TeamBody::UserCaKrl => (USER_CA_KRL_CONTENT_TYPE, MAX_USER_CA_KRL_BYTES),
+        };
         validate_server_origin(origin).map_err(|_| PersonalServerError::Identity)?;
         let authorization = zeroize::Zeroizing::new(format!("DPoP {access}"));
         let mut authorization = header::HeaderValue::from_str(&authorization)
@@ -93,7 +151,7 @@ impl Transport {
             .version(reqwest::Version::HTTP_2)
             .header(header::AUTHORIZATION, authorization)
             .header("DPoP", dpop)
-            .header(header::ACCEPT, "application/json")
+            .header(header::ACCEPT, accept)
             .header(header::ACCEPT_ENCODING, "identity");
         if let Some(body) = body {
             request = request
@@ -131,19 +189,22 @@ impl Transport {
             || single("cache-control") != Some("no-store")
             || single("pragma") != Some("no-cache")
             || single("x-request-id").is_none_or(str::is_empty)
-            || if response.status() == reqwest::StatusCode::NO_CONTENT {
+            || if !response.status().is_success() {
+                !problem_json
+            } else if matches!(expected, TeamBody::UserCaKrl) {
+                response.status() != reqwest::StatusCode::OK
+                    || content_type != Some(USER_CA_KRL_CONTENT_TYPE)
+            } else if response.status() == reqwest::StatusCode::NO_CONTENT {
                 response.headers().contains_key(header::CONTENT_TYPE)
                     && !matches!(
                         content_type,
                         Some("application/json" | "application/json; charset=utf-8")
                     )
-            } else if response.status().is_success() {
+            } else {
                 !matches!(
                     content_type,
                     Some("application/json" | "application/json; charset=utf-8")
                 )
-            } else {
-                !problem_json
             }
         {
             return Err(PersonalServerError::InvalidResponse);

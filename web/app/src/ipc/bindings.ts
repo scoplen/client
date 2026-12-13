@@ -577,6 +577,13 @@ export function makeCommands(__TAURI_INVOKE: typeof import("@tauri-apps/api/core
 	/**  Exact per-Login configuration derived only from the complete current readable view. */
 	setups: TeamSshHostSetup[],
 } | null, TeamSshError>(__TAURI_INVOKE("team_user_ca", { source })),
+	/**  Save the reviewed CA's authenticated KRL to a new, explicitly chosen local file. */
+	saveTeamUserCaKrl: (source: TeamSshSource, caId: string, fingerprint: string, locale: Locale) => typedError<{
+	/**  Per-CA version preserved as a decimal string. */
+	version: string,
+	/**  Number of revoked serials in this snapshot. */
+	count: number,
+} | null, TeamSshError>(__TAURI_INVOKE("save_team_user_ca_krl", { source, caId, fingerprint, locale })),
 	/**  Persist the original setup operation before the administrator submits it. */
 	prepareTeamUserCa: (source: TeamSshSource) => typedError<TeamSshOperationView, TeamSshError>(__TAURI_INVOKE("prepare_team_user_ca", { source })),
 	/**  Explicitly confirm the original key/body, never silently minting a replacement request. */
@@ -2810,6 +2817,14 @@ export type SavedOutputError =
 /**  Local storage could not be read or written. */
 "storage";
 
+/**  Metadata for a validated local copy, without filesystem paths or revoked serials. */
+export type SavedTeamKrl = {
+	/**  Per-CA version preserved as a decimal string. */
+	version: string,
+	/**  Number of revoked serials in this snapshot. */
+	count: number,
+};
+
 /**  Offline terminal output with its current saved Login, without opening a transport. */
 export type SavedTerminalOutput = {
 	/**  Current display-safe reconnect target. */
@@ -4886,6 +4901,8 @@ export type TeamSshFailure =
 "authorityChanged" |
 /**  An administrator has not provisioned the team's user CA. */
 "caMissing" |
+/**  A new local KRL file could not be published without replacing an existing file. */
+"krlSaveFailed" |
 /**  The response could not establish the exact issuing CA, subject, source or principal. */
 "invalidCertificate" |
 /**  A dispatched issuance needs explicit confirmation using its original request. */

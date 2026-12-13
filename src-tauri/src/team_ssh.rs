@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Account-generation-bound team SSH setup; private signing material never crosses IPC.
 
-use std::sync::Arc;
+use std::{io::Write as _, path::Path, sync::Arc};
 
 use scoplen_client_core::{
+    locale::Locale,
     personal_server::{
-        PersonalServer, PersonalServerError, TeamSshError, TeamSshOperationKind,
+        PersonalServer, PersonalServerError, TeamSshError, TeamSshFailure, TeamSshOperationKind,
         TeamSshOperationView, TeamSshSource, TeamUserCaView,
     },
     store::Store,
 };
 use tauri::Manager as _;
+use tauri_plugin_dialog::DialogExt as _;
 
 use crate::profile_context::ProfileRequest;
 
@@ -44,6 +46,76 @@ pub async fn team_user_ca(
     source: TeamSshSource,
 ) -> Result<Option<TeamUserCaView>, TeamSshError> {
     personal.team_user_ca(store(&context)?, &source).await
+}
+
+/// Metadata for a validated local copy, without filesystem paths or revoked serials.
+#[derive(serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedTeamKrl {
+    /// Per-CA version preserved as a decimal string.
+    pub version: String,
+    /// Number of revoked serials in this snapshot.
+    pub count: u32,
+}
+
+/// Save the reviewed CA's authenticated KRL to a new, explicitly chosen local file.
+#[tauri::command]
+#[specta::specta]
+pub async fn save_team_user_ca_krl(
+    app: tauri::AppHandle,
+    context: ProfileRequest,
+    personal: tauri::State<'_, PersonalServer>,
+    source: TeamSshSource,
+    ca_id: String,
+    fingerprint: String,
+    locale: Locale,
+) -> Result<Option<SavedTeamKrl>, TeamSshError> {
+    let destination = tauri::async_runtime::spawn_blocking(move || {
+        let title = match locale {
+            Locale::En => "Save the team's key revocation list",
+            Locale::ZhHans => "保存团队密钥撤销列表",
+        };
+        app.dialog()
+            .file()
+            .set_title(title)
+            .set_file_name("scoplen-revoked.krl")
+            .add_filter("OpenSSH KRL", &["krl"])
+            .blocking_save_file()
+    })
+    .await
+    .map_err(|_| TeamSshFailure::KrlSaveFailed)?;
+    let Some(destination) = destination else { return Ok(None) };
+    let path = destination.into_path().map_err(|_| TeamSshFailure::KrlSaveFailed)?;
+    let store = store(&context)?;
+    let krl = personal.team_user_ca_krl(&store, &source, &ca_id, &fingerprint).await?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let saved = SavedTeamKrl {
+            version: krl.version().to_string(),
+            count: u32::try_from(krl.revoked_serials().len())
+                .map_err(|_| TeamSshFailure::KrlSaveFailed)?,
+        };
+        let bytes = krl.to_bytes().map_err(|_| TeamSshFailure::KrlSaveFailed)?;
+        context
+            .with_store(|current| {
+                if !Arc::ptr_eq(current, &store) {
+                    return Err(TeamSshFailure::InvalidSource.into());
+                }
+                publish_krl(&path, &bytes).map_err(|_| TeamSshFailure::KrlSaveFailed)?;
+                Ok(Some(saved))
+            })
+            .ok_or(TeamSshFailure::InvalidSource)?
+    })
+    .await
+    .map_err(|_| TeamSshFailure::KrlSaveFailed)?
+}
+
+fn publish_krl(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let parent = path.parent().ok_or(std::io::ErrorKind::InvalidInput)?;
+    let mut file = tempfile::Builder::new().prefix(".scoplen-krl-").tempfile_in(parent)?;
+    file.write_all(bytes)?;
+    file.as_file().sync_all()?;
+    file.persist_noclobber(path)?;
+    Ok(())
 }
 
 /// Persist the original setup operation before the administrator submits it.
@@ -98,4 +170,20 @@ pub async fn discard_team_ssh_operation(
     })
     .await
     .map_err(|_| PersonalServerError::Storage)?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn krl_publication_never_replaces_a_file_or_leaves_partial_copies() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("team.krl");
+        let original = b"SSHKRL\n\0\x01\xff";
+        publish_krl(&path, original).unwrap();
+        assert!(publish_krl(&path, b"different").is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+        assert_eq!(directory.path().read_dir().unwrap().count(), 1);
+    }
 }

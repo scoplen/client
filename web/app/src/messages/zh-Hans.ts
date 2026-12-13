@@ -2194,6 +2194,17 @@ export const zhHans: Messages = {
   "teams.ssh.caId": "CA 标识",
   "teams.ssh.manual":
     "请在所选主机上安装此公钥并配置限定 principal 映射。重新加载 sshd 前，先运行 sshd -t 验证配置。客户端不会修改远端配置。",
+  "teams.ssh.revocation": "访问权限变更后",
+  "teams.ssh.saveKrl": "保存 KRL 到本机",
+  "teams.ssh.krlSaved":
+    "已保存 KRL 版本 {version}，含 {count} 个已撤销的证书序列号。请在每台主机上单独检查并安装此副本。访问权限变更后请重新下载。",
+  "teams.ssh.krlFile": "无法保存 KRL。请在有写入权限的目录中选择新文件。已有文件会保留。",
+  "teams.ssh.krlUnavailable": "无法确认 KRL 下载结果。请检查连接、团队访问权限和 CA 指纹，刷新 SSH 设置后再试。",
+  "teams.ssh.governance":
+    "启用在线授权检查后，若 EvenRel 拒绝访问，团队将拒绝签发新证书和恢复原始请求的结果。仅此操作不会更新密钥撤销列表（KRL）。",
+  "teams.ssh.direct":
+    "在证书到期或主机通过 RevokedKeys 应用列有该证书的 KRL 前，信任此 CA 的主机仍可能接受该证书建立新的 SSH 或 SFTP 连接。",
+  "teams.ssh.sessions": "证书到期和 KRL 更新不会断开已有的直连 SSH 会话。托管会话受网关策略约束，请在网关上单独检查。",
   "teams.ssh.missing": "此团队尚无 SSH 用户 CA。管理员可以先创建 CA，再配置需要信任它的主机。",
   "teams.ssh.create": "创建团队用户 CA",
   "teams.ssh.selectedLogin": "配置此 Login",

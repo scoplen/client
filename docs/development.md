@@ -492,6 +492,21 @@ preserves an authenticated certificate-policy refusal after inventory invalidati
 authority withdrawal interrupts an unanswered Host-key prompt. Unexpected live refusal
 assertions retain the existing safe terminal error and typed certificate failure.
 
+### Local user CA revocation lists
+
+Run `cargo test --locked -p scoplen-client-core --lib native_krl_binds` to check
+authenticated CA selection, Device context, binary responses, wrong CA, malformed
+metadata and unavailable membership against the local TLS/H2 peer. Run
+`cargo test --locked -p scoplen-client-app --lib krl_publication` to verify that
+publication keeps existing files intact and leaves no partial copies. The generated
+command takes no filesystem path or serial list from the webview.
+
+For native acceptance, review the CA in **SSH CA setup** and cancel a save, then
+choose an existing file and confirm its contents remain unchanged. Save to a new
+file, compare its bytes with the authenticated snapshot from the same team and CA
+at the same version, and test the file using OpenSSH on an isolated host. Verify
+host enforcement on a new connection separately from the already open session.
+
 ### Preconfirmed-profile integration
 
 The opt-in `live-server-integration` feature checks retained admitted-device authentication,

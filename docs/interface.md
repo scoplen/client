@@ -511,6 +511,14 @@ then `confirm_team_ssh_operation` for that original operation. Unknown setup or 
 explicit confirmation; expired requests require refresh and review before discard. Confirming a
 certificate neither renews it nor starts a session. Manual setup requires `sshd -t` before reload.
 
+**Save a local KRL copy** calls `save_team_user_ca_krl` with the captured source,
+CA id, fingerprint and language. The native picker owns the destination. Cancelling
+starts no download. Rust rechecks the authenticated CA and issues the Device-bound
+binary GET, validates the complete response and publishes only a new file under the
+same Account opening. IPC returns the version as decimal text and the serial count.
+The path, public CA response bytes and revoked serials stay out of the save result.
+The local file is a snapshot. No automatic Host distribution or installation occurs.
+
 Only currently visible Login rows offer Connect. Their typed Organization `SessionTarget` retains
 canonical origin, Account, Organization and Device; Personal targets are a separate variant.
 Direct, Jump and credential-free proxy paths reuse the native SSH transport. Organization Command

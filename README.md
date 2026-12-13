@@ -954,6 +954,17 @@ language: review current access after revocation, or wait for certificate expiry
 issuance limit, then explicitly start a new connection. Uncertain results retain their original
 request and key; the client never silently replaces them.
 
+To review revocations, open **SSH CA setup**, check the team CA identifier and fingerprint,
+then choose **Save a local KRL copy** and select a new file. An active member needs the
+enrolled Device's `ca:read` scope. The client checks the current CA again before downloading,
+keeps existing files and reports the saved version and number of revoked serials. Install
+the latest verified list separately on each intended host using OpenSSH `RevokedKeys`.
+Keep the CA identity with each copy, especially for an empty list. Review existing revocation
+sources before making changes, validate sshd configuration and test a new connection.
+Download a fresh list after membership changes. A single Grant withdrawal or an EvenRel
+denial alone adds no revocations. An existing direct session can continue even after a host
+has applied the KRL. Managed sessions require a separate Gateway check.
+
 Connect on a visible team Login carries its exact deployment, Account, Organization and Device
 through Direct, Jump, credential-free proxy or explicitly reviewed local Command preparation.
 Each Command shows its expanded program and every argument for approval before starting a local

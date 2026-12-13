@@ -307,6 +307,8 @@ async fn answer(
                 if request.headers().get("accept").and_then(|value| value.to_str().ok())
                     != Some(if path.starts_with("/sync/") {
                         "application/cbor"
+                    } else if team_ssh && path.ends_with("/krl") {
+                        "application/octet-stream"
                     } else {
                         "application/json"
                     })

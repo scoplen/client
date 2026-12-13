@@ -78,6 +78,9 @@ pub enum TeamSshFailure {
     /// An administrator has not provisioned the team's user CA.
     #[error("This team has no SSH user CA. Ask an administrator to complete SSH setup.")]
     CaMissing,
+    /// A new local KRL file could not be published without replacing an existing file.
+    #[error("Choose a new writable file for this team's key revocation list.")]
+    KrlSaveFailed,
     /// The response could not establish the exact issuing CA, subject, source or principal.
     #[error(
         "The SSH certificate could not be verified for this team and Host. No connection was authorized."
@@ -388,6 +391,40 @@ impl PersonalServer {
         };
         result.current(store)?;
         Ok(result)
+    }
+
+    /// Retrieve a complete authenticated KRL for the exact CA reviewed by this Device.
+    /// Even an empty KRL must be bound to a fresh authenticated CA read.
+    pub async fn team_user_ca_krl(
+        &self,
+        store: &Store,
+        source: &TeamSshSource,
+        ca_id: &str,
+        fingerprint: &str,
+    ) -> Result<scoplen_api::krl::UserCaKrl, TeamSshError> {
+        let owner = source.owner(store)?;
+        let ca_id = parse_id(ca_id).map_err(|_| TeamSshFailure::InvalidSource)?;
+        let ca = self.read_team_user_ca(store, source).await?.ok_or(TeamSshFailure::CaMissing)?;
+        if ca.id != ca_id || ca.fingerprint != fingerprint {
+            return Err(TeamSshFailure::AuthorityChanged.into());
+        }
+        let session = self.team_session(store, DeviceAccessOperation::UserCaKrlRead).await?;
+        let path =
+            format!("/api/v1/orgs/{}/certificate-authorities/{ca_id}/krl", owner.organization);
+        let proof = session.proof("GET", &path)?;
+        let response = self
+            .transport
+            .as_ref()
+            .map_err(|error| *error)?
+            .team_krl(&owner.origin, &path, session.token()?, &proof)
+            .await?;
+        session.current(store)?;
+        source.owner(store)?;
+        if response.status != 200 {
+            return Err(super::read_error(store, &session, &response)?.into());
+        }
+        scoplen_api::krl::UserCaKrl::from_bytes(response.body.as_bytes(), &ca.public_key)
+            .map_err(|_| TeamFailure::InvalidTeamResponse.into())
     }
 
     async fn read_team_user_ca(

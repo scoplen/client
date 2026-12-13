@@ -3,14 +3,23 @@ import { Button, Dialog, TextAreaField } from "@scoplen/ui";
 import { useEffect, useRef, useState } from "react";
 import { useProfileCommands } from "./account-profiles";
 import { useI18n } from "./i18n";
-import type { TeamSshError, TeamSshOperationView, TeamSshSource, TeamSummary, TeamUserCaView } from "./ipc/bindings";
+import type {
+  SavedTeamKrl,
+  TeamSshError,
+  TeamSshOperationView,
+  TeamSshSource,
+  TeamSummary,
+  TeamUserCaView,
+} from "./ipc/bindings";
 import { TeamSelect } from "./team-authoring-fields";
 
 export function TeamSshSetup({ team, onClose }: { team: TeamSummary; onClose: () => void }) {
   const commands = useProfileCommands();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [source, setSource] = useState<TeamSshSource | null>(null);
   const [ca, setCa] = useState<TeamUserCaView | null>(null);
+  const [krl, setKrl] = useState<SavedTeamKrl | "saveFailed" | "unavailable" | null>(null);
+  const krlNotice = useRef<HTMLParagraphElement>(null);
   const [operations, setOperations] = useState<TeamSshOperationView[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(true);
@@ -20,6 +29,10 @@ export function TeamSshSetup({ team, onClose }: { team: TeamSummary; onClose: ()
   const [profile, setProfile] = useState("");
   const active = useRef(true);
   const inFlight = useRef(false);
+
+  useEffect(() => {
+    if (krl && !busy) krlNotice.current?.scrollIntoView?.({ block: "nearest" });
+  }, [krl, busy]);
 
   useEffect(() => {
     active.current = true;
@@ -98,6 +111,7 @@ export function TeamSshSetup({ team, onClose }: { team: TeamSummary; onClose: ()
     inFlight.current = true;
     setBusy(true);
     setFailed(null);
+    setKrl(null);
     try {
       await action(source);
     } catch {
@@ -112,6 +126,23 @@ export function TeamSshSetup({ team, onClose }: { team: TeamSummary; onClose: ()
       if (active.current) setBusy(false);
     }
   };
+  const saveKrl = () =>
+    void run(async (captured) => {
+      if (!ca) return;
+      try {
+        const result = await commands.saveTeamUserCaKrl(
+          captured,
+          ca.id,
+          ca.fingerprint,
+          locale === "zh-Hans" ? "zh-Hans" : "en",
+        );
+        if (!active.current) return;
+        if (result.status === "ok") setKrl(result.data);
+        else setKrl(result.error === "krlSaveFailed" ? "saveFailed" : "unavailable");
+      } catch {
+        if (active.current) setKrl("unavailable");
+      }
+    });
   const confirm = async (captured: TeamSshSource, operation: TeamSshOperationView) => {
     const result = await commands.confirmTeamSshOperation(captured, operation.kind, operation.operationId);
     if (!active.current) return;
@@ -188,6 +219,8 @@ export function TeamSshSetup({ team, onClose }: { team: TeamSummary; onClose: ()
             onClick={() => {
               setBusy(true);
               setFailed(null);
+              setCa(null);
+              setKrl(null);
               setLoaded(false);
               setReviewed(new Set());
               setReload((value) => value + 1);
@@ -280,6 +313,24 @@ export function TeamSshSetup({ team, onClose }: { team: TeamSummary; onClose: ()
               {t("teams.ssh.caId")}: {ca.id}
             </p>
             <p className="text-sm text-muted-foreground">{t("teams.ssh.manual")}</p>
+            <section className="space-y-2 text-sm">
+              <h3 className="font-medium">{t("teams.ssh.revocation")}</h3>
+              <p>{t("teams.ssh.governance")}</p>
+              <p>{t("teams.ssh.direct")}</p>
+              <p>{t("teams.ssh.sessions")}</p>
+              <Button variant="secondary" disabled={busy} onClick={saveKrl}>
+                {t("teams.ssh.saveKrl")}
+              </Button>
+              {krl === null ? null : typeof krl === "string" ? (
+                <p ref={krlNotice} role="alert" className="text-attention">
+                  {t(krl === "saveFailed" ? "teams.ssh.krlFile" : "teams.ssh.krlUnavailable")}
+                </p>
+              ) : (
+                <p ref={krlNotice} role="status" className="wrap-anywhere">
+                  {t("teams.ssh.krlSaved", { version: krl.version, count: krl.count })}
+                </p>
+              )}
+            </section>
             {setup ? (
               <section className="min-w-0 space-y-4 border-t border-border pt-4">
                 <TeamSelect

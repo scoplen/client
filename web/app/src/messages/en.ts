@@ -2544,6 +2544,19 @@ export const en = {
   "teams.ssh.caId": "CA identifier",
   "teams.ssh.manual":
     "Install this public key on the selected host and configure its scoped principal mapping. Validate with sshd -t before reloading sshd. This app does not change the remote configuration.",
+  "teams.ssh.revocation": "When access changes",
+  "teams.ssh.saveKrl": "Save a local KRL copy",
+  "teams.ssh.krlSaved":
+    "Saved KRL version {version} with {count} revoked serials. Review and install this copy separately on each host. Download a fresh copy after access changes.",
+  "teams.ssh.krlFile": "Could not save the KRL. Choose a new file in a writable folder. Existing files are kept.",
+  "teams.ssh.krlUnavailable":
+    "The KRL download could not be confirmed. Check your connection, team access and CA fingerprint, then refresh SSH setup before trying again.",
+  "teams.ssh.governance":
+    "If EvenRel denies access under online governance, the team blocks new certificates and recovery of earlier requests. This alone adds no entries to the key revocation list (KRL).",
+  "teams.ssh.direct":
+    "A host that trusts the CA may still accept an issued certificate for new SSH or SFTP connections until it expires or the host applies a KRL listing it through RevokedKeys.",
+  "teams.ssh.sessions":
+    "Certificate expiry and KRL updates leave existing direct SSH connections open. Check managed sessions separately at the Gateway.",
   "teams.ssh.missing":
     "This team has no SSH user CA yet. An administrator can create one, then configure the hosts that should trust it.",
   "teams.ssh.create": "Create team user CA",

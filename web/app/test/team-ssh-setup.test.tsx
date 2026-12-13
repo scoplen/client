@@ -11,6 +11,7 @@ const commands = vi.hoisted(() => ({
   teamAssets: vi.fn(),
   teamSshOperations: vi.fn(),
   teamUserCa: vi.fn(),
+  saveTeamUserCaKrl: vi.fn(),
   prepareTeamUserCa: vi.fn(),
   confirmTeamSshOperation: vi.fn(),
   discardTeamSshOperation: vi.fn(),
@@ -67,10 +68,55 @@ it("shows the actual authenticated CA and manual configuration guidance without 
   await loaded();
   expect((screen.getByRole("textbox", { name: "CA public key" }) as HTMLTextAreaElement).value).toBe(ca.publicKey);
   expect(screen.getByText(/sshd -t/)).toBeTruthy();
+  expect(screen.getByText(/EvenRel denies access/).textContent).toContain("recovery of earlier requests");
+  expect(screen.getByText(/EvenRel denies access/).textContent).toContain("adds no entries");
+  expect(screen.getByText(/RevokedKeys/).textContent).toContain("new SSH or SFTP connections");
+  expect(screen.getByText(/existing direct SSH connections open/).textContent).toContain("Gateway");
   expect(commands.teamUserCa).toHaveBeenCalledExactlyOnceWith(source);
+  expect(commands.saveTeamUserCaKrl).not.toHaveBeenCalled();
   expect(commands.prepareTeamUserCa).not.toHaveBeenCalled();
   expect(commands.confirmTeamSshOperation).not.toHaveBeenCalled();
   expect(await violations(rendered.container)).toEqual([]);
+});
+
+it.each(["en", "zh-Hans"] as const)(
+  "saves a reviewed KRL only on demand and clears its notice in %s",
+  async (locale) => {
+    const catalog = locale === "en" ? en : zhHans;
+    const version = "18446744073709551615";
+    commands.saveTeamUserCaKrl
+      .mockResolvedValueOnce({ status: "ok", data: { version, count: 0 } })
+      .mockResolvedValueOnce({ status: "ok", data: null });
+    fixture(locale);
+    const save = await screen.findByRole("button", { name: catalog["teams.ssh.saveKrl"] });
+    await userEvent.click(save);
+    expect(commands.saveTeamUserCaKrl).toHaveBeenCalledExactlyOnceWith(source, ca.id, ca.fingerprint, locale);
+    expect((await screen.findByRole("status")).textContent).toContain(version);
+    await userEvent.click(save);
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(commands.prepareTeamUserCa).not.toHaveBeenCalled();
+    expect(commands.confirmTeamSshOperation).not.toHaveBeenCalled();
+  },
+);
+
+it.each([
+  ["authorityChanged", "teams.ssh.krlUnavailable"],
+  ["teamNotFound", "teams.ssh.krlUnavailable"],
+  ["invalidResponse", "teams.ssh.krlUnavailable"],
+  ["ipc", "teams.ssh.krlUnavailable"],
+  ["krlSaveFailed", "teams.ssh.krlFile"],
+] as const)("reports a KRL %s without claiming success or changing CA setup", async (error, key) => {
+  if (error === "ipc") commands.saveTeamUserCaKrl.mockRejectedValueOnce(new Error("internal file path"));
+  else commands.saveTeamUserCaKrl.mockResolvedValueOnce({ status: "error", error });
+  fixture();
+  await loaded();
+  await userEvent.click(screen.getByRole("button", { name: en["teams.ssh.saveKrl"] }));
+  expect((await screen.findByRole("alert")).textContent).toBe(en[key]);
+  expect(screen.queryByRole("status")).toBeNull();
+  expect(commands.teamUserCa).toHaveBeenCalledTimes(1);
+  expect(commands.saveTeamUserCaKrl).toHaveBeenCalledTimes(1);
+  expect(commands.confirmTeamSshOperation).not.toHaveBeenCalled();
 });
 
 it("renders the exact native scoped principal and sshd configuration for the selected visible Login", async () => {
@@ -103,6 +149,7 @@ it("creates with the original native preparation and exact selected source only 
     .mockResolvedValue({ status: "ok", data: [{ ...operation, phase: "confirmed" }] });
   fixture();
   await loaded();
+  expect(screen.queryByRole("button", { name: en["teams.ssh.saveKrl"] })).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "Create team user CA" }));
   expect(await screen.findByRole("textbox", { name: "CA public key" })).toBeTruthy();
   expect(commands.prepareTeamUserCa).toHaveBeenCalledExactlyOnceWith(source);

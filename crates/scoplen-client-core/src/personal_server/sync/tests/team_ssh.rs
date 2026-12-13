@@ -25,6 +25,7 @@ pub(super) struct TeamSshPeer {
     receipts: BTreeMap<uuid::Uuid, (Vec<u8>, Vec<u8>)>,
     requests: Vec<(uuid::Uuid, Vec<u8>)>,
     certificate_reply: Option<Reply>,
+    krl_reply: Option<Reply>,
     unknown_once: bool,
     denied: bool,
     wrong_principal: bool,
@@ -77,6 +78,18 @@ impl TeamSshPeer {
         let path = request.uri().path().strip_prefix(&prefix).ok_or("foreign team")?;
         if self.denied {
             return Ok(problem("policy.denied", 403, false, false));
+        }
+        if request.method() == http::Method::GET && path.ends_with("/krl") {
+            let ca = self.ca.as_ref().ok_or("KRL without CA")?;
+            if path != format!("certificate-authorities/{}/krl", ca.id)
+                || request.uri().query().is_some()
+                || request.headers().contains_key("if-match")
+                || request.headers().contains_key("idempotency-key")
+                || !body.is_empty()
+            {
+                return Err("unexpected KRL request".into());
+            }
+            return self.krl_reply.take().ok_or_else(|| "unexpected KRL read".into());
         }
         if request.method() == http::Method::GET && path == "certificate-authorities" {
             let query = scoplen_api::organization::OrganizationListQuery::from_parameters(
@@ -274,6 +287,7 @@ async fn setup() -> (Peer, tempfile::TempDir, Arc<Store>, PersonalServer, TeamSs
         receipts: BTreeMap::new(),
         requests: vec![],
         certificate_reply: None,
+        krl_reply: None,
         unknown_once: false,
         denied: false,
         wrong_principal: false,
@@ -294,6 +308,62 @@ async fn create_ca(manager: &PersonalServer, store: &Arc<Store>, source: &TeamSs
         .await
         .unwrap();
     assert_eq!(confirmed.phase, TeamCreationPhase::Confirmed);
+}
+
+#[tokio::test]
+async fn native_krl_binds_the_reviewed_ca_and_current_device_over_tls() {
+    use scoplen_api::krl::UserCaKrl;
+    let (peer, _dir, store, manager, source, _) = setup().await;
+    create_ca(&manager, &store, &source).await;
+    let ca = manager.team_user_ca(store.clone(), &source).await.unwrap().unwrap();
+    let mut foreign = source.clone();
+    foreign.device_id = id().to_string();
+    assert_eq!(
+        manager.team_user_ca_krl(&store, &foreign, &ca.id, &ca.fingerprint).await,
+        Err(TeamSshFailure::InvalidSource.into())
+    );
+    for (ca_id, fingerprint) in
+        [(id().to_string(), ca.fingerprint.clone()), (ca.id.clone(), "wrong".to_owned())]
+    {
+        assert_eq!(
+            manager.team_user_ca_krl(&store, &source, &ca_id, &fingerprint).await,
+            Err(TeamSshFailure::AuthorityChanged.into())
+        );
+    }
+    let respond =
+        |reply| peer.state.lock().unwrap().team_ssh.as_mut().unwrap().krl_reply = Some(reply);
+    let binary = |bytes| Reply { content_type: "application/octet-stream", ..json(bytes) };
+    let read = || manager.team_user_ca_krl(&store, &source, &ca.id, &ca.fingerprint);
+    for serials in [&[][..], &[1, 11, u64::MAX][..]] {
+        let expected = UserCaKrl::new(&ca.public_key, u64::MAX, 123, serials).unwrap();
+        respond(binary(expected.to_bytes().unwrap()));
+        assert_eq!(read().await.unwrap(), expected);
+    }
+    let foreign_key =
+        ssh_key::PrivateKey::new(ssh_key::private::Ed25519Keypair::from_seed(&[71; 32]).into(), "")
+            .unwrap();
+    let other =
+        UserCaKrl::new(&foreign_key.public_key().to_openssh().unwrap(), 1, 123, &[1]).unwrap();
+    for body in [vec![], other.to_bytes().unwrap()] {
+        respond(binary(body));
+        assert_eq!(
+            read().await,
+            Err(crate::personal_server::TeamFailure::InvalidTeamResponse.into())
+        );
+    }
+    let valid = UserCaKrl::new(&ca.public_key, 2, 123, &[]).unwrap().to_bytes().unwrap();
+    let mut missing_id = binary(valid.clone());
+    missing_id.headers.retain(|(name, _)| *name != "x-request-id");
+    let mut duplicate = binary(valid.clone());
+    duplicate.headers.push(("cache-control", "no-store".into()));
+    for bad in [missing_id, duplicate, json(valid.clone()), Reply { status: 204, ..binary(vec![]) }]
+    {
+        respond(bad);
+        assert_eq!(read().await, Err(PersonalServerError::InvalidResponse.into()));
+    }
+    respond(problem("organization.not_found", 404, false, false));
+    assert_eq!(read().await, Err(crate::personal_server::TeamFailure::TeamNotFound.into()));
+    peer.assert_healthy();
 }
 
 #[tokio::test]
