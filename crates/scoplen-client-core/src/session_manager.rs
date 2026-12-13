@@ -661,6 +661,11 @@ impl SessionManager {
         });
     }
 
+    /// A desktop update must leave every open terminal and file worker alone.
+    pub fn idle_for_update(&self) -> bool {
+        self.sessions.lock().is_ok_and(|sessions| sessions.is_empty())
+    }
+
     /// Cancel every logical session before replacing its owning profile.
     pub fn close_all(&self) -> Result<(), String> {
         let ids: Vec<_> = self

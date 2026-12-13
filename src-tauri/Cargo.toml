@@ -25,6 +25,10 @@ path = "src/bin/sssh.rs"
 tauri-build.workspace = true
 
 [dependencies]
+base64.workspace = true
+minisign-verify = "0.3"
+reqwest.workspace = true
+rustls.workspace = true
 scoplen-client-core.workspace = true
 scoplen-client-platform.workspace = true
 scoplen-crypto.workspace = true
@@ -38,6 +42,7 @@ thiserror.workspace = true
 zeroize.workspace = true
 tauri.workspace = true
 tauri-plugin-dialog.workspace = true
+tauri-plugin-updater.workspace = true
 tauri-specta.workspace = true
 tempfile.workspace = true
 tokio.workspace = true

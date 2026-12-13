@@ -35,6 +35,7 @@ pub mod team_inventory_import;
 pub mod team_ssh;
 pub mod teams;
 pub mod terminal_profiles;
+mod updates;
 mod window_state;
 pub mod workspaces;
 
@@ -58,6 +59,8 @@ pub fn ipc() -> Builder<tauri::Wry> {
             commands::app_info,
             commands::shell_ready,
             commands::paste_text,
+            updates::desktop_update_status,
+            updates::desktop_update,
             account_registration::account_profiles_snapshot,
             account_registration::registration_status,
             account_registration::choose_registration_setup,
@@ -325,6 +328,7 @@ pub fn run() {
     }));
     builder
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(personal_entry::RegistrationSetupLaunch::at_startup())
         .manage(smoke)
         .invoke_handler(ipc.invoke_handler())
@@ -356,6 +360,7 @@ pub fn run() {
             });
             app.manage(background);
             app.manage(std::sync::Arc::new(profile_context::NativeProfiles::default()));
+            updates::start(app.handle());
             app.manage(std::sync::Arc::new(
                 scoplen_client_core::personal_inventory::PersonalInventorySettings::default(),
             ));

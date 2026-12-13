@@ -518,6 +518,13 @@ impl ForwardManager {
         run.finished.send_replace(true);
     }
 
+    /// Check all stores, including tunnels still releasing their listeners.
+    pub fn idle_for_update(&self) -> bool {
+        self.registry
+            .lock()
+            .is_ok_and(|registry| registry.runs.values().all(|run| *run.finished.borrow()))
+    }
+
     /// Read retained snapshots belonging to this exact open store.
     pub fn list(&self, store: &Arc<Store>) -> Result<Vec<ForwardSnapshot>, ForwardIssue> {
         self.registry

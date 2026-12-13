@@ -3,6 +3,13 @@
   "productName": "Scoplen",
   "mainBinaryName": "scoplen",
   "identifier": "com.scoplen.client",
+  "plugins": {
+    "updater": {
+      "pubkey": "",
+      "requireSignedVersion": true,
+      "windows": { "installMode": "passive" }
+    }
+  },
   "build": {
     "frontendDist": "../web/app/dist",
     "devUrl": "http://localhost:5192",

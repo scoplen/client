@@ -217,6 +217,17 @@ impl NativeProfiles {
         Ok(())
     }
 
+    // An update must never cancel an existing profile operation. Reuse the switch
+    // fence to prevent new SSH, transfer and tunnel requests during installation.
+    pub(crate) fn pause_for_update(&self) -> bool {
+        let Ok(mut state) = self.state.lock() else { return false };
+        if state.switching || state.active != 0 || state.registration.is_some() {
+            return false;
+        }
+        state.switching = true;
+        true
+    }
+
     pub(crate) fn end_switch(&self) {
         self.state.lock().unwrap_or_else(|e| e.into_inner()).switching = false;
     }
@@ -467,6 +478,22 @@ impl Drop for RegistrationRun {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn update_admission_excludes_work_without_cancelling_it() {
+        let owner = Arc::new(NativeProfiles::default());
+        let registration = owner.register_operation("signup".into()).unwrap();
+        assert!(!owner.pause_for_update());
+        assert!(registration.check().is_ok());
+        drop(registration);
+        owner.state.lock().unwrap().active = 1;
+        assert!(!owner.pause_for_update());
+        owner.state.lock().unwrap().active = 0;
+        assert!(owner.pause_for_update());
+        assert!(owner.register_operation("another".into()).is_err());
+        owner.end_switch();
+        assert!(owner.register_operation("another".into()).is_ok());
+    }
 
     fn workspace_request(local: Arc<LocalData>, store: Arc<Store>) -> ProfileRequest {
         let owner = Arc::new(NativeProfiles::default());

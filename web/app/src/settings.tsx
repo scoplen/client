@@ -18,12 +18,13 @@ import { PersonalSettings } from "./personal-settings";
 import { TerminalSettings } from "./terminal-settings";
 import { InventoryTransferSettings } from "./inventory-transfer-settings";
 import { TeamInventoryImportSettings } from "./team-inventory-import";
+import { UpdateSettings } from "./update-settings";
 
-export type SettingsSection = "appearance" | "terminal" | "data" | "personal";
-const sections: SettingsSection[] = ["appearance", "terminal", "data", "personal"];
+export type SettingsSection = "appearance" | "terminal" | "data" | "updates" | "personal";
+const sections: SettingsSection[] = ["appearance", "terminal", "data", "updates", "personal"];
 
 /**
- * Appearance, terminal, local protection, and optional Personal server access.
+ * Device preferences, updates and account access.
  */
 export function SettingsView({
   status,
@@ -101,6 +102,7 @@ export function SettingsView({
               <TeamInventoryImportSettings onConnect={onConnect} />
             </>
           ) : null}
+          {section === "updates" ? <UpdateSettings /> : null}
           {section === "personal" ? <PersonalSettings onConnect={onConnect} setupRequest={setupRequest} /> : null}
         </div>
       </div>

@@ -14,6 +14,10 @@ export function makeCommands(__TAURI_INVOKE: typeof import("@tauri-apps/api/core
 	shellReady: () => __TAURI_INVOKE<void>("shell_ready"),
 	/**  Read plain text for a Paste action in the foreground main window, including at unlock. */
 	pasteText: () => typedError<string, string>(__TAURI_INVOKE("paste_text")),
+	/**  Read device-wide update state without a network request. */
+	desktopUpdateStatus: () => __TAURI_INVOKE<DesktopUpdateStatus>("desktop_update_status"),
+	/**  Check, stage, or explicitly apply one reviewed version. */
+	desktopUpdate: (action: DesktopUpdateAction) => __TAURI_INVOKE<DesktopUpdateStatus>("desktop_update", { action }),
 	/**  Open the catalog locally and subscribe to its captured-profile events. */
 	accountProfilesSnapshot: () => typedError<ProfileSnapshot, string>(__TAURI_INVOKE("account_profiles_snapshot")),
 	/**  Read and reverify pending registration locally without network activity. */
@@ -994,6 +998,16 @@ export type Deletion = {
 	token: string,
 };
 
+export type DesktopUpdateAction = { kind: "automatic"; enabled: boolean } | { kind: "check" } | { kind: "download"; version: string } | { kind: "install"; version: string };
+
+export type DesktopUpdateStatus = {
+	currentVersion: string,
+	nextVersion: string | null,
+	phase: UpdatePhase,
+	automatic: boolean,
+	issue: Issue | null,
+};
+
 /**  The editable host metadata and explicit Login choices owned by the inventory. */
 export type EditHost = {
 	/**  Display name; it must not be empty. */
@@ -1555,6 +1569,8 @@ export type ImportTrustPreview = {
 	/**  The source explicitly marks this key as revoked. */
 	revoked: boolean,
 };
+
+export type Issue = "unconfigured" | "disabled" | "policy" | "unpublished" | "network" | "invalid" | "inUse" | "install" | "preference";
 
 /**  A failure of an operation on the local data, as shown to the user. */
 export type LocalDataError =
@@ -5251,6 +5267,8 @@ export type UnreadableReason =
 "wrongKey" |
 /**  It was written by a newer version of Scoplen. */
 "newerVersion";
+
+export type UpdatePhase = "idle" | "checking" | "current" | "available" | "downloading" | "ready" | "installing";
 
 /**  A saved directory projected with bounded literal display text. */
 export type WorkspaceDirectory = {
