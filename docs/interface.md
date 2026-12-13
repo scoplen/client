@@ -93,6 +93,12 @@ platform diagnostics. If a save loses its response, the editor clears write-only
 material and prevents another submission. Close the editor and check Keys before
 attempting another write.
 
+In **Hosts → Recent**, the monitor button beside **View output** previews the last
+screen at the saved grid size. The preview uses a fixed dark palette and scrolls
+in either direction when space is limited. It reads the local snapshot only after
+the user opens it. Escape closes it. **View output** still opens a separate
+read-only pane with searchable scrollback and explicit Reconnect.
+
 Files opens beside a connected terminal, or below it in a narrow window. Each
 IPC request carries the logical session, exact transport, operation identifier,
 and remote path bytes to Rust. The panel keeps display-safe names and raw path
@@ -748,9 +754,11 @@ Session lifecycle commands emit `sessionChanged` after a successful open, close,
 forget operation so the Recent view reloads without polling. The event carries only
 the profile generation, session identifier and transition. The connection owner records accepted SSH
 attempts and their closed or failed outcomes; terminal output and credentials stay
-outside history DTOs. Reconnect in Recent starts the normal Connect flow for the
-current saved Login. Recent's View output opens a saved snapshot offline and read-only, including
-after restart. Reconnect is a separate explicit action through the current saved Login.
+outside history DTOs. Recent's **Go to terminal** shows the destination tab and pane
+for an open row owned by a connected terminal in this window. It focuses that pane
+without a second connection or input. **View output** opens a saved snapshot offline
+and read-only, including after restart. **Reconnect** starts the normal Connect flow
+for the current saved Login. Leaving Recent discards pending lookup results.
 
 `sessionSaveOutput(sessionId, transportId, sequence, snapshot)` checkpoints only rendered state
 owned by the exact open store, logical session and current attempt. Rust rejects stale or

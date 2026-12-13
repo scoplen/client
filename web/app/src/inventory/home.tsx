@@ -21,6 +21,7 @@ import { QuickConnectForm } from "./quick-connect";
 import { useOpenSshImport } from "./openssh-import";
 import { useInventory, type GroupSummary, type HostSource, type HostSummary, type Id, type RecentSession } from "./api";
 import { HostDetailsPanel } from "./host-details";
+import { SavedScreenPreview } from "./saved-screen";
 import { InventoryObjects } from "./objects";
 import { routeText } from "./labels";
 import type { ObjectSection } from "./objects";
@@ -30,6 +31,7 @@ import { ForwardsContext } from "../use-forwards";
 import type { HostConnectionLogin, QuickConnectTarget, SessionTarget } from "../ipc/bindings";
 
 type ManageSection = ObjectSection | "tunnels";
+export type ActiveTerminal = { tab: number; pane: number; focus: () => void };
 
 type Toast = { message: string; undo?: string; retryHost?: { host: HostSummary; login: HostConnectionLogin } } | null;
 
@@ -42,12 +44,14 @@ export function HostsHome({
   manage = false,
   onConnect,
   onViewOutput,
+  activeTerminals,
   initialSection = null,
 }: {
   /** Whether the logins, keys, and routes editors are offered. */
   manage?: boolean;
   onConnect?: (target: SessionTarget, label: string, justSaved?: boolean) => void;
   onViewOutput?: (output: import("../ipc/bindings").SavedTerminalOutput) => void;
+  activeTerminals?: ReadonlyMap<Id, ActiveTerminal>;
   initialSection?: ManageSection | null;
 } = {}) {
   const { t } = useI18n();
@@ -268,6 +272,7 @@ export function HostsHome({
               {source.kind === "recent" ? (
                 <RecentSessionSection
                   sessions={recentSessions}
+                  activeTerminals={activeTerminals}
                   onSelect={(id) => setSelected({ id })}
                   onReconnect={onConnect ? reconnect : undefined}
                   onViewOutput={onViewOutput ? viewOutput : undefined}
@@ -472,6 +477,7 @@ function Empty({
 
 function RecentSessionSection({
   sessions,
+  activeTerminals,
   onSelect,
   onReconnect,
   onViewOutput,
@@ -479,6 +485,7 @@ function RecentSessionSection({
   reconnectBusy,
 }: {
   sessions: Loaded<RecentSession[]>;
+  activeTerminals?: ReadonlyMap<Id, ActiveTerminal>;
   onSelect: (id: Id) => void;
   onForget: (session: RecentSession, button: HTMLButtonElement) => void;
   onReconnect?: (id: Id) => void;
@@ -513,6 +520,7 @@ function RecentSessionSection({
             <RecentSessionRow
               key={session.id}
               session={session}
+              terminal={activeTerminals?.get(session.id)}
               onSelect={onSelect}
               onReconnect={onReconnect}
               onViewOutput={onViewOutput}
@@ -528,6 +536,7 @@ function RecentSessionSection({
 
 function RecentSessionRow({
   session,
+  terminal,
   onSelect,
   onReconnect,
   onViewOutput,
@@ -535,6 +544,7 @@ function RecentSessionRow({
   reconnectBusy,
 }: {
   session: RecentSession;
+  terminal?: ActiveTerminal;
   onSelect: (id: Id) => void;
   onForget: (session: RecentSession, button: HTMLButtonElement) => void;
   onReconnect?: (id: Id) => void;
@@ -543,6 +553,8 @@ function RecentSessionRow({
 }) {
   const { t } = useI18n();
   const status = session.outcome ?? (session.ownershipUnknown ? "unknown" : "open");
+  const active = session.kind === "terminal" && status === "open" && session.endedAt === null ? terminal : undefined;
+  const location = active ? t("palette.location", { tab: active.tab, pane: active.pane }) : "";
   const date = new Date(Number(session.startedAt));
   const formatted = Number.isNaN(date.getTime()) ? "" : date.toLocaleString();
   const team = session.target.kind !== "personal" ? session.target.source : null;
@@ -567,35 +579,48 @@ function RecentSessionRow({
           {t(`hosts.recentSessions.${status}`)}
         </span>
       </span>
-      {formatted ? (
-        <time dateTime={date.toISOString()} className="text-xs text-muted-foreground">
-          {formatted}
-        </time>
-      ) : null}
+      <span className="flex flex-wrap items-center justify-between gap-x-3 text-xs text-muted-foreground">
+        {formatted ? <time dateTime={date.toISOString()}>{formatted}</time> : null}
+        {location && <span>{location}</span>}
+      </span>
     </>
   );
   return (
-    <li className="group flex items-center rounded-md hover:bg-inset/60">
+    <li className="group flex flex-wrap items-center justify-end rounded-md hover:bg-inset/60">
       {team ? (
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5 px-3 py-2">{content}</div>
+        <div className="flex min-w-0 grow basis-full flex-col gap-0.5 px-3 py-2 @md:basis-0">{content}</div>
       ) : (
         <button
           type="button"
           onClick={() => onSelect(session.hostId)}
-          className="flex min-w-0 flex-1 flex-col gap-0.5 rounded-md px-3 py-2 text-left focus-visible:outline-offset-0"
+          className="flex min-w-0 grow basis-full flex-col gap-0.5 rounded-md px-3 py-2 text-left focus-visible:outline-offset-0 @md:basis-0"
         >
           {content}
         </button>
       )}
-      {onViewOutput && session.kind === "terminal" && session.hasSavedOutput ? (
+      {active ? (
         <Button
           variant="ghost"
+          aria-label={t("hosts.recentSessions.goLabel", { name: session.hostName, location })}
           disabled={reconnectBusy !== null}
-          onClick={() => onViewOutput(session.id)}
+          onClick={active.focus}
           className="mr-1 shrink-0 px-2 text-xs"
         >
-          {t("session.output.view")}
+          {t("hosts.recentSessions.go")}
         </Button>
+      ) : null}
+      {onViewOutput && session.kind === "terminal" && session.hasSavedOutput ? (
+        <>
+          <SavedScreenPreview session={session} disabled={reconnectBusy !== null} />
+          <Button
+            variant="ghost"
+            disabled={reconnectBusy !== null}
+            onClick={() => onViewOutput(session.id)}
+            className="mr-1 shrink-0 px-2 text-xs"
+          >
+            {t("session.output.view")}
+          </Button>
+        </>
       ) : null}
       {onReconnect && session.kind === "terminal" && session.outcome !== null && session.endedAt !== null ? (
         <IconButton

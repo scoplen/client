@@ -743,6 +743,13 @@ marks confirmed interrupted attempts as Failed. The end time records when the in
 was observed. Sessions still running in other windows or processes stay open. An older
 unfinished record or one with unavailable ownership information shows **Status unknown**.
 You can view its saved output or start a new connection from the Host.
+
+In **Hosts > Recent**, a connected terminal in this window shows its tab and pane
+numbers. Choose **Go to terminal** to focus that exact shell, even when several
+panes share a Login. This opens no additional connection and sends no input.
+The shortcut disappears when that attempt ends or reconnects. Terminals owned
+by other windows have no shortcut here.
+
 Run `pwsh -File scripts/test-ssh-recent-recovery.ps1` from the client root to verify
 the history identifier at connection time, killed owner, surviving shell, fresh reconnect and single-entry removal with
 Docker, a disposable local profile and loopback OpenSSH.

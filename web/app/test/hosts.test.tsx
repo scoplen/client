@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { sampleHosts, sampleInventory } from "../src/gallery/sample-inventory";
 import { I18nProvider } from "../src/i18n";
 import { InventoryContext, type InventoryApi } from "../src/inventory/api";
-import { HostsHome } from "../src/inventory/home";
+import { HostsHome, type ActiveTerminal } from "../src/inventory/home";
 import { Menus } from "../src/menus";
 import { SettingsView } from "../src/settings";
 import { violations } from "../../ui/test/axe";
@@ -16,12 +16,13 @@ function show(
   locale: "en" | "zh-Hans" = "en",
   onConnect?: (target: SessionTarget, label: string) => void,
   onViewOutput?: (output: import("../src/ipc/bindings").SavedTerminalOutput) => void,
+  activeTerminals?: ReadonlyMap<string, ActiveTerminal>,
 ) {
   return render(
     <I18nProvider locale={locale}>
       <Menus>
         <InventoryContext.Provider value={api}>
-          <HostsHome onConnect={onConnect} onViewOutput={onViewOutput} />
+          <HostsHome onConnect={onConnect} onViewOutput={onViewOutput} activeTerminals={activeTerminals} />
         </InventoryContext.Provider>
       </Menus>
     </I18nProvider>,
@@ -146,6 +147,108 @@ describe("the host list", () => {
     expect(onConnect).not.toHaveBeenCalled();
   });
 
+  it.each(["en", "zh-Hans"] as const)("offers only the exact open terminal in this window in %s", async (locale) => {
+    const api = sampleInventory(sampleHosts());
+    const read = api.recentSessions;
+    api.recentSessions = async () => {
+      const original = await read();
+      if (original.status !== "ok") return original;
+      const ended = original.data[0]!;
+      const active = { ...ended, id: "active", endedAt: null, outcome: null };
+      return {
+        ...original,
+        data: [
+          active,
+          { ...active, id: "other-window" },
+          { ...active, id: "unknown", ownershipUnknown: true },
+          { ...active, id: "files", kind: "files" as const },
+          ended,
+        ],
+      };
+    };
+    const focus = vi.fn();
+    const onConnect = vi.fn();
+    const wrong = { tab: 1, pane: 1, focus: vi.fn() };
+    show(
+      api,
+      locale,
+      onConnect,
+      undefined,
+      new Map([
+        ["active", { tab: 2, pane: 3, focus }],
+        ["unknown", wrong],
+        ["files", wrong],
+        ["s-api-1", wrong],
+      ]),
+    );
+    const en = locale === "en";
+    await userEvent.click(await screen.findByRole("button", { name: en ? "Recent" : "最近" }));
+    const action = await screen.findByRole("button", {
+      name: en ? "Go to terminal for prod-api-01 · Tab 2 · Pane 3" : "切换到终端 · prod-api-01 · 标签 2 · 窗格 3",
+    });
+    expect(screen.getByText(en ? "Tab 2 · Pane 3" : "标签 2 · 窗格 3")).toBeTruthy();
+    expect(screen.getAllByText(en ? "Go to terminal" : "切换到终端")).toHaveLength(1);
+    action.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(focus).toHaveBeenCalledOnce();
+    expect(wrong.focus).not.toHaveBeenCalled();
+    expect(onConnect).not.toHaveBeenCalled();
+    expect(screen.getAllByRole("button", { name: en ? /Reconnect prod/ : /重新连接 prod/ })).toHaveLength(1);
+  });
+
+  it.each([
+    ["reconnect", "unmount"],
+    ["read", "unmount"],
+    ["reconnect", "sidebar"],
+    ["read", "sidebar"],
+  ])("ignores a late %s after leaving Recent via %s", async (operation, exit) => {
+    const api = sampleInventory(sampleHosts());
+    const read = api.recentSessions;
+    api.recentSessions = async () => {
+      const rows = await read();
+      if (rows.status !== "ok") return rows;
+      return { ...rows, data: rows.data.map((entry) => ({ ...entry, hasSavedOutput: true })) };
+    };
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const response = await api.reconnectSession("s-api-1");
+    api.reconnectSession = async () => {
+      await pending;
+      return response;
+    };
+    api.savedOutput = async () => {
+      await pending;
+      return {
+        status: "ok",
+        data: {
+          target: {
+            target: { kind: "personal", profileId: "l-1" },
+            hostName: "prod-api-01",
+            loginName: "deploy",
+            terminalProfile: null,
+          },
+          snapshot: { version: 1, columns: 8, rows: 2, data: "private" },
+        },
+      };
+    };
+    const onConnect = vi.fn();
+    const onView = vi.fn();
+    const view = show(api, "en", onConnect, onView);
+    await userEvent.click(await screen.findByRole("button", { name: "Recent" }));
+    await userEvent.click(
+      await screen.findByRole("button", {
+        name: operation === "read" ? "View output" : "Reconnect prod-api-01",
+      }),
+    );
+    if (exit === "sidebar") await userEvent.click(screen.getByRole("button", { name: "My hosts" }));
+    else view.unmount();
+    await act(async () => finish());
+    expect(onConnect).not.toHaveBeenCalled();
+    expect(onView).not.toHaveBeenCalled();
+  });
+
   it("keeps saved output readable on an unverified terminal without offering reconnect or forget", async () => {
     const api = sampleInventory(sampleHosts());
     const read = api.recentSessions;
@@ -205,6 +308,60 @@ describe("the host list", () => {
     expect(await screen.findByText(/Saved output is unavailable/)).toBeTruthy();
     expect(onView).toHaveBeenCalledTimes(1);
   });
+  it("previews only the requested saved grid and ignores late reads after closing", async () => {
+    const api = sampleInventory(sampleHosts());
+    const recent = api.recentSessions;
+    api.recentSessions = async () => {
+      const result = await recent();
+      return result.status === "ok"
+        ? { ...result, data: result.data.map((entry) => ({ ...entry, hasSavedOutput: true })) }
+        : result;
+    };
+    const output = {
+      target: { target: { kind: "personal", profileId: "l-1" }, hostName: "prod-api-01", loginName: "deploy" },
+      snapshot: { version: 1, columns: 8, rows: 2, data: "earlier\r\nlast\r\nline" },
+    };
+    let finish!: () => void;
+    api.savedOutput = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = () => resolve({ status: "error", error: "unavailable" });
+          }),
+      )
+      .mockResolvedValueOnce({ status: "ok", data: output })
+      .mockResolvedValueOnce({ status: "ok", data: { ...output, snapshot: { ...output.snapshot, version: 2 } } });
+    const onConnect = vi.fn();
+    const onView = vi.fn();
+    show(api, "en", onConnect, onView);
+    await screen.findByText("7 hosts");
+    const user = userEvent.setup();
+    await user.click(within(screen.getByRole("navigation", { name: "Hosts" })).getByRole("button", { name: "Recent" }));
+    const trigger = await screen.findByRole("button", { name: /Preview saved screen for/ });
+    expect(api.savedOutput).not.toHaveBeenCalled();
+    await user.click(trigger);
+    expect(await screen.findByText(/Reading the saved screen/)).toBeTruthy();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+    await user.keyboard("{Enter}");
+    const dialog = await screen.findByRole("dialog", { name: /Preview saved screen for/ });
+    const region = await within(dialog).findByRole("region", { name: "Terminal output" });
+    expect(within(dialog).getByText(/8 × 2/)).toBeTruthy();
+    expect(region.querySelector("pre")?.textContent).toBe("last    \nline    ");
+    await act(async () => finish());
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+    expect(document.body.contains(region)).toBe(true);
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+    await user.keyboard("{Enter}");
+    expect(await screen.findByText(/Saved output is unavailable/)).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Terminal output" })).toBeNull();
+    expect(api.savedOutput).toHaveBeenCalledTimes(3);
+    expect(onConnect).not.toHaveBeenCalled();
+    expect(onView).not.toHaveBeenCalled();
+  });
+
   it("lists hosts with favorites first and shows the count", async () => {
     const { container } = show(sampleInventory(sampleHosts()));
     expect(await screen.findByText("7 hosts")).toBeTruthy();

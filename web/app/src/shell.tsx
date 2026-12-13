@@ -343,15 +343,27 @@ export function Shell({
   const minimum = layout.layout ? canvasMinimum(layout.layout) : { width: 320, height: 240 };
   const rectangles = layout.layout ? paneRectangles(layout.layout) : {};
   const currentIds = layout.layout ? paneOrder(layout.layout) : [];
+  const orderedPanes = layout.tabs.flatMap((tab, tabIndex) =>
+    paneOrder(layout.layouts[tab.id]!).flatMap((id, paneIndex) => {
+      const session = sessions.find((entry) => entry.id === id);
+      return session ? [{ session, tab: tabIndex + 1, pane: paneIndex + 1 }] : [];
+    }),
+  );
   const forwardOwners = Object.fromEntries(
-    layout.tabs.flatMap((tab, tabIndex) =>
-      paneOrder(layout.layouts[tab.id]!).flatMap((id, paneIndex) => {
-        const session = sessions.find((entry) => entry.id === id);
-        return session
-          ? [[session.sessionId ?? session.id, { label: session.label, tab: tabIndex + 1, pane: paneIndex + 1 }]]
-          : [];
-      }),
-    ),
+    orderedPanes.map(({ session, tab, pane }) => [
+      session.sessionId ?? session.id,
+      { label: session.label, tab, pane },
+    ]),
+  );
+  const activeTerminals = new Map(
+    orderedPanes.flatMap(({ session: { id }, tab, pane }) => {
+      const live = states[id]?.live;
+      if (!live || closingPanes.includes(id)) return [];
+      const focus = () => {
+        if (live.isConnected() && !closingTabs.current) selectPane(id, true);
+      };
+      return [[live.historyId, { tab, pane, focus }] as const];
+    }),
   );
 
   return (
@@ -478,6 +490,7 @@ export function Shell({
                       manage
                       onConnect={openSession}
                       onViewOutput={viewOutput}
+                      activeTerminals={activeTerminals}
                     />
                   </main>
                 </ForwardOwnersContext.Provider>

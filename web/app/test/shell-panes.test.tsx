@@ -10,6 +10,7 @@ import type { ScoplenTerminalElement } from "@scoplen/terminal";
 import { I18nProvider } from "../src/i18n";
 import { Menus } from "../src/menus";
 import { Shell } from "../src/shell";
+import type { ActiveTerminal } from "../src/inventory/home";
 import { TerminalColorsProvider } from "../src/terminal-colors";
 import { AccountProfilesBoundary } from "../src/account-profiles";
 import { ForwardOwnersContext } from "../src/use-forwards";
@@ -25,12 +26,19 @@ vi.mock("../src/inventory/home", () => ({
   HostsHome: ({
     onConnect,
     onViewOutput,
+    activeTerminals,
   }: {
     onConnect: (target: SessionTarget, label: string) => void;
     onViewOutput: (output: SavedTerminalOutput) => void;
+    activeTerminals: ReadonlyMap<string, ActiveTerminal>;
   }) => (
     <>
       <TunnelOwners />
+      {Array.from(activeTerminals, ([id, terminal]) => (
+        <button key={id} onClick={terminal.focus} title={`${terminal.tab}/${terminal.pane}`}>
+          Recent {id}
+        </button>
+      ))}
       <button onClick={() => onConnect({ kind: "personal", profileId: "login-first" }, "First host")}>
         Start first
       </button>
@@ -273,6 +281,44 @@ async function focusPane(button: "Previous pane" | "Next pane", terminal: Scople
   await waitFor(() => expect(document.activeElement).toBe(terminal));
 }
 
+it("returns from Recent to the exact split and forgets the old transport on reconnect", async () => {
+  const f = fixture();
+  const view = shell();
+  const user = userEvent.setup();
+  await user.click(screen.getByText("Start first"));
+  const first = await connect(f, 0);
+  await user.click(screen.getByRole("button", { name: "Split right" }));
+  const second = await connect(f, 1);
+  expect(second.profileId).toBe(first.profileId);
+  await user.click(screen.getByRole("tab", { name: "Hosts" }));
+  const revealTab = vi.fn();
+  screen.getByRole("tab", { name: /^First host/ }).parentElement!.scrollIntoView = revealTab;
+  const oldEntry = await screen.findByText(`Recent ${first.historyId}`);
+  expect(oldEntry.title).toBe("1/1");
+  expect(screen.getByText(`Recent ${second.historyId}`).title).toBe("1/2");
+  oldEntry.focus();
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(document.activeElement).toBe(panes(view.container)[0]!.terminal));
+  expect(revealTab).toHaveBeenCalledWith({ block: "nearest", inline: "nearest" });
+  await user.click(screen.getByRole("tab", { name: "Hosts" }));
+  const transportId = crypto.randomUUID();
+  await first.emit({ kind: "starting", transportId, automatic: true });
+  await first.ready();
+  expect(screen.queryByText(`Recent ${first.historyId}`)).toBeNull();
+  const historyId = crypto.randomUUID();
+  await first.emit({ kind: "ready", transportId, historyId });
+  expect(screen.getByText(`Recent ${historyId}`)).toBeTruthy();
+  await first.emit({ kind: "closed" });
+  expect(screen.queryByText(`Recent ${historyId}`)).toBeNull();
+  await user.click(screen.getByText(`Recent ${second.historyId}`));
+  await waitFor(() => expect(document.activeElement).toBe(panes(view.container)[1]!.terminal));
+  expect(f.matching("session_reserve_transport")).toHaveLength(2);
+  expect(f.matching("session_connect")).toHaveLength(2);
+  expect(f.matching("session_input")).toHaveLength(0);
+  expect(f.matching("session_retry_transport")).toHaveLength(0);
+  expect(f.matching("session_close_transport")).toHaveLength(0);
+});
+
 it.each([true, false])("keeps parser bells local to a live pane and its tab with visual bell %s", async (enabled) => {
   const f = fixture(enabled);
   const view = shell("en", true);
@@ -295,6 +341,26 @@ it.each([true, false])("keeps parser bells local to a live pane and its tab with
   expect(screen.queryByText("Terminal bell")).toBeNull();
   expect(f.matching("session_input")).toHaveLength(0);
   expect(f.matching("session_connect")).toHaveLength(2);
+});
+
+it("removes Recent destinations on an account change even if the old channel replies late", async () => {
+  const f = fixture();
+  const view = shell("en", true);
+  await userEvent.click(await screen.findByText("Start first"));
+  const first = await connect(f, 0);
+  await userEvent.click(screen.getByRole("tab", { name: "Hosts" }));
+  const entry = await screen.findByText(`Recent ${first.historyId}`);
+  await act(async () => {
+    await emit("profile-changed", {
+      snapshot: { generation: "2", selected: "another-account", accounts: [], retainedProfile: false },
+    });
+  });
+  await waitFor(() => expect(panes(view.container)).toHaveLength(0));
+  await first.ready();
+  entry.click();
+  expect(screen.queryByText(`Recent ${first.historyId}`)).toBeNull();
+  expect(f.matching("session_connect")).toHaveLength(1);
+  expect(f.matching("session_input")).toHaveLength(0);
 });
 
 it("lists the restored directory on a ready unfocused pane without taking focus or sending input", async () => {
