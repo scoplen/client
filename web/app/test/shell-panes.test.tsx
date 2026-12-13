@@ -273,6 +273,30 @@ async function focusPane(button: "Previous pane" | "Next pane", terminal: Scople
   await waitFor(() => expect(document.activeElement).toBe(terminal));
 }
 
+it.each([true, false])("keeps parser bells local to a live pane and its tab with visual bell %s", async (enabled) => {
+  const f = fixture(enabled);
+  const view = shell("en", true);
+  await userEvent.click(await screen.findByText("Start first"));
+  const first = await connect(f, 0);
+  await userEvent.click(screen.getByRole("button", { name: "Split right" }));
+  await connect(f, 1);
+  const [left, right] = panes(view.container);
+  await waitFor(() => expect(document.activeElement).toBe(right!.terminal));
+  await first.output("ready\x07\x07");
+  await act(async () => {
+    await left!.terminal.serialize();
+  });
+  expect(!!within(left!.pane).queryByText("Terminal bell")).toBe(enabled);
+  expect(within(right!.pane).queryByText("Terminal bell")).toBeNull();
+  expect(!!screen.queryByRole("tab", { name: /Terminal bell/ })).toBe(enabled);
+  expect(document.activeElement).toBe(right!.terminal);
+  await first.emit({ kind: "starting", transportId: crypto.randomUUID(), automatic: true });
+  await first.output("stale\x07");
+  expect(screen.queryByText("Terminal bell")).toBeNull();
+  expect(f.matching("session_input")).toHaveLength(0);
+  expect(f.matching("session_connect")).toHaveLength(2);
+});
+
 it("lists the restored directory on a ready unfocused pane without taking focus or sending input", async () => {
   const f = fixture();
   const directory = { path: [46, 47, 255, 110], label: "./restored" };

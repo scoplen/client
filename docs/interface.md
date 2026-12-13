@@ -76,6 +76,13 @@ through the public terminal profile setter, preserving terminal, transport, inpu
 restoration identity. A font change may cause normal grid resizing. Global color
 preferences and their storage remain unchanged. Account replacement discards the old
 directory and panes. Profile settings operations never connect or request remote data.
+The profile's `visualBell` setting is off by default. When enabled, a live
+parser bell shows a bell in the owning pane and tab for two seconds, with a
+localized accessible name. Additional bells during that interval do not extend
+it. Changing transport, closing or disabling the option clears the indication.
+There is no sound, notification, focus change or input. Narrow windows use
+a separate scrolling tab strip below the native title controls. Selecting a
+terminal brings its tab into view. Ligatures and native acceptance remain open.
 
 In **Hosts → Keys**, changing the credential kind clears unsaved key material,
 provider settings and certificate scope. Changing storage clears write-only

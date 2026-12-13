@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { Button, HostEgg, IconButton, Mark, useContextMenu, type MarkMood } from "@scoplen/ui";
-import { PanelsTopLeft, Settings, X } from "lucide-react";
-import type { ReactNode } from "react";
+import { Bell, PanelsTopLeft, Search, Settings, X } from "lucide-react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { useI18n } from "./i18n";
 import type { Platform } from "./ipc/bindings";
 import type { SessionState } from "./session";
@@ -12,6 +12,7 @@ export interface FrameTab {
   label: string;
   /** For a session tab: what the connection is doing, shown on the host's egg. */
   state?: SessionState;
+  ringing?: boolean;
   /** For a session tab: the login, so the tab's egg matches the host's. */
   seed?: string;
 }
@@ -48,6 +49,7 @@ export function Frame({
   onDuplicate,
   onWorkspaces,
   workspacesBusy = false,
+  onFind,
   children,
 }: {
   platform: Platform;
@@ -63,21 +65,28 @@ export function Frame({
   /** Manage saved tabs without changing the currently selected terminal. */
   onWorkspaces?: () => void;
   workspacesBusy?: boolean;
+  onFind?: () => void;
   children: ReactNode;
 }) {
   const { t } = useI18n();
   const menu = useContextMenu();
   const sessionIds = tabs.slice(1).map((tab) => tab.id);
+  const activeTab = useRef<HTMLDivElement>(null);
+  const activeLabel = tabs.find((tab) => tab.id === active)?.label;
+  useLayoutEffect(() => {
+    activeTab.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [active, activeLabel, settingsActive]);
+  const controls = `${platform === "macos" ? "pl-[5.75rem]" : "pl-2"} ${platform === "windows" ? "pr-[8.625rem]" : "pr-2"}`;
   return (
     <div className="isolate flex h-screen flex-col bg-background">
       <header
         data-tauri-drag-region
-        className={`flex h-12 shrink-0 items-center gap-1.5 border-b-(length:--scoplen-border-width) border-border ${platform === "macos" ? "pl-[5.75rem]" : "pl-2"} ${platform === "windows" ? "pr-[8.625rem]" : "pr-2"}`}
+        className={`flex shrink-0 flex-wrap items-center border-b-(length:--scoplen-border-width) border-border max-md:px-0 md:h-12 md:flex-nowrap md:gap-1.5 ${controls}`}
       >
         <div
           role="tablist"
           aria-label={t("frame.tabs")}
-          className="-my-1.5 flex min-w-0 items-center gap-1 overflow-x-auto py-1.5 pr-1.5 pl-0.5"
+          className="order-last flex w-full min-w-0 scroll-px-6 items-center gap-1 overflow-x-auto px-2 py-1.5 md:order-first md:-my-1.5 md:w-auto md:pr-1.5 md:pl-0.5"
         >
           {tabs.map((tab, index) => {
             const selected = tab.id === active && !settingsActive;
@@ -86,6 +95,7 @@ export function Frame({
             return (
               <div
                 key={tab.id}
+                ref={selected ? activeTab : null}
                 className={[
                   "group/tab relative flex h-8 max-w-56 shrink-0 items-center rounded-md border-(length:--scoplen-border-width) border-transparent text-sm text-muted-foreground",
                   "transition-[background-color,color,box-shadow] duration-(--duration-state) hover:bg-inset hover:text-foreground",
@@ -121,6 +131,8 @@ export function Frame({
                 >
                   {index === 0 ? (
                     <Mark size="1.125rem" className={selected ? "text-primary" : ""} />
+                  ) : tab.ringing ? (
+                    <Bell aria-hidden="true" className="size-[1.125rem] shrink-0 text-primary" />
                   ) : (
                     <HostEgg
                       seed={tab.seed ?? tab.id}
@@ -132,6 +144,7 @@ export function Frame({
                   )}
                   <span className="truncate">{tab.label}</span>
                   {tab.state ? <span className="sr-only">{t(`frame.state.${tab.state}`)}</span> : null}
+                  {tab.ringing && <span className="sr-only">{t("session.bell")}</span>}
                 </button>
                 {closable ? (
                   <IconButton
@@ -146,24 +159,38 @@ export function Frame({
             );
           })}
         </div>
-        <div data-tauri-drag-region className="h-full min-w-6 flex-1" />
-        <ProfileSwitcher />
-        {onWorkspaces ? (
-          <Button
-            variant="ghost"
-            aria-label={t("workspaces.title")}
-            title={t("workspaces.title")}
-            className="shrink-0 gap-1.5 px-2"
-            onClick={onWorkspaces}
-            disabled={workspacesBusy}
-          >
-            <PanelsTopLeft aria-hidden="true" className="size-4" />
-            <span className="hidden sm:inline">{t("workspaces.title")}</span>
-          </Button>
-        ) : null}
-        <IconButton label={t("frame.settings")} pressed={settingsActive} onClick={onSettings}>
-          <Settings aria-hidden="true" className="size-4" />
-        </IconButton>
+        <div
+          data-tauri-drag-region
+          className={`flex h-12 w-full min-w-0 items-center gap-1.5 max-[360px]:gap-0 md:contents ${controls}`}
+        >
+          <div data-tauri-drag-region className="h-full min-w-6 flex-1 max-[360px]:min-w-1" />
+          {onFind ? (
+            <IconButton
+              label={t("palette.title")}
+              onClick={onFind}
+              aria-keyshortcuts={platform === "macos" ? "Meta+Shift+P" : "Control+Shift+P"}
+            >
+              <Search aria-hidden="true" className="size-4" />
+            </IconButton>
+          ) : null}
+          <ProfileSwitcher />
+          {onWorkspaces ? (
+            <Button
+              variant="ghost"
+              aria-label={t("workspaces.title")}
+              title={t("workspaces.title")}
+              className="shrink-0 gap-1.5 px-2"
+              onClick={onWorkspaces}
+              disabled={workspacesBusy}
+            >
+              <PanelsTopLeft aria-hidden="true" className="size-4" />
+              <span className="hidden sm:inline">{t("workspaces.title")}</span>
+            </Button>
+          ) : null}
+          <IconButton label={t("frame.settings")} pressed={settingsActive} onClick={onSettings}>
+            <Settings aria-hidden="true" className="size-4" />
+          </IconButton>
+        </div>
       </header>
       <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden">{children}</div>
     </div>

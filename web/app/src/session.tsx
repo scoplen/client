@@ -10,7 +10,6 @@ import {
   useContextMenu,
   type MarkMood,
 } from "@scoplen/ui";
-import { FolderOpen, Palette } from "lucide-react";
 import {
   TerminalBoundsError,
   TerminalSnapshotSizeError,
@@ -18,9 +17,10 @@ import {
   type TerminalSnapshot,
   type TerminalSplitDirection,
 } from "@scoplen/terminal";
+import { ArrowDown, Bell, Columns2, Ellipsis, FolderOpen, Rows2, Search, X } from "lucide-react";
 import { Channel } from "@tauri-apps/api/core";
 import { Terminal, type TerminalSink, type TerminalSource } from "@scoplen/terminal/react";
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "./i18n";
 import {
   type SessionEvent,
@@ -34,6 +34,7 @@ import {
   type WorkspaceDirectory,
 } from "./ipc/bindings";
 import { TeamAccessRequests } from "./team-access-requests";
+import { sshEndpoint } from "./inventory/connection-login";
 import { useTerminalColors, xtermTheme } from "./terminal-colors";
 import { useTerminalProfiles } from "./terminal-profiles";
 import { SessionFiles, type EnqueueFeedback, type FileOperationOutcome } from "./session-files";
@@ -62,6 +63,8 @@ export type SessionState =
   | "connected"
   | "closed"
   | "failed";
+
+export type LiveTerminal = { historyId: string; ringing: boolean; isConnected: () => boolean };
 
 /** The face the host's egg makes in each state. */
 const sessionFaces: Record<SessionState, { mood: MarkMood; active: boolean; attention: boolean }> = {
@@ -127,9 +130,9 @@ export function SessionTerminal({
   /** Open a separate ordinary connection after reviewing an approved request. */
   onConnect?: (target: SessionTarget) => void;
   /** Told whenever the connection state changes, so the window can show it on the tab. */
-  onStateChange?: (state: SessionState) => void;
+  onStateChange?: (state: SessionState, live?: LiveTerminal) => void;
   /** Current target label resolved through ordinary Login preparation. */
-  onLabelChange?: (label: string) => void;
+  onLabelChange?: (label: string, identity: string, hostId: string) => void;
   /** Opens the terminal color settings. */
   onOpenColors?: () => void;
 }) {
@@ -241,6 +244,16 @@ export function SessionTerminal({
     !active && !offline && !closingView && state === "connected" && filesOpen && !!initialDirectory,
   );
   const [transportId, setTransportId] = useState<string | null>(null);
+  const [historyId, setHistoryId] = useState<string | null>(null);
+  const bellOwner = appearance?.visualBell && state === "connected" && !offline && !closingView ? transportId : null;
+  const [bellFor, setBellFor] = useState<string | null>(null);
+  if (bellFor && bellFor !== bellOwner) setBellFor(null);
+  const ringing = bellFor !== null && bellFor === bellOwner;
+  useEffect(() => {
+    if (!bellFor) return;
+    const timer = window.setTimeout(() => setBellFor((current) => (current === bellFor ? null : current)), 2000);
+    return () => window.clearTimeout(timer);
+  }, [bellFor]);
   const currentTransport = useRef<string | null>(null);
   const [automatic, setAutomatic] = useState(false);
   const [retry, setRetry] = useState<{ attempt: number; delaySeconds: number } | null>(null);
@@ -260,9 +273,21 @@ export function SessionTerminal({
     reportLabel.current = onLabelChange;
     translate.current = t;
   });
-  useEffect(() => {
-    reportState.current?.(state);
-  }, [state]);
+  useLayoutEffect(() => {
+    const live =
+      state === "connected" && historyId && transportId && !offline && !closingView
+        ? {
+            historyId,
+            ringing,
+            isConnected: () =>
+              mounted.current &&
+              currentTransport.current === transportId &&
+              !connectionEnded.current &&
+              !closing.current,
+          }
+        : undefined;
+    reportState.current?.(state, live);
+  }, [state, historyId, transportId, offline, closingView, ringing]);
 
   const reportFileOutcome = useCallback((outcome: FileOperationOutcome) => {
     setUploadAttention((current) => recordUploadAttention(current, outcome));
@@ -335,6 +360,7 @@ export function SessionTerminal({
           switch (event.kind) {
             case "starting":
               setClipboardUnavailable(false);
+              setHistoryId(null);
               setCloseFailed(false);
               setFreshShell(false);
               beginForwards(event.transportId);
@@ -361,7 +387,16 @@ export function SessionTerminal({
               setContext(preparation.context);
               if (preparation.context.target) {
                 setProfileName(preparation.context.terminalProfile);
-                reportLabel.current?.(`${preparation.context.host} · ${preparation.context.login}`);
+                reportLabel.current?.(
+                  `${preparation.context.host} · ${preparation.context.login}`,
+                  sshEndpoint(
+                    preparation.context.address,
+                    preparation.context.port,
+                    preparation.context.username,
+                    true,
+                  ),
+                  preparation.context.hostId,
+                );
               }
               if (preparation.kind === "verified") {
                 setVerified((current) => [
@@ -395,6 +430,7 @@ export function SessionTerminal({
             }
             case "ready":
               if (currentTransport.current !== event.transportId) return;
+              setHistoryId(event.historyId);
               clearPreparation();
               setState("connected");
               setFreshShell(hadShell.current);
@@ -530,6 +566,7 @@ export function SessionTerminal({
   );
   const { colors: sharedColors } = useTerminalColors();
   const terminal = useRef<ScoplenTerminalElement>(null);
+  const detailsButton = useRef<HTMLButtonElement>(null);
   const runClipboardAction = (action: "copySelection" | "paste" | "copyAll") => {
     setClipboardUnavailable(false);
     void terminal.current?.[action]();
@@ -873,7 +910,7 @@ export function SessionTerminal({
 
   const cancelPassphrase = () => interruptTransport(false, t("session.passphrase.cancelled"));
 
-  const status =
+  const connectionStatus =
     state === "verifying"
       ? t("session.verifying")
       : state === "command"
@@ -902,14 +939,21 @@ export function SessionTerminal({
                       ? t("session.closed")
                       : t("session.failed");
 
+  const status = offline ? t("session.output.offline") : connectionStatus;
   const face = sessionFaces[state];
+  const identity = context?.target ? sshEndpoint(context.address, context.port, context.username, true) : label;
+  const jumpNames = verified
+    .filter((event) => !event.context.target)
+    .map((event) => event.context.host)
+    .join(" → ");
+  const route = jumpNames ? t("session.route.via", { hosts: jumpNames }) : t("session.route.current");
   const unknownTransfer = transfers.snapshot?.items.some((item) => item.state === "unknown") ?? false;
   const transferCleanup =
     transfers.snapshot?.items.some((item) => item.stagingMayRemain) ||
     transfers.snapshot?.recent.some((item) => item.stagingMayRemain);
   return (
     <section
-      className="flex h-full min-h-0 flex-col bg-background text-foreground"
+      className="@container flex h-full min-h-0 flex-col bg-background text-foreground"
       aria-labelledby={titleId}
       onKeyDownCapture={(event) => {
         if (
@@ -929,59 +973,81 @@ export function SessionTerminal({
         }
       }}
     >
-      <header className="relative flex shrink-0 flex-col gap-2 px-4 py-2.5">
-        <div className="flex min-w-0 items-center gap-3" inert={findOpen}>
-          <HostEgg seed={profileId} size="1.75rem" mood={face.mood} active={face.active} attention={face.attention} />
-          <div className="min-w-0">
-            <h2 id={titleId} className="ui-display truncate text-base">
+      <header className="relative flex shrink-0 flex-wrap items-center gap-x-2 px-3 py-1" data-session-header>
+        <div className="flex min-w-0 flex-1 basis-24 items-center gap-2" inert={findOpen}>
+          {ringing ? (
+            <Bell aria-hidden="true" className="size-[1.55rem] shrink-0 text-primary" />
+          ) : (
+            <HostEgg seed={profileId} size="1.55rem" mood={face.mood} active={face.active} attention={face.attention} />
+          )}
+          <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
+            <h2 id={titleId} className="ui-display sr-only">
               {label}
             </h2>
-            {target.kind !== "personal" ? (
-              <p className="m-0 break-all text-xs text-muted-foreground">
-                {t("teams.title")} · {target.source.organizationId}
-              </p>
+            {verified.length ? (
+              <button
+                type="button"
+                ref={detailsButton}
+                aria-label={t("session.details.open")}
+                aria-description={identity}
+                title={identity}
+                className="min-w-0 truncate rounded font-mono text-xs font-medium underline decoration-border underline-offset-4 hover:decoration-primary"
+                onClick={() => setDetailsOpen(true)}
+              >
+                {identity}
+              </button>
+            ) : (
+              <span className="min-w-0 truncate font-mono text-xs font-medium" title={identity}>
+                {identity}
+              </span>
+            )}
+            {context?.target && context.environment ? (
+              <bdi className="max-w-full truncate text-xs text-muted-foreground" title={context.environment}>
+                {context.environment}
+              </bdi>
             ) : null}
-            <p className="m-0 flex items-center gap-1.5 text-xs text-muted-foreground" role="status">
+            {target.kind !== "personal" ? (
+              <span className="max-w-full truncate text-xs text-muted-foreground">
+                {t("teams.title")} · {target.source.organizationId}
+              </span>
+            ) : null}
+            <p className="m-0 flex min-w-0 items-center gap-1 text-xs text-muted-foreground" role="status">
               <span
                 aria-hidden="true"
-                className={`size-1.5 rounded-full ${state === "connected" ? "bg-primary" : state === "failed" ? "bg-attention" : "bg-muted-foreground"}`}
+                className={`size-1.5 shrink-0 rounded-full ${state === "connected" ? "bg-primary" : state === "failed" ? "bg-attention" : "bg-muted-foreground"}`}
               />
-              {offline ? t("session.output.offline") : status}
+              <span className={offline ? "wrap-anywhere" : "truncate"} title={status}>
+                {status}
+              </span>
+              {ringing && <span className="sr-only">{t("session.bell")}</span>}
             </p>
           </div>
         </div>
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-1" inert={findOpen}>
-          <Button
-            variant="ghost"
-            aria-expanded={findOpen}
+          <IconButton
+            label={t("session.find.open")}
             aria-keyshortcuts={mac ? "Meta+F" : "Control+Shift+F"}
-            title={mac ? "⌘F" : "Ctrl+Shift+F"}
             onClick={openFind}
           >
-            {t("session.find.open")}
-          </Button>
+            <Search aria-hidden="true" className="size-4" />
+          </IconButton>
           {onSplit ? (
-            <span className="flex flex-wrap gap-1" title={splitIssue ?? (closingView ? t("panes.closing") : undefined)}>
-              <Button
-                variant="ghost"
+            <span className="hidden @sm:flex" title={splitIssue ?? (closingView ? t("panes.closing") : undefined)}>
+              <IconButton
+                label={t("panes.right")}
                 disabled={!active || !!splitIssue || offline || closingView}
                 onClick={() => onSplit("horizontal")}
               >
-                {t("panes.right")}
-              </Button>
-              <Button
-                variant="ghost"
+                <Columns2 aria-hidden="true" className="size-4" />
+              </IconButton>
+              <IconButton
+                label={t("panes.below")}
                 disabled={!active || !!splitIssue || offline || closingView}
                 onClick={() => onSplit("vertical")}
               >
-                {t("panes.below")}
-              </Button>
+                <Rows2 aria-hidden="true" className="size-4" />
+              </IconButton>
             </span>
-          ) : null}
-          {verified.length ? (
-            <Button variant="ghost" onClick={() => setDetailsOpen(true)}>
-              {t("session.details.open")}
-            </Button>
           ) : null}
           {automatic ? (
             <Button variant="ghost" onClick={() => interruptTransport(false, null)}>
@@ -1026,13 +1092,35 @@ export function SessionTerminal({
               <FolderOpen aria-hidden="true" className="size-4" />
             </IconButton>
           ) : null}
-          {onOpenColors ? (
-            <IconButton label={t("session.colors")} onClick={onOpenColors}>
-              <Palette aria-hidden="true" className="size-4" />
-            </IconButton>
-          ) : null}
-          <Button
-            variant="ghost"
+          <IconButton
+            label={t("session.actions")}
+            aria-haspopup="menu"
+            onClick={(event) =>
+              menu(event, [
+                ...(onSplit
+                  ? [
+                      {
+                        label: t("panes.right"),
+                        disabled: !active || !!splitIssue || offline || closingView,
+                        onSelect: () => onSplit("horizontal"),
+                      },
+                      {
+                        label: t("panes.below"),
+                        disabled: !active || !!splitIssue || offline || closingView,
+                        onSelect: () => onSplit("vertical"),
+                      },
+                    ]
+                  : []),
+                ...(onOpenColors ? [{ label: t("session.colors"), onSelect: onOpenColors }] : []),
+                { label: t("menu.copyAll"), onSelect: () => runClipboardAction("copyAll") },
+                { label: t("menu.clear"), onSelect: () => terminal.current?.clearOutput() },
+              ])
+            }
+          >
+            <Ellipsis aria-hidden="true" className="size-4" />
+          </IconButton>
+          <IconButton
+            label={t("session.close")}
             disabled={closingView}
             onClick={() => {
               if (registerClose) onClose();
@@ -1045,8 +1133,8 @@ export function SessionTerminal({
                 });
             }}
           >
-            {t("session.close")}
-          </Button>
+            <X aria-hidden="true" className="size-4" />
+          </IconButton>
         </div>
         <SessionSearch
           open={findOpen}
@@ -1253,6 +1341,14 @@ export function SessionTerminal({
                 aria-label={t("session.output")}
                 className={`h-full min-h-0 transition-opacity duration-(--duration-overlay) ${state === "connected" || hasOutput ? "opacity-100" : "opacity-40"}`}
                 profile={terminalProfile}
+                onTerminalBell={
+                  bellOwner
+                    ? () => {
+                        if (currentTransport.current === bellOwner && !closing.current && !connectionEnded.current)
+                          setBellFor(bellOwner);
+                      }
+                    : undefined
+                }
                 onTerminalResize={(next) => {
                   size.current = next;
                   if (state === "connected") sendSize();
@@ -1281,7 +1377,7 @@ export function SessionTerminal({
             key={transportId ?? "disconnected"}
             sessionId={sessionId}
             transportId={state === "connected" ? transportId : null}
-            connectionLabel={label}
+            connectionLabel={context?.target ? identity : label}
             initialDirectory={initialDirectory}
             onDirectoryChange={changeFilesDirectory}
             active={active}
@@ -1362,6 +1458,7 @@ export function SessionTerminal({
       </Dialog>
       <Dialog
         open={active && detailsOpen}
+        finalFocus={detailsButton}
         onOpenChange={setDetailsOpen}
         title={t("session.details.title")}
         closeLabel={t("session.details.close")}

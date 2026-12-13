@@ -397,6 +397,10 @@ Interactive SSH sessions become ready after authentication and shell setup,
 even when the server sends no initial output. Terminal input and PTY resizing
 are available without waiting for a welcome message or prompt.
 
+Set the Host tag `env` to show its value beside the terminal's SSH endpoint.
+Connection details shows the current Login, its authentication method and the
+trust record for each hop.
+
 If the terminal cannot access the clipboard when you choose Copy, Copy all or Paste,
 it displays a message and keeps the current SSH shell open. Check clipboard
 permissions and retry the action. You can also dismiss the message and keep typing.
@@ -1163,6 +1167,11 @@ override. Changes to **Device colors** apply immediately to profiles that follow
 Resetting Default also clears its palette and any unsaved draft. Named profiles keep
 their own settings. Profile settings remain in the current encrypted Local or Account
 Store, do not synchronize and leave the device-wide preferences unchanged.
+Turn on **Show a silent bell on the pane and tab** and save the profile to
+see a bell icon for two seconds when an application rings the terminal bell.
+The option starts off. It plays no sound and never switches tabs or moves focus.
+Saved output stays silent. Ligatures and native rendered acceptance remain
+separate roadmap outcomes.
 
 ## What it does not do
 

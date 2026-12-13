@@ -22,7 +22,7 @@ import { Frame } from "./frame";
 import { HostsHome } from "./inventory/home";
 import { InventoryContext } from "./inventory/api";
 import { createInventoryApi } from "./inventory/core-api";
-import { SessionTerminal, type SessionState } from "./session";
+import { SessionTerminal, type LiveTerminal, type SessionState } from "./session";
 import { SettingsView, type SettingsSection } from "./settings";
 import { ForwardOwnersContext, ForwardsContext, useForwards, type ForwardStartResult } from "./use-forwards";
 import { useProfile, useProfileCommands } from "./account-profiles";
@@ -101,7 +101,7 @@ export function Shell({
   useEffect(() => workspace.subscribe(setLayout), [workspace]);
   const activeTab = layout.activeTabId ?? "hosts";
   const setActiveTab = (id: string) => workspace.setActiveTab(id === "hosts" ? null : id);
-  const [states, setStates] = useState<Record<string, SessionState>>({});
+  const [states, setStates] = useState<Record<string, { state: SessionState; live?: LiveTerminal }>>({});
   const [settingsSection, setSettingsSection] = useState<SettingsSection>("appearance");
   const [setupRequest, setSetupRequest] = useState(0);
   const setupSequence = useRef(0);
@@ -327,7 +327,7 @@ export function Shell({
       const ids = paneOrder(layout.layouts[tab.id]!);
       const first = sessions.find((session) => session.id === ids[0]);
       const attention = ids
-        .map((id) => states[id])
+        .map((id) => states[id]?.state)
         .find(
           (state) => state && ["command", "trusting", "passphrase", "keyboardInteractive", "failed"].includes(state),
         );
@@ -335,7 +335,8 @@ export function Shell({
         id: tab.id,
         label: first?.label ?? tab.title,
         seed: first?.target.profileId,
-        state: attention ?? states[ids[0]!],
+        state: attention ?? states[ids[0]!]?.state,
+        ringing: ids.some((id) => states[id]?.live?.ringing),
       };
     }),
   ];
@@ -602,11 +603,16 @@ export function Shell({
                               closeControllers.current.delete(session.id);
                           };
                         }}
-                        onStateChange={(state) => setStates((current) => ({ ...current, [session.id]: state }))}
-                        onLabelChange={(label) =>
+                        onStateChange={(state, live) =>
+                          setStates((current) => ({ ...current, [session.id]: { state, live } }))
+                        }
+                        onLabelChange={(label, identity, hostId) =>
                           setSessions((current) =>
                             current.map((pane) =>
-                              pane.id === session.id && pane.label !== label ? { ...pane, label } : pane,
+                              pane.id === session.id &&
+                              (pane.label !== label || pane.identity !== identity || pane.hostId !== hostId)
+                                ? { ...pane, label, identity, hostId }
+                                : pane,
                             ),
                           )
                         }

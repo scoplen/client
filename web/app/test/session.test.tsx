@@ -575,7 +575,7 @@ it("reports the current target Login label without replacing its ordinary sessio
   await c.prepare(verified(1));
   expect(onLabelChange).not.toHaveBeenCalled();
   await c.prepare(verified(3));
-  expect(onLabelChange).toHaveBeenLastCalledWith("Host 3 · Login 3");
+  expect(onLabelChange).toHaveBeenLastCalledWith("Host 3 · Login 3", "ops@jump3.example:2222", context(3).hostId);
   view.rerender(sessionView("en", true, undefined, undefined, { onLabelChange, label: "Host 3 · Login 3" }));
   expect(screen.getByRole("heading", { name: "Host 3 · Login 3" })).toBeTruthy();
   expect(f.matching("session_reserve_transport")).toHaveLength(1);
@@ -1156,6 +1156,7 @@ describe("saved terminal output", () => {
     const element = view.container.querySelector("scoplen-terminal") as ScoplenTerminalElement;
     await waitFor(() => expect(element.findNext("retained output")).toBe(true));
     expect(screen.getByRole("status").textContent).toContain("Offline, read-only");
+    expect(screen.getByText(en["session.output.offline"]).title).toBe(en["session.output.offline"]);
     await element.send(new TextEncoder().encode("must not send"));
     expect(f.matching("session_input")).toHaveLength(0);
     expect(f.matching("session_reserve_transport")).toHaveLength(0);
@@ -1167,6 +1168,7 @@ describe("saved terminal output", () => {
     await userEvent.click(screen.getByRole("button", { name: "Trust and connect" }));
     await c.ready();
     expect(element.findNext("retained output")).toBe(true);
+    expect(screen.queryByTitle(en["session.output.offline"])).toBeNull();
     expect(f.matching("session_input")).toHaveLength(0);
   });
 
@@ -1611,7 +1613,7 @@ it("accepts each hop's exact current prompt without renderer-supplied trust data
   for (const position of [1, 2, 3]) {
     await c.prepare(trust(position, position === 2));
     expect(screen.getByText(`Host ${position} · Login ${position}`)).toBeTruthy();
-    expect(screen.getByText(`ops@jump${position}.example:2222`)).toBeTruthy();
+    expect(within(screen.getByRole("dialog")).getByText(`ops@jump${position}.example:2222`)).toBeTruthy();
     expect(screen.getByText(`SHA256:hop-${position}`)).toBeTruthy();
     if (position === 2) expect(screen.getByRole("heading", { name: "Host key changed" })).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Trust and connect" }));
@@ -1631,12 +1633,18 @@ it("shows each verified source and time without another prompt and fences old-at
   const view = render(sessionView());
   const c = await connect(f);
   await c.prepare(verified(1));
-  await c.prepare(verified(2, true));
+  const target = verified(2, true);
+  await c.prepare({
+    ...target,
+    context: { ...target.context, target: true, environment: "Production", authentication: "deviceKey" },
+  });
   await c.ready();
   expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByText("Production")).toBeTruthy();
   expect(f.matching("session_respond")).toHaveLength(0);
   await userEvent.click(screen.getByRole("button", { name: "Connection details" }));
   expect(screen.getByRole("heading", { name: "Connection details" })).toBeTruthy();
+  expect(screen.getByText("Authentication · Device-bound key")).toBeTruthy();
   expect(screen.getAllByText("Office Mac")).toHaveLength(2);
   expect(screen.getByText("Manually confirmed")).toBeTruthy();
   expect(screen.getByText("Imported from known_hosts")).toBeTruthy();

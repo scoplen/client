@@ -441,6 +441,9 @@ export function SessionFiles({
           </IconButton>
         </div>
       </header>
+      <p className="mx-3 mt-0 mb-2 text-xs wrap-anywhere text-muted-foreground" title={t("session.files.ownerHint")}>
+        {t("session.files.owner", { connection: connectionLabel })}
+      </p>
       <nav
         aria-label={t("session.files.location")}
         className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-border px-2 pb-2"

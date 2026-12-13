@@ -27,6 +27,7 @@ const sample = {
   available: 8,
   bytes: 1024,
   connection: "deploy@fixture.example",
+  hosts: "jump-a → jump-b",
   login: "deploy",
   route: "Direct",
   method: "Password",
