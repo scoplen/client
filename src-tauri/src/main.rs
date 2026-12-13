@@ -2,8 +2,8 @@
 
 //! The Scoplen desktop application.
 
-// Release builds on Windows are GUI applications without a console window.
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+// Preview installers also ship debug builds. Only the separate spl helper needs a console.
+#![cfg_attr(windows, windows_subsystem = "windows")]
 
 fn main() {
     scoplen_client_app::run();

@@ -84,6 +84,18 @@ try {
         -not (Test-Path -LiteralPath $helper -PathType Leaf)) {
         throw 'The installed desktop or helper is missing'
     }
+    # Hidden smoke launches alone cannot catch a console window on normal startup.
+    foreach ($binary in @($desktop, $helper)) {
+        $expected = if ($binary -eq $desktop) { 'WindowsGui' } else { 'WindowsCui' }
+        $reader = [System.Reflection.PortableExecutable.PEReader]::new([IO.File]::OpenRead($binary))
+        try {
+            if ($reader.PEHeaders.PEHeader.Subsystem.ToString() -cne $expected) {
+                throw "Expected $expected for $([IO.Path]::GetFileName($binary))"
+            }
+        } finally {
+            $reader.Dispose()
+        }
+    }
     $command = (Get-Item -LiteralPath (Join-Path $association 'shell\open\command')).GetValue('')
     if ((Get-Item -LiteralPath $extension).GetValue('') -cne 'Scoplen setup' -or
         $command -cne ('"{0}" "%1"' -f $desktop)) {

@@ -1475,8 +1475,10 @@ $target = (cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Js
 ./scripts/check-windows-installer.ps1 -Installer $Installer -HelperFixture (Join-Path $target 'release/examples/openssh_export_smoke.exe')
 ```
 
-The check installs in a disposable path with spaces and verifies the registered
-setup-file command. It starts the installed desktop twice against an isolated Local
+The Windows desktop runs without a console window in debug and release builds.
+The separate `spl.exe` command retains its console for interactive use.
+The check installs in a disposable path with spaces and verifies both executable
+subsystems and the registered setup-file command. It starts the installed desktop twice against an isolated Local
 profile, opens that encrypted store with the installed `spl`, and exercises Include
 generation through system OpenSSH. The check uninstalls the test copy afterward.
 
