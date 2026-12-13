@@ -397,6 +397,14 @@ Interactive SSH sessions become ready after authentication and shell setup,
 even when the server sends no initial output. Terminal input and PTY resizing
 are available without waiting for a welcome message or prompt.
 
+Choose **Find or connect** in the title bar, or press Ctrl+Shift+P on Windows or
+Command+Shift+P on macOS. Search the current profile by host, address or login.
+**Switch to terminal** focuses the exact tab and pane. **Open another terminal**
+starts a new shell after checking the saved login again. Choose an explicit result
+when several panes or logins match. Escape returns focus to the previous control.
+The tab menu's **Open another session** moves keyboard focus into the new terminal.
+In Hosts, the context menu connects with the identity shown in the filtered result.
+
 Set the Host tag `env` to show its value beside the terminal's SSH endpoint.
 Connection details shows the current Login, its authentication method and the
 trust record for each hop.

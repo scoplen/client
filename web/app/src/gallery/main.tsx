@@ -19,6 +19,7 @@ import { createRoot } from "react-dom/client";
 import { Frame } from "../frame";
 import { I18nProvider, useI18n } from "../i18n";
 import { HostsHome } from "../inventory/home";
+import { ConnectionPalette } from "../inventory/connection-palette";
 import { InventoryContext } from "../inventory/api";
 import type {
   Locale,
@@ -435,6 +436,7 @@ function Screen({
 }) {
   const { t } = useI18n();
   const [filesState, setFilesState] = useState<SessionState>("connecting");
+  const [paletteOpen, setPaletteOpen] = useState(false);
   if (screen === "unlock") return <UnlockScreen onStatus={onStatus} />;
   if (screen === "create") return <CreatePassphraseScreen onStatus={onStatus} />;
   if (screen === "unreadable") return <UnreadableScreen reason="keyMissing" onStatus={onStatus} />;
@@ -451,8 +453,42 @@ function Screen({
       active={files ? "files" : "hosts"}
       onTab={(id) => onSettings(id === "files" ? screen : "hosts")}
       onSettings={() => onSettings(settings ? "hosts" : "settings")}
+      onFind={() => setPaletteOpen(true)}
       settingsActive={settings}
     >
+      {paletteOpen ? (
+        <ConnectionPalette
+          panes={[
+            {
+              id: "gallery-api-01",
+              label: "prod-api-01 · deploy",
+              identity: "deploy@10.0.1.24:22",
+              target: { kind: "personal", profileId: "l-1" },
+              tab: 1,
+              pane: 1,
+              state: "connected",
+            },
+          ]}
+          finalFocus={() => false}
+          onDismiss={() => setPaletteOpen(false)}
+          onFocusPane={() => {
+            setPaletteOpen(false);
+            onSettings("files");
+          }}
+          onConnect={() => {
+            setPaletteOpen(false);
+            onSettings("files");
+          }}
+          onReview={() => {
+            setPaletteOpen(false);
+            onSettings("firstRun");
+          }}
+          onTunnels={() => {
+            setPaletteOpen(false);
+            onSettings("hosts");
+          }}
+        />
+      ) : null}
       {settings ? (
         <SettingsView
           section={account ? "personal" : undefined}

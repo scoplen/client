@@ -102,6 +102,7 @@ export function SessionTerminal({
   onConnect,
   initialFiles,
   onFilesChange,
+  registerFiles,
   justSaved = false,
 }: {
   target: SessionTarget;
@@ -109,6 +110,7 @@ export function SessionTerminal({
   /** One explicit Workspace Open's initial Files intent. */
   initialFiles?: WorkspaceDirectory | null;
   onFilesChange?: (files: WorkspaceFilesInput) => void;
+  registerFiles?: (open: () => void) => () => void;
   justSaved?: boolean;
   /** Only the selected session may display its pending prompt. */
   active?: boolean;
@@ -215,6 +217,7 @@ export function SessionTerminal({
     filesPath.current = path;
     reportFiles.current?.({ kind: "open", path });
   }, []);
+  useEffect(() => registerFiles?.(() => changeFilesOpen(true)), [registerFiles, changeFilesOpen]);
   const [findOpen, setFindOpen] = useState(false);
   const [enqueueIssue, setEnqueueIssue] = useState<SessionTransferIssue | null>(null);
   const latestEnqueue = useRef<string | null>(null);

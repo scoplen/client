@@ -363,6 +363,123 @@ it("removes Recent destinations on an account change even if the old channel rep
   expect(f.matching("session_input")).toHaveLength(0);
 });
 
+it("reuses the exact search result pane and reserves a new terminal only by explicit choice", async () => {
+  const f = fixture();
+  const host = {
+    id: "host-first",
+    name: "First host",
+    address: "first.example",
+    port: 22,
+    username: "ops",
+    route: { kind: "direct" },
+    connectionLogins: [{ id: "login-first", name: null, username: "ops", routeId: null, route: { kind: "direct" } }],
+    loginMatch: false,
+    loginCount: 1,
+    favorite: false,
+    restored: false,
+    groups: [],
+    tags: {},
+    notes: null,
+    logins: [
+      { id: "login-first", name: null, username: "ops", route: { kind: "direct" }, isDefault: true, credential: null },
+    ],
+  };
+  f.handlers.set("inventory_hosts", ({ query }) =>
+    !query || String(query).toLowerCase().includes("first") ? [host] : [],
+  );
+  f.handlers.set("inventory_host", () => host);
+  const view = shell();
+  const user = userEvent.setup();
+  await user.click(screen.getByText("Start first"));
+  const first = await connect(f, 0);
+  await first.output("first-screen\r\n");
+  await user.click(screen.getByRole("tab", { name: "Hosts" }));
+  await user.click(screen.getByText("Start second"));
+  await connect(f, 1);
+  const [home, current] = panes(view.container);
+  current!.terminal.focusInput();
+
+  fireEvent.keyDown(current!.terminal, { key: "P", code: "KeyP", ctrlKey: true, shiftKey: true, isComposing: true });
+  expect(screen.queryByRole("dialog", { name: "Find or connect" })).toBeNull();
+  fireEvent.keyDown(current!.terminal, { key: "P", code: "KeyP", ctrlKey: true, shiftKey: true });
+  const query = await screen.findByRole("searchbox", { name: "Search terminals and hosts" });
+  fireEvent.change(query, { target: { value: "first" } });
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(document.activeElement).toBe(current!.terminal));
+  expect(f.connections).toHaveLength(2);
+
+  fireEvent.keyDown(current!.terminal, { key: "P", code: "KeyP", ctrlKey: true, shiftKey: true });
+  fireEvent.change(await screen.findByRole("searchbox", { name: "Search terminals and hosts" }), {
+    target: { value: "first" },
+  });
+  await screen.findByRole("button", { name: /Open another terminal/ });
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(document.activeElement).toBe(home!.terminal));
+  expect(f.connections).toHaveLength(2);
+
+  await user.click(screen.getByRole("button", { name: "Find or connect" }));
+  fireEvent.change(await screen.findByRole("searchbox", { name: "Search terminals and hosts" }), {
+    target: { value: "first" },
+  });
+  await user.click(await screen.findByRole("button", { name: /Open another terminal/ }));
+  await waitFor(() => expect(f.connections).toHaveLength(3));
+  expect(f.connections.at(-1)?.profileId).toBe("login-first");
+  await connect(f, 2);
+  await user.click(screen.getByRole("button", { name: "Find or connect" }));
+  fireEvent.change(await screen.findByRole("searchbox", { name: "Search terminals and hosts" }), {
+    target: { value: "first" },
+  });
+  const choices = await screen.findAllByRole("button", { name: /Switch to terminal.*First host/i });
+  expect(choices).toHaveLength(2);
+  await user.keyboard("{Enter}");
+  expect(screen.getByRole("dialog", { name: "Find or connect" })).toBeTruthy();
+  await user.click(choices.find((choice) => choice.textContent?.includes("Tab 3"))!);
+  await waitFor(() => expect(document.activeElement).toBe(panes(view.container)[2]!.terminal));
+  expect(f.connections).toHaveLength(3);
+});
+
+it("uses a unique exact terminal endpoint before saved host search completes", async () => {
+  const f = fixture();
+  const heldSearch = deferred<object[]>();
+  const endpoint = "ops@first.example:2222";
+  f.handlers.set("inventory_hosts", ({ query }) => (query === endpoint ? heldSearch.promise : []));
+  const view = shell();
+  const user = userEvent.setup();
+  await user.click(screen.getByText("Start first"));
+  const first = await connect(f, 0, false);
+  await first.prepare({
+    kind: "progress",
+    phase: "authenticating",
+    context: {
+      source: null,
+      terminalProfile: null,
+      profileId: first.profileId,
+      hostId: "first-host",
+      host: "First host",
+      login: "ops",
+      username: "ops",
+      address: "first.example",
+      port: 2222,
+      position: 1,
+      total: 1,
+      target: true,
+    },
+  });
+  await first.ready();
+  await user.click(screen.getByRole("tab", { name: "Hosts" }));
+  await user.click(screen.getByText("Start second"));
+  await connect(f, 1);
+  await user.click(screen.getByRole("button", { name: "Find or connect" }));
+  const field = await screen.findByRole("searchbox", { name: "Search terminals and hosts" });
+  fireEvent.change(field, { target: { value: endpoint } });
+  const result = await screen.findByRole("button", { name: /Switch to terminal.*first\.example/ });
+  expect(result.getAttribute("aria-current")).toBe("true");
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(document.activeElement).toBe(panes(view.container)[0]!.terminal));
+  expect(f.connections).toHaveLength(2);
+  await act(() => heldSearch.resolve([]));
+});
+
 it("lists the restored directory on a ready unfocused pane without taking focus or sending input", async () => {
   const f = fixture();
   const directory = { path: [46, 47, 255, 110], label: "./restored" };

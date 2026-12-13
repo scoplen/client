@@ -17,9 +17,12 @@ import type {
   OpenedWorkspace,
   WorkspaceFilesInput,
   WorkspaceDirectory,
+  QuickConnectTarget,
 } from "./ipc/bindings";
 import { Frame } from "./frame";
 import { HostsHome } from "./inventory/home";
+import { AddHostDialog } from "./inventory/add-host";
+import { ConnectionPalette } from "./inventory/connection-palette";
 import { InventoryContext } from "./inventory/api";
 import { createInventoryApi } from "./inventory/core-api";
 import { SessionTerminal, type LiveTerminal, type SessionState } from "./session";
@@ -31,6 +34,8 @@ import { canvasMinimum, paneDepth, paneOrder, paneRectangles } from "./terminal-
 import type { SnippetTarget } from "./session-snippets";
 
 type View = "hosts" | "settings";
+
+const openDialog = ':is([role="dialog"], [role="alertdialog"]):not([data-closed])';
 
 type OpenSession = {
   id: string;
@@ -157,6 +162,46 @@ export function Shell({
     OpenedWorkspace["forwards"][number] & { result: ForwardStartResult | null }
   > | null>(null);
   const [tunnelsRequest, setTunnelsRequest] = useState(0);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [quickAdd, setQuickAdd] = useState<QuickConnectTarget | null>(null);
+  const paletteOpener = useRef<HTMLElement | null>(null);
+  const fileOpeners = useRef(new Map<string, () => void>());
+  const showPalette = () => {
+    if (document.querySelector(openDialog)) return;
+    let focused = document.activeElement;
+    while (focused?.shadowRoot?.activeElement) focused = focused.shadowRoot.activeElement;
+    paletteOpener.current = focused instanceof HTMLElement ? focused : null;
+    setPaletteOpen(true);
+  };
+  const paletteDismissed = () => {
+    setPaletteOpen(false);
+    const opener = paletteOpener.current;
+    window.requestAnimationFrame(() => {
+      if (opener?.isConnected) opener.focus({ preventScroll: true });
+    });
+  };
+  useEffect(() => {
+    const open = (event: KeyboardEvent) => {
+      const mac = info.platform === "macos";
+      if (
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.keyCode === 229 ||
+        !event.shiftKey ||
+        event.altKey ||
+        event.ctrlKey === mac ||
+        event.metaKey !== mac ||
+        (event.code !== "KeyP" && event.key.toLowerCase() !== "p")
+      )
+        return;
+      if (document.querySelector(openDialog)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      showPalette();
+    };
+    window.addEventListener("keydown", open, true);
+    return () => window.removeEventListener("keydown", open, true);
+  }, [info.platform]);
   const alive = useRef(false);
   useEffect(() => {
     alive.current = true;
@@ -355,6 +400,23 @@ export function Shell({
       { label: session.label, tab, pane },
     ]),
   );
+  const palettePanes = paletteOpen
+    ? orderedPanes.flatMap(({ session, tab, pane }) => {
+        if (session.snapshot || closingPanes.includes(session.id)) return [];
+        return [
+          {
+            id: session.id,
+            target: session.target,
+            label: session.label,
+            identity: session.identity,
+            hostId: session.hostId,
+            state: states[session.id]?.state,
+            tab,
+            pane,
+          },
+        ];
+      })
+    : [];
   const activeTerminals = new Map(
     orderedPanes.flatMap(({ session: { id }, tab, pane }) => {
       const live = states[id]?.live;
@@ -383,6 +445,7 @@ export function Shell({
       }}
       settingsActive={view === "settings"}
       onWorkspaces={() => setWorkspacesOpen(true)}
+      onFind={showPalette}
       workspacesBusy={restoringForwards}
       onCloseTabs={(ids) => {
         void closeSessions(ids.flatMap((id) => (layout.layouts[id] ? paneOrder(layout.layouts[id]) : [])));
@@ -393,6 +456,57 @@ export function Shell({
       }}
     >
       <div className="flex h-full min-h-0 flex-col">
+        <InventoryContext.Provider value={inventory}>
+          {paletteOpen ? (
+            <ConnectionPalette
+              panes={palettePanes}
+              finalFocus={() => false}
+              onDismiss={paletteDismissed}
+              onFocusPane={(id, files) => {
+                if (!workspace.snapshot().panes.some((pane) => pane.id === id)) return;
+                setPaletteOpen(false);
+                setView("hosts");
+                selectPane(id, true);
+                if (files) fileOpeners.current.get(id)?.();
+              }}
+              onConnect={(target, label) => {
+                setPaletteOpen(false);
+                openSession(target, label);
+              }}
+              onReview={(target) => {
+                setPaletteOpen(false);
+                setQuickAdd(target);
+              }}
+              onTunnels={() => {
+                setPaletteOpen(false);
+                setActiveTab("hosts");
+                setView("hosts");
+                setTunnelsRequest((value) => value + 1);
+              }}
+            />
+          ) : null}
+          {quickAdd ? (
+            <AddHostDialog
+              open
+              initial={quickAdd}
+              canConnect
+              onOpenChange={(open) => !open && setQuickAdd(null)}
+              onAdded={(host, connect) => {
+                const login = host.logins.length === 1 ? host.logins[0] : host.logins.find((entry) => entry.isDefault);
+                if (connect && login)
+                  openSession(
+                    { kind: "personal", profileId: login.id },
+                    `${host.name} · ${login.name ?? login.username}`,
+                    true,
+                  );
+                else {
+                  setView("hosts");
+                  setActiveTab("hosts");
+                }
+              }}
+            />
+          ) : null}
+        </InventoryContext.Provider>
         {restoreReport ? (
           <section
             aria-label={t("workspaces.restoreTitle")}
@@ -589,6 +703,12 @@ export function Shell({
                           return () => {
                             if (focusControllers.current.get(session.id) === focus)
                               focusControllers.current.delete(session.id);
+                          };
+                        }}
+                        registerFiles={(open) => {
+                          fileOpeners.current.set(session.id, open);
+                          return () => {
+                            if (fileOpeners.current.get(session.id) === open) fileOpeners.current.delete(session.id);
                           };
                         }}
                         registerSnippetTarget={(target) => {
