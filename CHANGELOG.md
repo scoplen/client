@@ -4,6 +4,11 @@ All notable changes to the Scoplen desktop client are recorded here.
 
 ## Unreleased
 
+- Export compatible Local or Personal Logins to a fresh OpenSSH directory with
+  `spl export`. Review the aliases, sign-in requirements and excluded rows before
+  writing. Existing files and the active Include stay unchanged. Saved passwords
+  and private keys stay out of the export.
+
 - Explain when the Hosts menu cannot prepare a connection and offer a retry for the same host.
 - Show a localized message when Files cannot read a directory through the desktop bridge. Try again reopens the same directory.
 - Keep keyboard focus in Files when a previewed file disappears and respect a control selected while the listing refreshes.

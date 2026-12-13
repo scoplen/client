@@ -383,7 +383,8 @@ async fn run_in_directory(args: &[String], scratch: &Path) -> Result<()> {
         &rejected_hosts,
     )
     .await?;
-    assert_eq!(signs.load(Ordering::SeqCst), 4);
+    let expected_signatures = if env::var_os("SCOPLEN_EXPORT_HELPER").is_some() { 6 } else { 4 };
+    assert_eq!(signs.load(Ordering::SeqCst), expected_signatures);
     agent.abort();
     println!(
         "OpenSSH password, encrypted source-key, exact isolated-agent and Jump export; independent host trust, first-use refusal and explicit-password import round-trip passed"
@@ -419,9 +420,17 @@ async fn check_connections(
             OpenSshExportAuthentication::Agent => None,
         };
         let mut command = tokio::process::Command::new("ssh");
+        // Windows OpenSSH 9.5p2 passes -F unquoted to ProxyJump's child.
+        // Keep the real spaced directory and use the helper's documented invocation.
+        if config.to_string_lossy().chars().any(char::is_whitespace) {
+            command
+                .current_dir(config.parent().ok_or("missing config directory")?)
+                .arg("-F")
+                .arg(config.file_name().ok_or("missing config file")?);
+        } else {
+            command.arg("-F").arg(config);
+        }
         command
-            .args(["-F"])
-            .arg(config)
             .args([
                 "-o",
                 "StrictHostKeyChecking=yes",
@@ -494,6 +503,44 @@ async fn generated_include(
         .await?;
     check_connections(&user_config, &preview.report.entries, args, rejected_hosts, &aliases)
         .await?;
+    if let Some(helper) = helper.as_deref() {
+        let active = fs::read(&wrapper)?;
+        let standalone = scratch.join("standalone export");
+        let output = tokio::time::timeout(
+            Duration::from_secs(60),
+            tokio::process::Command::new(helper)
+                .args(["export", "--profile", "local", "--passphrase-file"])
+                .arg(scratch.join("local-passphrase"))
+                .arg("--output")
+                .arg(&standalone)
+                .arg("--yes")
+                .env("SPL_DATA_DIR", scratch)
+                .stdin(Stdio::null())
+                .kill_on_drop(true)
+                .output(),
+        )
+        .await??;
+        assert!(output.status.success(), "standalone helper failed");
+        let report = String::from_utf8(output.stdout)?;
+        assert!(report.contains("Compatible Logins: 6. Files: 3."));
+        assert!(report.contains("ssh -F config <alias>"));
+        assert!(!report.contains("Generated Include"));
+        assert!(!report.contains("disposable local export passphrase"));
+        assert!(!report.contains("disposable-export-password"));
+        assert_eq!(fs::read(&wrapper)?, active);
+        assert!(standalone.join("known_hosts").is_file());
+        check_connections(
+            &standalone.join("config"),
+            &preview.report.entries,
+            args,
+            rejected_hosts,
+            &aliases,
+        )
+        .await?;
+        println!(
+            "Standalone CLI export passed OpenSSH password, source-key, Agent, Jump and host trust checks with the generated Include unchanged."
+        );
+    }
 
     let password = host_names[0].0;
     let password_profile = Uuid::parse_str(

@@ -66,7 +66,12 @@ fn text(output: &Output) -> String {
 fn help_version_usage_and_missing_data_never_initialize_a_store() {
     let parent = tempfile::tempdir().unwrap();
     let missing = parent.path().join("not-created");
-    for args in [vec!["--help"], vec!["--version"], vec!["config", "generate", "--help"]] {
+    for args in [
+        vec!["--help"],
+        vec!["--version"],
+        vec!["config", "generate", "--help"],
+        vec!["export", "--help"],
+    ] {
         let output = run(&missing, &args);
         assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
         assert!(!text(&output).is_empty());
@@ -75,6 +80,12 @@ fn help_version_usage_and_missing_data_never_initialize_a_store() {
         vec!["config", "generate"],
         vec!["config", "generate", "--profile", "local"],
         vec!["config", "generate", "--clear"],
+        vec!["config", "generate", "--profile", "local", "--output", "copy", "--yes"],
+        vec!["export", "--profile", "local", "--yes"],
+        vec!["export", "--output", "copy", "--yes"],
+        vec!["export", "--profile", "local", "--output", "copy"],
+        vec!["export", "--profile", "local", "--output", "copy", "--yes", "--dry-run"],
+        vec!["export", "--profile", "local", "--output", "copy", "--output", "two", "--yes"],
     ] {
         let output = run(&missing, &args);
         assert_eq!(output.status.code(), Some(2));
@@ -82,11 +93,114 @@ fn help_version_usage_and_missing_data_never_initialize_a_store() {
     for args in [
         vec!["config", "generate", "--profile", "local", "--yes"],
         vec!["config", "generate", "--list-profiles"],
+        vec!["export", "--profile", "local", "--output", "copy", "--yes"],
     ] {
         let output = run(&missing, &args);
         assert_eq!(output.status.code(), Some(1));
     }
     assert!(!missing.exists());
+}
+
+#[test]
+fn standalone_export_reviews_the_selected_profile_and_never_replaces_existing_files() {
+    let fixture = Fixture::new();
+    let directory = fixture.directory.path();
+    let inventory = Inventory::new(fixture.data.store().unwrap());
+    let parent = tempfile::tempdir().unwrap();
+    let destination = parent.path().join("independent export");
+    let export = |target: &Path, mode: &str| {
+        helper(
+            directory,
+            &[
+                "export".as_ref(),
+                "--profile".as_ref(),
+                "local".as_ref(),
+                "--output".as_ref(),
+                target.as_os_str(),
+                mode.as_ref(),
+            ],
+        )
+    };
+    let empty = export(&destination, "--dry-run");
+    assert!(empty.status.success());
+    assert!(text(&empty).contains("Compatible Logins (0)"));
+    assert_eq!(export(&destination, "--yes").status.code(), Some(1));
+    assert!(!destination.exists());
+
+    inventory
+        .add_host(NewHost {
+            name: Some("Office".into()),
+            address: "office.example".into(),
+            port: Some(2222),
+            username: "operator".into(),
+            sign_in: SignIn::Password { password: "fixture-omitted-secret".into() },
+        })
+        .unwrap();
+    inventory
+        .add_host(NewHost {
+            name: Some("Unsupported\n\u{1b}[31m".into()),
+            address: "interactive.example".into(),
+            port: None,
+            username: "operator".into(),
+            sign_in: SignIn::KeyboardInteractive,
+        })
+        .unwrap();
+    let invalid = parent.path().join("missing").join("output");
+    assert_eq!(export(&invalid, "--dry-run").status.code(), Some(1));
+    assert!(!invalid.parent().unwrap().exists());
+    assert_eq!(export(&parent.path().join("bad%path"), "--dry-run").status.code(), Some(1));
+    let review = export(&destination, "--dry-run");
+    assert!(review.status.success());
+    let report = text(&review);
+    assert!(report.contains("independent export"));
+    assert!(report.contains("ssh -F config <alias>"));
+    assert!(report.contains("Compatible Logins (1)"));
+    assert!(report.contains("Excluded rows (1)"));
+    assert!(report.contains("Unsupported\\n\\u{1b}[31m"));
+    assert!(!report.contains('\u{1b}'));
+    assert!(!report.contains("fixture-omitted-secret"));
+    assert!(!report.contains("Generated Include"));
+    assert!(!destination.exists());
+    assert!(!directory.join("openssh").exists());
+
+    let generated = run(directory, &["config", "generate", "--profile", "local", "--yes"]);
+    assert!(generated.status.success());
+    let wrapper = directory.join("openssh/local/active.conf");
+    let original = std::fs::read(&wrapper).unwrap();
+    let written = export(&destination, "--yes");
+    assert!(written.status.success());
+    assert!(text(&written).contains("Compatible Logins: 1. Files: 2."));
+    let config = std::fs::read_to_string(destination.join("config")).unwrap();
+    assert!(config.contains(" office\n"));
+    assert!(config.contains("office.example"));
+    assert!(config.contains("Port 2222"));
+    assert!(!config.contains("interactive.example"));
+    assert!(!config.contains("fixture-omitted-secret"));
+    assert!(destination.join("known_hosts").is_file());
+    assert_eq!(export(&destination, "--yes").status.code(), Some(1));
+    assert_eq!(export(&destination.join("config"), "--yes").status.code(), Some(1));
+    assert_eq!(std::fs::read_to_string(destination.join("config")).unwrap(), config);
+    assert_eq!(std::fs::read(wrapper).unwrap(), original);
+}
+
+#[test]
+fn desktop_publication_lock_excludes_the_helper_until_cleanup_finishes() {
+    let fixture = Fixture::new();
+    let directory = fixture.directory.path();
+    let publish = || run(directory, &["config", "generate", "--profile", "local", "--yes"]);
+    assert!(publish().status.success());
+    let scope = directory.join("openssh/local");
+    let wrapper = scope.join("active.conf");
+    let original = std::fs::read(&wrapper).unwrap();
+    let lock =
+        std::fs::File::options().write(true).open(scope.join(".scoplen-publication.lock")).unwrap();
+    lock.try_lock().unwrap();
+    assert_eq!(publish().status.code(), Some(1));
+    assert_eq!(std::fs::read(&wrapper).unwrap(), original);
+    assert_eq!(std::fs::read_dir(scope.join("generations")).unwrap().count(), 1);
+    drop(lock);
+    assert!(publish().status.success());
+    assert_ne!(std::fs::read(wrapper).unwrap(), original);
 }
 
 #[test]

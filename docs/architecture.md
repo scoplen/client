@@ -329,6 +329,14 @@ The profile-bound native command chooses a parent folder and creates a fresh tim
 all files use create-new writes. Failure cleans only that newly owned child and reports its path
 if cleanup fails. No external private source file or existing destination is changed.
 
+The `spl` helper opens only an explicitly selected Local or installed Personal
+profile through `OpenSshExportProfile`. Both commands use the scoped generation
+snapshot, including the current profile binding and friendly alias resolution.
+`config generate` publishes a complete generation through the Settings wrapper.
+`export` rechecks the chosen parent and unoccupied destination after confirmation
+and writes a standalone directory with the same scoped writer. It requires a
+compatible Login, leaves the wrapper untouched and never switches the desktop.
+
 ## Personal account identity
 
 Migration 11 adds neutral, device-local admitted provenance with immutable canonical origin,
@@ -688,8 +696,8 @@ Migration 3 adds `implicit_objects`, an encrypted, device-local visibility marke
 Hosts offers Import OpenSSH for both empty and existing inventories, and Export OpenSSH for
 the complete current profile. Rust owns file access, migration evaluation, authentication
 preflight and reviewed writes; the frontend only renders the report and sends explicit choices.
-The migration behavior and source ledger are described in OpenSSH migration above. Managed
-Includes, JSON/age export and the remaining complete C10 acceptance remain incomplete.
+The migration behavior and source ledger are described in OpenSSH migration above. The
+remaining helper commands, JSON/age export and full C10 acceptance remain incomplete.
 
 The Add Host `GenerateKey` intent creates a fresh software Ed25519 identity in
 Rust using the existing random source and OpenSSH encoder. Its private key and

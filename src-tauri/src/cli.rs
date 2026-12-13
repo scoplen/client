@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Explicit OpenSSH generation from an existing device-local profile.
+//! Explicit OpenSSH generation and export from an existing device-local profile.
 
 use std::{
     collections::VecDeque,
@@ -11,9 +11,9 @@ use std::{
 
 use scoplen_client_core::{
     inventory::{
-        OpenSshExportAuthentication, OpenSshExportChoice, OpenSshExportSkipReason,
+        Inventory, OpenSshExportAuthentication, OpenSshExportChoice, OpenSshExportSkipReason,
         OpenSshGeneratedAliasProblem, OpenSshGeneratedError, OpenSshGeneratedPreview,
-        OpenSshGeneratedStatus,
+        generated_open_ssh_include_line,
     },
     profiles::OpenSshExportProfile,
 };
@@ -30,6 +30,10 @@ Usage:
     [--identity-file <login-uuid> <path>]...
     [--catalog-passphrase-file <path>] [--passphrase-file <path>]
     [--dry-run | --yes]
+  spl export --profile <local|profile-uuid> --output <new-directory>
+    [--identity-file <login-uuid> <path>]...
+    [--catalog-passphrase-file <path>] [--passphrase-file <path>]
+    [--dry-run | --yes]
   spl --help
   spl --version
 
@@ -38,7 +42,12 @@ Passphrase files contain exact nonempty UTF-8; whitespace and final newlines cou
 --dry-run prints the complete review without writing generated files.
 Publication requires an interactive 'yes', or explicit --yes for noninteractive use.
 Only compatible Logins are generated; the review includes every exclusion.
-Add the printed Include line to your OpenSSH config manually.
+For config generate, add the printed Include line to your OpenSSH config manually.
+Export writes a standalone OpenSSH config, known_hosts and any public identities
+in a new directory under an existing parent. It leaves the Include untouched.
+Saved passwords and private keys are never copied. Keep the export in place.
+From that directory, run ssh -F config <alias> to avoid spaces in the ProxyJump
+child process's config argument.
 ";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -49,9 +58,10 @@ enum Mode {
 }
 
 #[derive(Debug)]
-struct Generate {
+struct OpenSshOptions {
     profile: Option<uuid::Uuid>,
     list: bool,
+    export: Option<PathBuf>,
     choices: Vec<OpenSshExportChoice>,
     catalog_passphrase: Option<PathBuf>,
     passphrase: Option<PathBuf>,
@@ -62,7 +72,7 @@ struct Generate {
 enum Command {
     Help,
     Version,
-    Generate(Generate),
+    OpenSsh(OpenSshOptions),
 }
 
 #[derive(Debug)]
@@ -110,27 +120,39 @@ fn parse(mut args: VecDeque<OsString>) -> Result<Command, Failure> {
             _ => {}
         }
     }
-    if args.pop_front().as_deref() != Some(std::ffi::OsStr::new("config")) {
-        return Err(Failure::usage("Expected 'spl config generate'. Use --help for usage."));
-    }
-    if args.len() == 1 && args.front().is_some_and(|arg| arg == "--help" || arg == "-h") {
-        return Ok(Command::Help);
-    }
-    if args.pop_front().as_deref() != Some(std::ffi::OsStr::new("generate")) {
-        return Err(Failure::usage("Expected 'spl config generate'. Use --help for usage."));
-    }
+    let exporting = match args.pop_front().as_deref().and_then(|arg| arg.to_str()) {
+        Some("export") => true,
+        Some("config") => match args.pop_front().as_deref().and_then(|arg| arg.to_str()) {
+            Some("generate") => false,
+            Some("--help" | "-h") if args.is_empty() => return Ok(Command::Help),
+            _ => {
+                return Err(Failure::usage(
+                    "Expected 'spl config generate'. Use --help for usage.",
+                ));
+            }
+        },
+        _ => {
+            return Err(Failure::usage(
+                "Expected 'spl config generate' or 'spl export'. Use --help for usage.",
+            ));
+        }
+    };
     if args.len() == 1 && args.front().is_some_and(|arg| arg == "--help" || arg == "-h") {
         return Ok(Command::Help);
     }
     let mut profile = None;
     let mut list = false;
+    let mut export = None;
     let mut choices = Vec::new();
     let mut catalog_passphrase = None;
     let mut passphrase = None;
     let mut mode = Mode::Interactive;
     while let Some(option) = args.pop_front() {
         match option.to_str() {
-            Some("--list-profiles") if !list => list = true,
+            Some("--list-profiles") if !exporting && !list => list = true,
+            Some("--output") if exporting && export.is_none() => {
+                export = Some(PathBuf::from(argument(&mut args)?));
+            }
             Some("--profile") if profile.is_none() => {
                 let value = argument(&mut args)?;
                 profile = Some(if value == "local" { None } else { Some(identifier(value)?) });
@@ -166,6 +188,9 @@ fn parse(mut args: VecDeque<OsString>) -> Result<Command, Failure> {
             }
         }
     }
+    if exporting && export.is_none() {
+        return Err(Failure::usage("Choose a new directory with --output <new-directory>."));
+    }
     if list
         && (profile.is_some()
             || !choices.is_empty()
@@ -181,12 +206,13 @@ fn parse(mut args: VecDeque<OsString>) -> Result<Command, Failure> {
     }
     if profile == Some(None) && catalog_passphrase.is_some() {
         return Err(Failure::usage(
-            "Local generation uses --passphrase-file. The catalog option is for Personal or listing.",
+            "Local uses --passphrase-file. The catalog option is for Personal or listing.",
         ));
     }
-    Ok(Command::Generate(Generate {
+    Ok(Command::OpenSsh(OpenSshOptions {
         profile: profile.flatten(),
         list,
+        export,
         choices,
         catalog_passphrase,
         passphrase,
@@ -259,7 +285,7 @@ fn execute(
             writeln!(output, "spl {}", env!("CARGO_PKG_VERSION"))?;
             return Ok(());
         }
-        Command::Generate(options) => options,
+        Command::OpenSsh(options) => options,
     };
     if !options.list && options.mode == Mode::Interactive && !terminal {
         return Err(Failure::usage(
@@ -303,26 +329,55 @@ fn execute(
     drop(catalog_passphrase);
     drop(selected_passphrase);
     let store = opening.store();
+    if let Some(path) = options.export {
+        let directory = export_directory(&path)?;
+        let inventory = Inventory::new(store);
+        let preview =
+            inventory.preview_generated_open_ssh(options.choices).map_err(generation_error)?;
+        writeln!(
+            output,
+            "Destination: {:?}\nNew export directory: {directory:?}",
+            preview.destination
+        )?;
+        writeln!(output, "To connect from the export directory, run ssh -F config <alias>.")?;
+        report(output, &preview)?;
+        if preview.report.entries.is_empty() && options.mode != Mode::DryRun {
+            return Err(Failure::operation(
+                "No compatible Logins to export. Review the exclusions above.",
+            ));
+        }
+        if !approve(options.mode, input, output)? {
+            return Ok(());
+        }
+        opening.recheck().map_err(Failure::operation)?;
+        if export_directory(&path)? != directory {
+            return Err(Failure::operation(
+                "The export path changed. Review the destination again.",
+            ));
+        }
+        let exported =
+            inventory.write_generated_open_ssh(&preview, &directory).map_err(generation_error)?;
+        writeln!(
+            output,
+            "Exported OpenSSH configuration to {:?}. Compatible Logins: {}. Files: {}.",
+            exported.directory, exported.hosts, exported.files
+        )?;
+        return Ok(());
+    }
     let state = GeneratedOpenSshState::default();
     let receipt = uuid::Uuid::now_v7().to_string();
     let preview =
         state.preview(&store, receipt.clone(), options.choices).map_err(Failure::operation)?;
     let status = state.status(&store).map_err(Failure::operation)?;
-    report(output, &status, &preview)?;
-    output.flush()?;
-    if options.mode == Mode::DryRun {
-        writeln!(output, "Review only. No generated files were written.")?;
+    writeln!(
+        output,
+        "Destination: {:?}\nGenerated Include: {:?}",
+        preview.destination, status.include_path
+    )?;
+    writeln!(output, "{}", status.include_line)?;
+    report(output, &preview)?;
+    if !approve(options.mode, input, output)? {
         return Ok(());
-    }
-    if options.mode == Mode::Interactive {
-        write!(output, "Publish this compatible set, including the listed exclusions? Type yes: ")?;
-        output.flush()?;
-        if !confirmed(input)? {
-            return Err(Failure {
-                code: 3,
-                message: "Publication declined. Generated files were not changed.".into(),
-            });
-        }
     }
     opening.recheck().map_err(Failure::operation)?;
     let published = state.generate(&store, &receipt, &preview.id).map_err(generation_error)?;
@@ -332,6 +387,62 @@ fn execute(
         published.hosts, published.files
     )?;
     Ok(())
+}
+
+fn export_directory(path: &Path) -> Result<PathBuf, Failure> {
+    let invalid =
+        || Failure::operation("Choose a new OpenSSH directory inside an existing folder.");
+    let absolute = std::env::current_dir().map_err(|_| invalid())?.join(path);
+    let parent = absolute.parent().ok_or_else(invalid)?.canonicalize().map_err(|_| invalid())?;
+    if !parent.is_dir() {
+        return Err(invalid());
+    }
+    let name = absolute.file_name().and_then(|name| name.to_str()).ok_or_else(invalid)?;
+    #[cfg(windows)]
+    {
+        // The canonical parent uses a verbatim path. OpenSSH later uses a normal Win32 path.
+        let stem = name.split('.').next().unwrap_or_default().trim_end().to_ascii_uppercase();
+        if name.ends_with([' ', '.'])
+            || name.contains([':', '<', '>', '"', '|'])
+            || matches!(stem.as_str(), "AUX" | "CON" | "PRN" | "NUL" | "CONIN$" | "CONOUT$")
+            || ["COM", "LPT"].iter().any(|prefix| {
+                stem.strip_prefix(prefix).is_some_and(|n| {
+                    n.chars().count() == 1 && "123456789\u{b9}\u{b2}\u{b3}".contains(n)
+                })
+            })
+        {
+            return Err(invalid());
+        }
+    }
+    let directory = parent.join(name);
+    // A standalone config must also be usable as one literal OpenSSH Include.
+    generated_open_ssh_include_line(&directory.join("config")).map_err(|_| invalid())?;
+    match directory.symlink_metadata() {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(directory),
+        Ok(_) => Err(Failure::operation(
+            "The export destination already exists. Choose a new directory.",
+        )),
+        Err(_) => Err(invalid()),
+    }
+}
+
+fn approve(mode: Mode, input: &mut impl BufRead, output: &mut impl Write) -> Result<bool, Failure> {
+    output.flush()?;
+    if mode == Mode::DryRun {
+        writeln!(output, "Review only. No generated files were written.")?;
+        return Ok(false);
+    }
+    if mode == Mode::Interactive {
+        write!(output, "Publish this compatible set, including the listed exclusions? Type yes: ")?;
+        output.flush()?;
+        if !confirmed(input)? {
+            return Err(Failure {
+                code: 3,
+                message: "Publication declined. Generated files were not changed.".into(),
+            });
+        }
+    }
+    Ok(true)
 }
 
 fn generation_error(error: OpenSshGeneratedError) -> Failure {
@@ -353,17 +464,7 @@ fn confirmed(input: &mut impl BufRead) -> Result<bool, Failure> {
     Ok(answer.strip_suffix('\r').unwrap_or(answer) == "yes")
 }
 
-fn report(
-    output: &mut impl Write,
-    status: &OpenSshGeneratedStatus,
-    preview: &OpenSshGeneratedPreview,
-) -> Result<(), Failure> {
-    writeln!(
-        output,
-        "Destination: {:?}\nGenerated Include: {:?}",
-        preview.destination, status.include_path
-    )?;
-    writeln!(output, "{}", status.include_line)?;
+fn report(output: &mut impl Write, preview: &OpenSshGeneratedPreview) -> Result<(), Failure> {
     writeln!(output, "Compatible Logins ({}):", preview.report.entries.len())?;
     for entry in &preview.report.entries {
         writeln!(
@@ -497,8 +598,25 @@ mod tests {
             (" yes\n", false),
             ("YES\n", false),
         ] {
-            assert_eq!(confirmed(&mut io::Cursor::new(answer)).unwrap(), expected);
+            let result = approve(Mode::Interactive, &mut io::Cursor::new(answer), &mut Vec::new());
+            if expected {
+                assert!(result.unwrap());
+            } else {
+                assert_eq!(result.unwrap_err().code, 3);
+            }
         }
+        assert!(approve(Mode::Yes, &mut io::empty(), &mut Vec::new()).unwrap());
+        assert!(!approve(Mode::DryRun, &mut io::empty(), &mut Vec::new()).unwrap());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn standalone_directory_must_keep_its_meaning_outside_the_verbatim_namespace() {
+        let parent = tempfile::tempdir().unwrap();
+        for name in ["new.", "new ", "file:stream", "CON", "prn.cfg", "COM1", "lpt2.txt"] {
+            assert_eq!(export_directory(&parent.path().join(name)).unwrap_err().code, 1);
+        }
+        assert!(export_directory(&parent.path().join("config files")).is_ok());
     }
 
     #[test]
@@ -512,7 +630,7 @@ mod tests {
                 .collect(),
         )
         .unwrap();
-        let Command::Generate(options) = command else {
+        let Command::OpenSsh(options) = command else {
             panic!("generation");
         };
         assert_eq!(

@@ -43,6 +43,8 @@ Run with PowerShell 7, Docker, OpenSSH `ssh` and `ssh-keygen` available:
 ```powershell
 pwsh -NoProfile -File scripts/test-openssh-import.ps1
 pwsh -NoProfile -File scripts/test-openssh-export.ps1
+pwsh -NoProfile -File scripts/test-openssh-export.ps1 -CliHelper
+pwsh -NoProfile -File scripts/test-cli-profile-process.ps1
 ```
 
 The script starts a pinned, owned OpenSSH container with a disposable public key and reads
@@ -65,9 +67,19 @@ the user's system agent is never changed. The native OpenSSH askpass program is 
 executable itself and reads only disposable prompt input. A Host with wrong independent trust
 at the same endpoint and a Host without saved trust must both fail strict verification, including
 on the non-default fixture port. Fresh import automatically recovers private-source and public
-Agent rows; password rows explicitly select a saved password Credential. This is standard
-configuration export acceptance, not JSON/age secret export, managed Includes or native-picker
-acceptance. Successful runs remove their owned container and files; failed evidence remains local.
+Agent rows; password rows explicitly select a saved password Credential. Successful runs
+remove their owned container and files. Failed evidence remains local.
+
+With `-CliHelper`, the export check repeats those connections through both the
+generated Include and the standalone `spl export` config. Export must leave the
+active wrapper and fixture user config unchanged. Keep spaces in the export path.
+Check its absolute path with `ssh -G`, then connect from inside it using
+`ssh -F config` so the ProxyJump subprocess receives a single file argument.
+On Windows or macOS the separate profile script uses the built helper with a
+live Local store and two installed
+Personal Accounts. It verifies exact passphrases, selected inventory, read-only
+database access, refusal to replace files and continued desktop access. Package,
+JSON/age and native file-picker acceptance remain separate.
 
 `inventory::openssh::tests` covers explicit saved-Credential selection, unsupported implicit
 identities, multiple-key choice, source/inventory changes, atomic refusal, route mapping,

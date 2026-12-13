@@ -116,6 +116,24 @@ an interactive terminal must explicitly answer `yes`; noninteractive use require
 The reviewed compatible set may be partial or empty. Add the printed Include line to your
 own OpenSSH config manually. Regenerate explicitly after inventory edits.
 
+For a separate OpenSSH configuration, choose a new directory under an existing parent.
+Use the same profile, passphrase and identity options as for generation.
+
+```sh
+spl export --profile local --output ./office-ssh --dry-run
+spl export --profile local --output ./office-ssh --yes
+cd ./office-ssh
+ssh -F config <alias-from-review>
+```
+
+Review the resolved path, external sign-in requirements and exclusions first. A confirmed
+export requires at least one compatible Login. It creates `config`, `known_hosts` and any
+public Agent identity files. Keep this directory in place because the config uses absolute
+paths. Existing destinations are refused. Export leaves the active Include untouched and
+copies neither saved passwords nor private keys.
+Run SSH from inside the directory as shown. Windows OpenSSH 9.5p2 passes a full
+`-F` path containing spaces to ProxyJump's child process without quoting it.
+
 Exit status is 0 for help, version, listing, successful review or publication; 1 for
 store/unlock/verification/I/O/publication failures; 2 for invalid usage or noninteractive
 publication without `--yes`; and 3 for declined interactive confirmation or EOF.
@@ -127,7 +145,7 @@ The macOS application bundle carries `Contents/MacOS/spl`; Windows installs `spl
 `pwsh ./scripts/test-openssh-export.ps1 -CliHelper` for real OpenSSH helper acceptance.
 After building the frontend, run `pwsh -File ./scripts/test-cli-profile-process.ps1`
 on Windows or macOS. Two local TLS reference peers install independent Personal Accounts.
-The built `spl` then lists, reviews and generates configurations for those two profiles and
+The built `spl` then lists, reviews, generates and exports configurations for those profiles and
 Local, using each profile's exact passphrase and the same SQLCipher files held open by the
 desktop owner. The test verifies isolation, passphrase refusal and continued desktop use.
 The macOS fixture authorizes the exact helper on its three disposable login Keychain slots.

@@ -171,10 +171,17 @@ fn arguments(
     catalog: Option<&Path>,
     selected: Option<&Path>,
 ) -> Vec<OsString> {
-    let mut args = ["config", "generate", "--profile", profile, mode]
-        .into_iter()
-        .map(OsString::from)
-        .collect::<Vec<_>>();
+    profile_arguments(vec!["config".into(), "generate".into()], profile, mode, catalog, selected)
+}
+
+fn profile_arguments(
+    mut args: Vec<OsString>,
+    profile: &str,
+    mode: &str,
+    catalog: Option<&Path>,
+    selected: Option<&Path>,
+) -> Vec<OsString> {
+    args.extend(["--profile", profile, mode].map(OsString::from));
     for (flag, file) in [("--catalog-passphrase-file", catalog), ("--passphrase-file", selected)] {
         if let Some(file) = file {
             args.extend([OsString::from(flag), file.as_os_str().to_owned()]);
@@ -327,6 +334,42 @@ async fn actual_cli_selects_two_installed_personal_profiles_and_local_without_mu
         .iter()
         .map(|namespace| std::fs::read(&namespace.wrapper).unwrap())
         .collect::<Vec<_>>();
+    for namespace in &namespaces {
+        let destination = directory.path().join(format!("export-{}", namespace.name));
+        let export_args = |mode| {
+            profile_arguments(
+                vec!["export".into(), "--output".into(), destination.as_os_str().to_owned()],
+                &namespace.selection(),
+                mode,
+                namespace.profile.as_ref().map(|_| catalog.as_path()),
+                Some(&namespace.file),
+            )
+        };
+        for mode in ["--dry-run", "--yes"] {
+            let output = helper(&binary, directory.path(), export_args(mode), 0).await;
+            let report = String::from_utf8(output.stdout).unwrap();
+            assert!(report.contains("Compatible Logins (1):"));
+            assert!(report.contains(namespace.name));
+            assert!(!report.contains("Generated Include"));
+            for other in &namespaces {
+                if other.name != namespace.name {
+                    assert!(!report.contains(other.name), "export reviewed a foreign namespace");
+                }
+            }
+            assert_eq!(destination.exists(), mode == "--yes");
+        }
+        let config = std::fs::read_to_string(destination.join("config")).unwrap();
+        assert!(config.contains(&format!(" {}\n", namespace.name.to_ascii_lowercase())));
+        assert!(destination.join("known_hosts").is_file());
+        for other in &namespaces {
+            if other.name != namespace.name {
+                assert!(!config.to_ascii_lowercase().contains(&other.name.to_ascii_lowercase()));
+            }
+        }
+        assert_no_fixture_secrets(config.as_bytes());
+        helper(&binary, directory.path(), export_args("--yes"), 1).await;
+        assert!(std::fs::read_to_string(destination.join("config")).unwrap() == config);
+    }
     for (profile, catalog_file, selected_file, error) in [
         (namespaces[1].selection(), None, Some(namespaces[1].file.as_path()), ProfileError::Locked),
         (
@@ -377,7 +420,7 @@ async fn actual_cli_selects_two_installed_personal_profiles_and_local_without_mu
         namespace.unchanged();
         assert!(
             std::fs::read(&namespace.wrapper).unwrap() == bytes,
-            "refusal changed published output"
+            "standalone export or refusal changed published output"
         );
         let active = std::fs::read_to_string(&namespace.wrapper).unwrap();
         let id = active.lines().find_map(|line| line.strip_prefix("# Generation ")).unwrap();
