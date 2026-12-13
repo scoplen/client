@@ -82,7 +82,7 @@ pub async fn session_enqueue_download(
 /// Cancel only the queue item and execution the person selected.
 #[tauri::command]
 #[specta::specta]
-pub fn session_cancel_transfer(
+pub async fn session_cancel_transfer(
     _context: crate::profile_context::ProfileRequest,
     manager: tauri::State<'_, SessionManager>,
     session_id: String,
@@ -110,7 +110,7 @@ pub fn session_pause_transfer(
 /// Queue an explicit continuation of the retained download on its original transport.
 #[tauri::command]
 #[specta::specta]
-pub fn session_resume_transfer(
+pub async fn session_resume_transfer(
     _context: crate::profile_context::ProfileRequest,
     manager: tauri::State<'_, SessionManager>,
     session_id: String,

@@ -379,7 +379,7 @@ pub(crate) fn suggested_download_name(remote_path: &[u8]) -> String {
 /// Begin an explicit reconnect with a fresh automatic retry budget.
 #[tauri::command]
 #[specta::specta]
-pub fn session_retry_transport(
+pub async fn session_retry_transport(
     _context: crate::profile_context::ProfileRequest,
     manager: tauri::State<'_, SessionManager>,
     session_id: String,
@@ -390,7 +390,7 @@ pub fn session_retry_transport(
 /// Cancel preparation or back-off while preserving the terminal for manual retry.
 #[tauri::command]
 #[specta::specta]
-pub fn session_stop_reconnecting(
+pub async fn session_stop_reconnecting(
     _context: crate::profile_context::ProfileRequest,
     manager: tauri::State<'_, SessionManager>,
     session_id: String,
@@ -401,7 +401,7 @@ pub fn session_stop_reconnecting(
 /// Stop an unusable terminal without triggering automatic reconnect.
 #[tauri::command]
 #[specta::specta]
-pub fn session_fail_transport(
+pub async fn session_fail_transport(
     _context: crate::profile_context::ProfileRequest,
     manager: tauri::State<'_, SessionManager>,
     session_id: String,
@@ -412,7 +412,7 @@ pub fn session_fail_transport(
 /// End the complete logical session, including every timer, prompt, and transport.
 #[tauri::command]
 #[specta::specta]
-pub fn session_close_transport(
+pub async fn session_close_transport(
     _context: crate::profile_context::ProfileRequest,
     manager: tauri::State<'_, SessionManager>,
     session_id: String,

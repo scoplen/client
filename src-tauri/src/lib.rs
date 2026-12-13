@@ -425,6 +425,28 @@ pub fn run() {
 mod tests {
     use std::path::Path;
 
+    #[test]
+    fn commands_starting_transfer_workers_are_async() {
+        use crate::profile_context::ProfileRequest;
+        use crate::ssh::SessionManager;
+
+        // Synchronous commands run on the WebView thread, where starting a Tokio worker panics.
+        type Manager = tauri::State<'static, SessionManager>;
+        fn transfer<T>(
+            _: impl AsyncFnOnce(ProfileRequest, Manager, String, String, String, String) -> T,
+        ) {
+        }
+        fn transport<T>(_: impl AsyncFnOnce(ProfileRequest, Manager, String) -> T) {}
+
+        transfer(crate::session_directory_copy::session_enqueue_directory_copy);
+        transfer(crate::session_transfers::session_cancel_transfer);
+        transfer(crate::session_transfers::session_resume_transfer);
+        transport(crate::ssh::session_retry_transport);
+        transport(crate::ssh::session_stop_reconnecting);
+        transport(crate::ssh::session_fail_transport);
+        transport(crate::ssh::session_close_transport);
+    }
+
     /// The committed bindings must be exactly what the command surface
     /// generates. Run `pnpm bindings` after changing a command.
     #[test]

@@ -59,7 +59,7 @@ pub async fn session_prepare_directory_copy(
 /// Admit a reviewed new-root copy once through the existing transfer queue.
 #[tauri::command]
 #[specta::specta]
-pub fn session_enqueue_directory_copy(
+pub async fn session_enqueue_directory_copy(
     _context: crate::profile_context::ProfileRequest,
     manager: tauri::State<'_, SessionManager>,
     session_id: String,
