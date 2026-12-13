@@ -406,16 +406,19 @@ it.each(["organization", "organizationAccessRequest"] as const)(
   "preserves the complete %s source and exact target when splitting and opening another session",
   async (kind) => {
     const f = fixture();
-    shell();
+    const view = shell();
     await userEvent.click(
       screen.getByRole("button", { name: kind === "organization" ? "Start team" : "Start approved team" }),
     );
     await connect(f, 0);
     await userEvent.click(screen.getByRole("button", { name: "Split right" }));
     await connect(f, 1);
-    fireEvent.contextMenu(screen.getByRole("tab", { name: /Team host/ }), { clientX: 10, clientY: 10 });
+    const original = screen.getByRole("tab", { name: /Team host/ });
+    original.focus();
+    fireEvent.contextMenu(original, { clientX: 10, clientY: 10 });
     await userEvent.click(await screen.findByRole("menuitem", { name: "Open another session" }));
     await connect(f, 2);
+    await waitFor(() => expect(document.activeElement).toBe(panes(view.container)[2]!.terminal));
     const targets = f.matching("session_connect").map((call) => call.args.target);
     expect(targets).toEqual(
       Array.from({ length: 3 }, () => ({

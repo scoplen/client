@@ -41,6 +41,9 @@ type OpenSession = {
   sessionId?: string;
   files: WorkspaceFilesInput;
   initialFiles?: WorkspaceDirectory | null;
+  identity?: string;
+  hostId?: string;
+  justSaved?: boolean;
 };
 
 function savedTree(node: TerminalLayoutNode, sessions: OpenSession[]): WorkspaceTreeInput {
@@ -180,12 +183,13 @@ export function Shell({
     setRestoringForwards(false);
   };
 
-  const openSession = (target: SessionTarget, label: string) => {
+  const openSession = (target: SessionTarget, label: string, justSaved = false) => {
     const id = `session-${crypto.randomUUID()}`;
     workspace.restoreTab({ id, title: label }, { type: "pane", paneId: id }, id);
-    setSessions((current) => [...current, { id, target, label, files: { kind: "closed" } }]);
+    setSessions((current) => [...current, { id, target, label, justSaved, files: { kind: "closed" } }]);
     setActiveTab(id);
     setView("hosts");
+    setFocusRequest({ id });
   };
 
   const viewOutput = (output: SavedTerminalOutput) => {
@@ -553,6 +557,7 @@ export function Shell({
                         onConnect={(target) => openSession(target, target.profileId)}
                         label={session.label}
                         active={view !== "settings" && session.id === layout.activePaneId}
+                        justSaved={session.justSaved}
                         savedOutput={session.snapshot}
                         savedTerminalProfile={session.terminalProfile}
                         sessionId={session.sessionId ?? session.id}

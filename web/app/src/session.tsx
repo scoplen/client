@@ -99,12 +99,14 @@ export function SessionTerminal({
   onConnect,
   initialFiles,
   onFilesChange,
+  justSaved = false,
 }: {
   target: SessionTarget;
   label: string;
   /** One explicit Workspace Open's initial Files intent. */
   initialFiles?: WorkspaceDirectory | null;
   onFilesChange?: (files: WorkspaceFilesInput) => void;
+  justSaved?: boolean;
   /** Only the selected session may display its pending prompt. */
   active?: boolean;
   onClose: (discardOutput?: boolean) => void;
@@ -176,6 +178,7 @@ export function SessionTerminal({
   const checkpointTransport = useRef<string | null>(null);
   const checkpointSequence = useRef(0);
   const outputRevision = useRef(0);
+  const lastOutputAt = useRef<number | null>(null);
   const savedRevision = useRef(0);
   const quietWaiters = useRef(new Set<() => void>());
   const checkpointTail = useRef<Promise<void>>(Promise.resolve());
@@ -225,6 +228,9 @@ export function SessionTerminal({
   const [source, setSource] = useState<TerminalSource | null>(null);
   const [hasOutput, setHasOutput] = useState(!!savedOutput);
   const [transportPending, setTransportPending] = useState(false);
+  const [everReady, setEverReady] = useState(false);
+  const hadShell = useRef(false);
+  const [freshShell, setFreshShell] = useState(false);
   const [sessionId] = useState(() => restoredSessionId ?? crypto.randomUUID());
   const forwards = useSessionForwards(sessionId);
   const { begin: beginForwards, receive: receiveForwards, load: loadForwards } = forwards;
@@ -238,6 +244,7 @@ export function SessionTerminal({
   const currentTransport = useRef<string | null>(null);
   const [automatic, setAutomatic] = useState(false);
   const [retry, setRetry] = useState<{ attempt: number; delaySeconds: number } | null>(null);
+  const [lastSeenDuringRetry, setLastSeenDuringRetry] = useState<number | null>(null);
   const mounted = useRef(true);
   const generation = useRef(0);
   const connecting = useRef(false);
@@ -310,8 +317,10 @@ export function SessionTerminal({
               if (chunk[index] !== Number.parseInt(expected.slice(index * 2, index * 2 + 2), 16)) return;
             }
             const data = chunk.subarray(16);
-            if (data.length) outputRevision.current++;
-            if (data.length) setHasOutput(true);
+            if (data.length) {
+              lastOutputAt.current = Date.now();
+              if (outputRevision.current++ === 0) setHasOutput(true);
+            }
             onChunk(data);
             return;
           }
@@ -327,6 +336,7 @@ export function SessionTerminal({
             case "starting":
               setClipboardUnavailable(false);
               setCloseFailed(false);
+              setFreshShell(false);
               beginForwards(event.transportId);
               checkpointTransport.current = event.transportId;
               if (firstTransport.current) firstTransport.current = false;
@@ -387,6 +397,15 @@ export function SessionTerminal({
               if (currentTransport.current !== event.transportId) return;
               clearPreparation();
               setState("connected");
+              setFreshShell(hadShell.current);
+              if (hadShell.current && outputRevision.current > 0) {
+                // Reset the old shell's parser modes while retaining the normal scrollback.
+                const boundary = translate.current("session.reconnected.boundary");
+                onChunk(new TextEncoder().encode(`\x18\x1b[?1047l\x1b[!p\r\n── ${boundary} ──\r\n`));
+                outputRevision.current += 1;
+              }
+              hadShell.current = true;
+              setEverReady(true);
               setTransportPending(false);
               setAutomatic(false);
               setRetry(null);
@@ -406,6 +425,7 @@ export function SessionTerminal({
               currentTransport.current = null;
               setTransportId(null);
               setRetry({ attempt: event.attempt, delaySeconds: event.delaySeconds });
+              setLastSeenDuringRetry(lastOutputAt.current);
               setAutomatic(true);
               setState("reconnecting");
               setError(event.error);
@@ -1039,6 +1059,16 @@ export function SessionTerminal({
           }}
         />
       </header>
+      {justSaved && !everReady && (state === "closed" || state === "failed") ? (
+        <p role="status" className="mx-4 mt-0 mb-2 text-xs text-muted-foreground">
+          {t("session.savedHost")}
+        </p>
+      ) : null}
+      {freshShell && state === "connected" ? (
+        <p aria-live="polite" className="mx-4 mt-0 mb-2 text-xs text-muted-foreground">
+          {t("session.reconnected.shell")}
+        </p>
+      ) : null}
       {active && requestsOpen && state === "failed" && policyDenial && !closingView ? (
         <TeamAccessRequests
           organizationId={policyDenial.source.organizationId}
@@ -1095,7 +1125,18 @@ export function SessionTerminal({
         </div>
       ) : null}
       {automatic ? (
-        <p className="mx-4 mt-0 mb-2 text-xs text-muted-foreground">{t("session.reconnecting.newShell")}</p>
+        <p className="mx-4 mt-0 mb-2 flex flex-wrap gap-x-3 text-xs text-muted-foreground">
+          <span>{t("session.reconnecting.newShell")}</span>
+          {lastSeenDuringRetry !== null ? (
+            <span>
+              {t("session.reconnecting.lastOutput", {
+                time: new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "medium" }).format(
+                  lastSeenDuringRetry,
+                ),
+              })}
+            </span>
+          ) : null}
+        </p>
       ) : null}
       {clipboardUnavailable ? (
         <div className="mx-4 mb-2 flex flex-wrap items-center gap-2">

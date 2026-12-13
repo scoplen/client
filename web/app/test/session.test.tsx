@@ -865,6 +865,25 @@ it("starts Files at home on a replacement transport and ignores old directory re
   expect(screen.queryByRole("button", { name: "Download old.bin" })).toBeNull();
 });
 
+it("shows a boundary between the old output and a replacement shell", async () => {
+  const f = fixture();
+  const view = render(sessionView());
+  const c = await connect(f);
+  await c.ready();
+  await c.output("original output");
+  await c.emit({ kind: "retrying", attempt: 1, delaySeconds: 1, error: "Network connection lost" });
+  expect(screen.getByText(/Last output received/)).toBeTruthy();
+  const next = await c.start(true);
+  await next.ready();
+  await c.output("stale output");
+  await next.output("new prompt");
+  const terminal = view.container.querySelector<ScoplenTerminalElement>("scoplen-terminal")!;
+  const output = new TextDecoder().decode(terminal.getOutput());
+  expect(output).toMatch(/original output[\s\S]*── New remote shell ──\r\nnew prompt$/);
+  expect(output).not.toContain("stale output");
+  expect(f.matching("session_input")).toHaveLength(0);
+});
+
 it("retains a Rust-owned transfer when Files hides and a transport is replaced", async () => {
   const f = fixture();
   const oldHome = f.delay("session_list_files");
@@ -1487,7 +1506,9 @@ it.each(["closed", "failed"] as const)(
     await userEvent.click(screen.getByRole("button", { name: "Trust and connect" }));
     await second.ready();
     await second.output("second");
-    expect(new TextDecoder().decode(terminal.getOutput())).toBe("first session\r\nsecond");
+    expect(new TextDecoder().decode(terminal.getOutput())).toMatch(
+      /^first session\r\n[\s\S]*── New remote shell ──\r\nsecond$/,
+    );
     await terminal.send(new Uint8Array([13]));
     expect(f.matching("session_input").at(-1)?.args).toMatchObject({
       sessionId: c.sessionId,
