@@ -1183,6 +1183,7 @@ async fn prompts_reject_wrong_kind_stale_duplicate_and_cross_attempt_responses()
 
 fn context() -> PreparationContext {
     PreparationContext {
+        revision: None,
         terminal_profile: None,
         environment: None,
         authentication: None,

@@ -481,6 +481,8 @@ function Screen({
               id: "gallery-api-01",
               label: "prod-api-01 · deploy",
               identity: "deploy@10.0.1.24:22",
+              revision: "l-1",
+              hostId: "h-api-1",
               target: { kind: "personal", profileId: "l-1" },
               tab: 1,
               pane: 1,

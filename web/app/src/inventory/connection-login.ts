@@ -13,11 +13,17 @@ export function loginTitle(login: Pick<HostConnectionLogin, "name" | "username">
 }
 
 export function reviewedLogin(details: HostDetails | null, shownHost: HostSummary, shownLogin: HostConnectionLogin) {
-  if (details?.id !== shownHost.id || details.address !== shownHost.address || details.port !== shownHost.port)
+  if (
+    details?.id !== shownHost.id ||
+    details.name !== shownHost.name ||
+    details.address !== shownHost.address ||
+    details.port !== shownHost.port
+  )
     return null;
   if (!details.logins.some((login) => login.id === shownLogin.id)) return null;
   const login = details.connectionLogins.find((candidate) => candidate.id === shownLogin.id);
   return login &&
+    login.revision === shownLogin.revision &&
     login.username === shownLogin.username &&
     login.name === shownLogin.name &&
     login.routeId === shownLogin.routeId &&

@@ -48,6 +48,8 @@ type OpenSession = {
   files: WorkspaceFilesInput;
   initialFiles?: WorkspaceDirectory | null;
   identity?: string;
+  revision?: string;
+  reviewedRevision?: string;
   hostId?: string;
   justSaved?: boolean;
 };
@@ -230,10 +232,13 @@ export function Shell({
     setRestoringForwards(false);
   };
 
-  const openSession = (target: SessionTarget, label: string, justSaved = false) => {
+  const openSession = (target: SessionTarget, label: string, justSaved = false, reviewedRevision?: string) => {
     const id = `session-${crypto.randomUUID()}`;
     workspace.restoreTab({ id, title: label }, { type: "pane", paneId: id }, id);
-    setSessions((current) => [...current, { id, target, label, justSaved, files: { kind: "closed" } }]);
+    setSessions((current) => [
+      ...current,
+      { id, target, label, justSaved, reviewedRevision, files: { kind: "closed" } },
+    ]);
     setActiveTab(id);
     setView("hosts");
     setFocusRequest({ id });
@@ -412,6 +417,7 @@ export function Shell({
             target: session.target,
             label: session.label,
             identity: session.identity,
+            revision: session.revision,
             hostId: session.hostId,
             state: states[session.id]?.state,
             tab,
@@ -476,9 +482,9 @@ export function Shell({
                 selectPane(id, true);
                 if (files) fileOpeners.current.get(id)?.();
               }}
-              onConnect={(target, label) => {
+              onConnect={(target, label, revision) => {
                 setPaletteOpen(false);
-                openSession(target, label);
+                openSession(target, label, false, revision);
               }}
               onReview={(target) => {
                 setPaletteOpen(false);
@@ -693,6 +699,7 @@ export function Shell({
                         label={session.label}
                         active={view !== "settings" && session.id === layout.activePaneId}
                         justSaved={session.justSaved}
+                        reviewedRevision={session.reviewedRevision}
                         comparisonPeers={availablePeers}
                         onComparisonPeer={(peer) =>
                           setComparisonPeers((current) => {
@@ -754,12 +761,15 @@ export function Shell({
                         onStateChange={(state, live) =>
                           setStates((current) => ({ ...current, [session.id]: { state, live } }))
                         }
-                        onLabelChange={(label, identity, hostId) =>
+                        onLabelChange={(label, identity, hostId, revision) =>
                           setSessions((current) =>
                             current.map((pane) =>
                               pane.id === session.id &&
-                              (pane.label !== label || pane.identity !== identity || pane.hostId !== hostId)
-                                ? { ...pane, label, identity, hostId }
+                              (pane.label !== label ||
+                                pane.identity !== identity ||
+                                pane.hostId !== hostId ||
+                                pane.revision !== revision)
+                                ? { ...pane, label, identity, hostId, revision }
                                 : pane,
                             ),
                           )

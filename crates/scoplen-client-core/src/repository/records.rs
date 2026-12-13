@@ -117,7 +117,7 @@ impl Change for HostChange {
 // --- AccessProfile (2) ---
 
 /// How a login reaches its host.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum RouteChoice {
     /// Directly.
     Direct,
@@ -367,7 +367,7 @@ pub fn credential_secret(
 // --- Route (4) ---
 
 /// How a route reaches a host (`04` §4.5 field 2).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum RouteKind {
     /// Through jump hosts, in order (logins of the hops).
     Jump { hops: Vec<Uuid> },

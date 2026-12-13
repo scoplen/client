@@ -185,6 +185,8 @@ pub struct HostSummary {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct HostConnectionLogin {
+    /// Process-local review revision, including credential references and jump identities.
+    pub revision: String,
     /// Access profile identifier.
     pub id: String,
     /// Optional user-supplied Login label.
@@ -2009,6 +2011,7 @@ impl Inventory {
         let hosts = self.host_records()?;
         let profiles = self.profiles()?;
         let routes = self.routes()?;
+        let hops = hop_revisions(&hosts, &profiles, &routes);
         let recent = if matches!(source, HostSource::Recent) {
             self.recent_hosts(&profiles)?
         } else {
@@ -2019,6 +2022,7 @@ impl Inventory {
             profiles_by_host.entry(profile.host).or_default().push(profile);
         }
         let query = query.trim().to_lowercase();
+        let terms = query.split_whitespace().collect::<Vec<_>>();
         let group = match &source {
             HostSource::Group { id } => {
                 Some(parse_id(id.as_str()).map_err(|_| failed("the group identifier is invalid"))?)
@@ -2038,26 +2042,33 @@ impl Inventory {
             .filter_map(|host| {
                 let profiles = profiles_by_host.get(&host.meta.id).map_or(&[][..], Vec::as_slice);
                 if query.is_empty() {
-                    return Some(summary(&host, profiles, &routes, &[]));
+                    return Some(summary(&host, profiles, &routes, &[], &hops));
                 }
                 let name = host.name.to_lowercase();
                 let address = host.address.to_lowercase();
-                let matches = profiles
-                    .iter()
-                    .copied()
-                    .filter(|profile| login_matches(profile, &query, &name, &address, host.port))
-                    .collect::<Vec<_>>();
-                (!matches.is_empty()
-                    || name.contains(&query)
-                    || address.contains(&query)
-                    || host.tags.iter().any(|(key, value)| {
-                        let key = key.to_lowercase();
-                        let value = value.to_lowercase();
-                        key.contains(&query)
-                            || value.contains(&query)
-                            || format!("{key}:{value}").contains(&query)
-                    }))
-                .then(|| summary(&host, profiles, &routes, &matches))
+                let mut matches = Vec::new();
+                for term in &terms {
+                    let eligible =
+                        |p: &&AccessProfile| login_matches(p, term, &name, &address, host.port);
+                    if profiles.iter().any(eligible) {
+                        if matches.is_empty() {
+                            matches.extend(profiles.iter().copied().filter(eligible));
+                        } else {
+                            matches.retain(eligible);
+                            if matches.is_empty() {
+                                return None;
+                            }
+                        }
+                    } else if !(name.contains(term)
+                        || address.contains(term)
+                        || host.tags.iter().any(|(key, value)| {
+                            format!("{key}:{value}").to_lowercase().contains(term)
+                        }))
+                    {
+                        return None;
+                    }
+                }
+                Some(summary(&host, profiles, &routes, &matches, &hops))
             })
             .collect::<Vec<_>>();
         summaries.sort_by(|left, right| {
@@ -2381,9 +2392,14 @@ impl Inventory {
         let profiles = self.profiles()?;
         let routes = self.routes()?;
         let credentials = self.credentials()?;
+        let hops = if routes.iter().any(|r| matches!(r.kind, RouteKind::Jump { .. })) {
+            hop_revisions(&self.host_records()?, &profiles, &routes)
+        } else {
+            HashMap::new()
+        };
         let profiles =
             profiles.iter().filter(|profile| profile.host == host_uuid).collect::<Vec<_>>();
-        let summary = summary(&host, &profiles, &routes, &[]);
+        let summary = summary(&host, &profiles, &routes, &[], &hops);
         let mut logins = profiles
             .iter()
             .map(|profile| LoginSummary {
@@ -3236,11 +3252,30 @@ fn login_matches(
         || profile.name.as_ref().is_some_and(|name| name.to_lowercase().contains(query))
 }
 
+fn hop_revisions(
+    hosts: &[Host],
+    profiles: &[AccessProfile],
+    routes: &[Route],
+) -> HashMap<Uuid, u64> {
+    if !routes.iter().any(|r| matches!(r.kind, RouteKind::Jump { .. })) {
+        return HashMap::new();
+    }
+    let hosts = hosts.iter().map(|host| (host.meta.id, host)).collect::<HashMap<_, _>>();
+    profiles
+        .iter()
+        .filter_map(|profile| {
+            let host = hosts.get(&profile.host)?;
+            Some((profile.meta.id, crate::connection::login_revision(host, profile, None)))
+        })
+        .collect()
+}
+
 fn summary(
     host: &Host,
     profiles: &[&AccessProfile],
     routes: &[Route],
     matches: &[&AccessProfile],
+    hops: &HashMap<Uuid, u64>,
 ) -> HostSummary {
     let default = host
         .default_profile
@@ -3250,6 +3285,17 @@ fn summary(
     let mut connection_logins = candidates
         .iter()
         .map(|profile| HostConnectionLogin {
+            revision: {
+                let route = routes.iter().find(|r| profile.route == RouteChoice::Route(r.meta.id));
+                let ids: &[Uuid] = match route.map(|r| &r.kind) {
+                    Some(RouteKind::Jump { hops }) => hops,
+                    _ => &[],
+                };
+                crate::connection::path_revision(
+                    crate::connection::login_revision(host, profile, route),
+                    ids.iter().map(|id| hops.get(id).copied().unwrap_or_default()),
+                )
+            },
             id: id(profile.meta.id),
             name: profile.name.clone(),
             username: profile.username.clone(),
@@ -3667,6 +3713,11 @@ mod tests {
         let filtered = search("deploy");
         assert_eq!(filtered[0].connection_logins.len(), 2);
         assert!(filtered[0].connection_logins.iter().all(|candidate| candidate.username != "root"));
+        assert_eq!(search("deployment  api.ex")[0].connection_logins[0].id, deploy.id);
+        assert_eq!(search("部署  backup")[0].connection_logins[0].id, automation.id);
+        assert!(search("root backup").is_empty());
+        assert!(search("deployment backup").is_empty());
+        assert_eq!(search("deploy api.example:22").len(), 0);
         inventory.delete_access_profile(deploy.id).unwrap();
         assert_eq!(search("deploy")[0].connection_logins[0].id, automation.id);
     }

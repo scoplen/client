@@ -51,8 +51,9 @@ pub fn session_reserve_transport(
     manager: tauri::State<'_, SessionManager>,
     session_id: String,
     pty: bool,
+    reviewed_revision: Option<String>,
 ) -> Result<(), String> {
-    manager.reserve(&session_id, pty)
+    manager.reserve_reviewed(&session_id, pty, reviewed_revision)
 }
 
 /// A one-time response to the current attempt's preparation prompt.

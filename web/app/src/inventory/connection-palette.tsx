@@ -16,6 +16,7 @@ export interface PalettePane {
   label: string;
   identity?: string;
   hostId?: string;
+  revision?: string;
   tab: number;
   pane: number;
   state?: SessionState;
@@ -33,6 +34,16 @@ function matches(text: string, query: string) {
   return text.toLowerCase().includes(query.toLowerCase());
 }
 
+function exactHosts(hosts: HostSummary[], target: QuickConnectTarget) {
+  return hosts.flatMap((host) => {
+    if (host.port !== (target.port ?? 22) || host.address.toLowerCase() !== target.address.toLowerCase()) return [];
+    const connectionLogins = host.connectionLogins.filter(
+      (login) => target.username === null || login.username === target.username,
+    );
+    return connectionLogins.length ? [{ ...host, connectionLogins }] : [];
+  });
+}
+
 export function ConnectionPalette({
   panes,
   finalFocus,
@@ -46,7 +57,7 @@ export function ConnectionPalette({
   finalFocus: () => HTMLElement | false;
   onDismiss: () => void;
   onFocusPane: (id: string, files: boolean) => void;
-  onConnect: (target: SessionTarget, label: string) => void;
+  onConnect: (target: SessionTarget, label: string, revision: string) => void;
   onReview: (target: QuickConnectTarget) => void;
   onTunnels: () => void;
 }) {
@@ -54,21 +65,29 @@ export function ConnectionPalette({
   const api = useInventory();
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
-  const live = useRef(false);
+  const live = useRef<typeof api | null>(null);
   const pending = useRef(false);
   const [query, setQuery] = useState("");
+  const [reviewed, setReviewed] = useState<{ target: QuickConnectTarget; logins: Map<string, string> }>();
   const [cursor, setCursor] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [unsafePaste, setUnsafePaste] = useState(false);
   const [revision, setRevision] = useState(0);
   const trimmed = query.trim();
-  const command = /^ssh(?:\s|$)/.test(trimmed);
-  const hosts = useLoad(() => api.hosts({ kind: "all" }, trimmed), `${revision}|${trimmed}`);
+  const command = !reviewed && /^ssh(?:\s|$)/.test(trimmed);
+  const search = reviewed?.target.address ?? trimmed;
+  const hosts = useLoad(
+    () =>
+      command || unsafePaste
+        ? Promise.resolve({ status: "ok" as const, data: [] })
+        : api.hosts({ kind: "all" }, search),
+    JSON.stringify([revision, search, command, unsafePaste, !!reviewed]),
+  );
   useLayoutEffect(() => {
-    live.current = true;
+    live.current = api;
     return () => {
-      live.current = false;
+      live.current = null;
     };
   }, [api]);
 
@@ -80,7 +99,7 @@ export function ConnectionPalette({
     try {
       await task();
     } catch {
-      if (live.current) setError(failure);
+      if (live.current === api) setError(failure);
     } finally {
       pending.current = false;
       if (live.current) setBusy(false);
@@ -91,7 +110,7 @@ export function ConnectionPalette({
     void act(
       async () => {
         const result = await api.host(host.id);
-        if (!live.current) return;
+        if (live.current !== api) return;
         if (result.status === "error") {
           setError(t("hosts.connect.failed", { name: host.name }));
           return;
@@ -103,7 +122,11 @@ export function ConnectionPalette({
           setError(t("hosts.connect.unavailable", { name: host.name }));
           return;
         }
-        onConnect({ kind: "personal", profileId: login.id }, `${host.name} · ${login.name ?? login.username}`);
+        onConnect(
+          { kind: "personal", profileId: login.id },
+          `${host.name} · ${login.name ?? login.username}`,
+          login.revision,
+        );
       },
       t("hosts.connect.failed", { name: host.name }),
     );
@@ -111,27 +134,23 @@ export function ConnectionPalette({
   const review = () =>
     void act(async () => {
       const result = await api.parseQuickConnect(query);
-      if (!live.current) return;
+      if (live.current !== api) return;
       if (result.status === "error") {
         setError(t(`quick.error.${result.error satisfies QuickConnectError}`));
         return;
       }
       const target = result.data;
       const lookup = await api.hosts({ kind: "all" }, target.address);
-      if (!live.current) return;
+      if (live.current !== api) return;
       if (lookup.status === "error") throw new Error("inventory unavailable");
-      if (
-        lookup.data.some(
-          (host) =>
-            [host.name, host.address].some((name) => name.toLowerCase() === target.address.toLowerCase()) &&
-            host.port === (target.port ?? 22) &&
-            (!target.username || host.connectionLogins.some((login) => login.username === target.username)),
-        )
-      ) {
-        const endpoint = target.username
-          ? sshEndpoint(target.address, target.port ?? 22, target.username, !!target.port)
-          : target.address;
-        setQuery(endpoint);
+      const candidates = exactHosts(lookup.data, target);
+      if (candidates.length) {
+        setReviewed({
+          target,
+          logins: new Map(
+            candidates.flatMap((host) => host.connectionLogins.map((login) => [login.id, login.revision] as const)),
+          ),
+        });
         setCursor(null);
         window.requestAnimationFrame(() => input.current?.focus());
         return;
@@ -139,34 +158,57 @@ export function ConnectionPalette({
       onReview(target);
     }, t("quick.error.unavailable"));
 
-  const matchingHosts = hosts.state === "ready" && !command && !unsafePaste ? hosts.data : [];
-  const matchedLogins = new Set(matchingHosts.flatMap((host) => host.connectionLogins.map((login) => login.id)));
+  const results = hosts.state === "ready" && !command && !unsafePaste ? hosts.data : [];
+  const matchingHosts = reviewed ? exactHosts(results, reviewed.target) : results;
+  const matchedLogins = new Map(
+    matchingHosts.flatMap((host) => host.connectionLogins.map((login) => [login.id, { host, login }] as const)),
+  );
   const filteredHosts = new Set(matchingHosts.filter((host) => host.loginMatch).map((host) => host.id));
   const matchingPanes =
     command || unsafePaste
       ? []
-      : panes.filter(
-          (pane) =>
-            !trimmed ||
-            (pane.target.kind === "personal" && matchedLogins.has(pane.target.profileId)) ||
-            ((!pane.hostId || !filteredHosts.has(pane.hostId)) &&
-              matches(`${pane.label} ${pane.identity ?? ""}`, trimmed)),
-        );
+      : panes.filter((pane) => {
+          if (!trimmed) return true;
+          const candidate = pane.target.kind === "personal" && matchedLogins.get(pane.target.profileId);
+          if (candidate) {
+            const { host, login } = candidate;
+            if (!reviewed && !pane.identity) return true;
+            return (
+              pane.hostId === host.id &&
+              pane.revision === login.revision &&
+              pane.identity === sshEndpoint(host.address, host.port, login.username, true)
+            );
+          }
+          if (reviewed) return false;
+          if (trimmed.includes("@")) return pane.identity === trimmed;
+          return (
+            (!pane.hostId || !filteredHosts.has(pane.hostId)) &&
+            matches(`${pane.label} ${pane.identity ?? ""}`, trimmed)
+          );
+        });
   const liveLogins = new Set(
     matchingPanes
       .filter((pane) => pane.target.kind === "personal" && pane.state === "connected")
       .map((pane) => pane.target.profileId),
   );
-  const returns: Choice[] = matchingPanes.map((pane) => ({
-    id: `pane-${pane.id}`,
-    action: t(pane.state === "connected" ? "palette.return" : "palette.offline"),
-    title: pane.identity ?? pane.label,
-    detail: `${t("palette.location", { tab: pane.tab, pane: pane.pane })} · ${pane.state ? t(`frame.state.${pane.state}`) : pane.label}`,
-    run: () => onFocusPane(pane.id, false),
-  }));
+  const returns: Choice[] = matchingPanes.map((pane) => {
+    const candidate = pane.target.kind === "personal" && matchedLogins.get(pane.target.profileId);
+    const detail = [
+      t("palette.location", { tab: pane.tab, pane: pane.pane }),
+      pane.state ? t(`frame.state.${pane.state}`) : pane.label,
+    ];
+    if (candidate && pane.revision === candidate.login.revision) detail.push(routeText(t, candidate.login.route));
+    return {
+      id: `pane-${pane.id}`,
+      action: t(pane.state === "connected" ? "palette.return" : "palette.offline"),
+      title: pane.identity ?? pane.label,
+      detail: detail.join(" · "),
+      run: () => onFocusPane(pane.id, false),
+    };
+  });
   const saved: Choice[] = matchingHosts.flatMap((host) =>
     host.connectionLogins.map((login) => ({
-      id: `login-${login.id}`,
+      id: `login-${login.id}-${login.revision}`,
       action: t(liveLogins.has(login.id) ? "palette.new" : "session.connect"),
       title: `${host.name} · ${loginTitle(login)}`,
       detail: `${sshEndpoint(host.address, host.port, login.username, true)} · ${routeText(t, login.route)}`,
@@ -183,30 +225,34 @@ export function ConnectionPalette({
       run: () => onFocusPane(pane.id, true),
     }));
   const tunnelLabel = t("tunnels.title");
-  const choices = [...returns, ...saved.slice(0, Math.max(12, 36 - returns.length)), ...files];
-  if (!unsafePaste && trimmed && (command || (!trimmed.includes(" ") && !saved.length && !matchingPanes.length))) {
+  const choices = [...returns, ...(reviewed ? saved : saved.slice(0, Math.max(12, 36 - returns.length))), ...files];
+  if (
+    !reviewed &&
+    !unsafePaste &&
+    trimmed &&
+    (command || (!trimmed.includes(" ") && !saved.length && !matchingPanes.length))
+  ) {
     choices.push({ id: "review", action: t("quick.review"), title: trimmed });
   }
-  if (!unsafePaste && !command && (!trimmed || matches(tunnelLabel, trimmed))) {
+  if (!reviewed && !unsafePaste && !command && (!trimmed || matches(tunnelLabel, trimmed))) {
     choices.push({ id: "tunnels", action: tunnelLabel, title: "", run: onTunnels });
   }
   const exactOpenTerminal =
-    matchingPanes.length === 1 &&
-    matchingPanes[0]?.state === "connected" &&
-    matchingPanes[0].identity?.toLowerCase() === trimmed.toLowerCase();
-  const selected =
-    choices.find((choice) => choice.id === cursor) ??
-    (!trimmed || (hosts.state !== "ready" && !exactOpenTerminal)
-      ? undefined
-      : returns.length === 1
-        ? returns[0]
-        : returns.length > 1
-          ? undefined
-          : saved.length === 1
-            ? saved[0]
-            : saved.length === 0
-              ? choices.find((choice) => choice.id === "review")
-              : undefined);
+    matchingPanes.length === 1 && matchingPanes[0]?.state === "connected" && matchingPanes[0].identity === trimmed;
+  const changed =
+    reviewed &&
+    (reviewed.logins.size !== matchedLogins.size ||
+      Array.from(matchedLogins).some(([key, { login }]) => reviewed.logins.get(key) !== login.revision));
+  const defaultChoice = () => {
+    if (!trimmed || changed || saved.length > 1 || returns.length > 1) return;
+    if (!command && hosts.state !== "ready" && !exactOpenTerminal) return;
+    if (returns.length) {
+      if (saved.length && !Array.from(matchedLogins.keys()).some((id) => liveLogins.has(id))) return;
+      return returns[0];
+    }
+    return saved[0] ?? choices.find((choice) => choice.id === "review");
+  };
+  const selected = cursor ? choices.find((choice) => choice.id === cursor) : defaultChoice();
 
   return (
     <Dialog
@@ -221,7 +267,8 @@ export function ConnectionPalette({
     >
       <div
         onKeyDown={(event) => {
-          if (event.nativeEvent.isComposing || event.keyCode === 229 || busy) return;
+          if (event.nativeEvent.isComposing || event.keyCode === 229 || busy || (event.key === "Enter" && event.repeat))
+            return;
           if (event.key === "Enter" && event.target === input.current && selected) {
             event.preventDefault();
             (selected.run ?? review)();
@@ -264,6 +311,7 @@ export function ConnectionPalette({
           onChange={(event) => {
             if (pending.current) return;
             setQuery(event.target.value);
+            setReviewed(undefined);
             setCursor(null);
             setUnsafePaste(false);
             setError("");

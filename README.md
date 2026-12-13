@@ -403,11 +403,15 @@ are available without waiting for a welcome message or prompt.
 
 Choose **Find or connect** in the title bar, or press Ctrl+Shift+P on Windows or
 Command+Shift+P on macOS. Search the current profile by host, address or login.
+Combine terms such as `deploy sg-web-02` or `prod singapore`. Login terms must
+match the same saved login. When you review an SSH command, the host address,
+port (22 unless specified) and any supplied username must match exactly.
 **Switch to terminal** focuses the exact tab and pane. **Open another terminal**
 starts a new shell after checking the saved login again. Choose an explicit result
 when several panes or logins match. Escape returns focus to the previous control.
 The tab menu's **Open another session** moves keyboard focus into the new terminal.
-In Hosts, the context menu connects with the identity shown in the filtered result.
+In Hosts, the context menu lists all eligible logins with their routes. If the
+login, its credential reference or a jump changes before connection, select it again.
 
 Select an absolute path in terminal output to preview it, copy it, or locate it in
 Files on the active connection. The file row offers Download and Open in local editor.

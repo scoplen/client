@@ -24,6 +24,7 @@ fn ready_manager() -> (SessionManager, Uuid, mpsc::Receiver<FileCommand>) {
             file: None,
             ready: true,
             context: Some(PreparationContext {
+                revision: None,
                 terminal_profile: None,
                 environment: None,
                 authentication: None,

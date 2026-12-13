@@ -116,6 +116,7 @@ fn ready(
         file: None,
         ready: true,
         context: Some(PreparationContext {
+            revision: None,
             terminal_profile: None,
             environment: None,
             authentication: None,

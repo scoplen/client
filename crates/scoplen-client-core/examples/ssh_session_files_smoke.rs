@@ -105,6 +105,7 @@ async fn run_two_hosts(args: &[String]) -> Result<(), Box<dyn std::error::Error>
         store.clone(),
         "left",
         &matched[0].id,
+        &matched[0].revision,
         left_ready,
         Some(output),
     );
@@ -113,6 +114,7 @@ async fn run_two_hosts(args: &[String]) -> Result<(), Box<dyn std::error::Error>
         store.clone(),
         "right",
         &right.logins[0].id,
+        &right.summary.connection_logins[0].revision,
         right_ready,
         None,
     );
@@ -180,10 +182,11 @@ async fn file_fixture_session(
     store: Arc<Store>,
     id: &str,
     login: &str,
+    revision: &str,
     ready: mpsc::Sender<String>,
     output: Option<mpsc::UnboundedSender<Vec<u8>>>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    manager.reserve(id, true)?;
+    manager.reserve_reviewed(id, true, Some(revision.into()))?;
     Box::pin(manager.run(
         id,
         login,

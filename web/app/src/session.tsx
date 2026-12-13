@@ -108,6 +108,7 @@ export function SessionTerminal({
   onFilesChange,
   registerFiles,
   justSaved = false,
+  reviewedRevision,
   comparisonPeers = [],
   onComparisonPeer,
 }: {
@@ -118,6 +119,7 @@ export function SessionTerminal({
   onFilesChange?: (files: WorkspaceFilesInput) => void;
   registerFiles?: (open: () => void) => () => void;
   justSaved?: boolean;
+  reviewedRevision?: string;
   comparisonPeers?: ComparisonPeer[];
   onComparisonPeer?: (peer: ComparisonPeer | null) => void;
   /** Only the selected session may display its pending prompt. */
@@ -142,7 +144,7 @@ export function SessionTerminal({
   /** Told whenever the connection state changes, so the window can show it on the tab. */
   onStateChange?: (state: SessionState, live?: LiveTerminal) => void;
   /** Current target label resolved through ordinary Login preparation. */
-  onLabelChange?: (label: string, identity: string, hostId: string) => void;
+  onLabelChange?: (label: string, identity: string, hostId: string, revision?: string) => void;
   /** Opens the terminal color settings. */
   onOpenColors?: () => void;
 }) {
@@ -411,6 +413,7 @@ export function SessionTerminal({
                     true,
                   ),
                   preparation.context.hostId,
+                  preparation.context.revision ?? undefined,
                 );
               }
               if (preparation.kind === "verified") {
@@ -514,7 +517,7 @@ export function SessionTerminal({
           }
         });
         void commands
-          .sessionReserveTransport(sessionId, true)
+          .sessionReserveTransport(sessionId, true, reviewedRevision ?? null)
           .then((reservation) => {
             if (reservation.status === "error") return reservation;
             if (
@@ -567,7 +570,16 @@ export function SessionTerminal({
         return { unsubscribe: stop };
       },
     });
-  }, [connectionTarget, sessionId, commands, beginForwards, receiveForwards, loadForwards, changeFilesOpen]);
+  }, [
+    connectionTarget,
+    sessionId,
+    reviewedRevision,
+    commands,
+    beginForwards,
+    receiveForwards,
+    loadForwards,
+    changeFilesOpen,
+  ]);
 
   const inputSink = useMemo<TerminalSink>(
     () => ({

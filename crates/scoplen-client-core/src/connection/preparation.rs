@@ -53,6 +53,9 @@ pub struct AuthenticationPrompt {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct PreparationContext {
+    /// Process-local revision of the saved login and its resolved route.
+    #[specta(optional)]
+    pub revision: Option<String>,
     /// Exact local terminal appearance name selected by this Login.
     pub terminal_profile: Option<String>,
     /// The explicit Host environment tag, when configured.
@@ -531,6 +534,7 @@ pub(crate) fn resolve_target_preparation_plan(
         transport_route(&plan).map_err(|error| error.to_string())?;
         validate_credential(&plan.credential).map_err(|error| error.to_string())?;
         let context = PreparationContext {
+            revision: None,
             terminal_profile: profile.terminal_profile.clone(),
             environment: host.tags.get("env").filter(|value| !value.trim().is_empty()).cloned(),
             authentication: Some(CredentialLabelKind::Certificate),
@@ -574,9 +578,10 @@ impl Drop for ConnectionStack {
 }
 
 fn resolve_steps(store: &Store, target_id: Uuid) -> Result<Vec<Step>, String> {
-    let (target, credential) =
+    let (target, credential, revision) =
         resolve_identified_connection_plan(store, target_id).map_err(|e| e.to_string())?;
     let mut plans = Vec::new();
+    let mut hop_revisions = Vec::new();
     if let ConnectionRoute::Jump { hops } = &target.route {
         if hops.is_empty() {
             return Err("the jump route has no Logins; edit the route before connecting".into());
@@ -584,8 +589,9 @@ fn resolve_steps(store: &Store, target_id: Uuid) -> Result<Vec<Step>, String> {
         let mut profiles = HashSet::from([target.profile_id]);
         let mut hosts = HashSet::from([target.host_id]);
         for id in hops {
-            let (plan, credential) = resolve_identified_connection_plan(store, *id)
-                .map_err(|e| format!("jump Login could not be resolved: {e}"))?;
+            let (plan, credential, hop_revision) =
+                resolve_identified_connection_plan(store, *id)
+                    .map_err(|e| format!("jump Login could not be resolved: {e}"))?;
             if !profiles.insert(plan.profile_id) || !hosts.insert(plan.host_id) {
                 return Err("the jump route repeats a Login or Host, or returns to the target; edit the route before connecting".into());
             }
@@ -593,6 +599,7 @@ fn resolve_steps(store: &Store, target_id: Uuid) -> Result<Vec<Step>, String> {
                 return Err("a jump Login has its own non-Direct route; select Direct on each jump Login before connecting".into());
             }
             plans.push((plan, credential));
+            hop_revisions.push(hop_revision);
         }
         let mut target = target;
         target.route = ConnectionRoute::Direct;
@@ -601,6 +608,7 @@ fn resolve_steps(store: &Store, target_id: Uuid) -> Result<Vec<Step>, String> {
         plans.push((target, credential));
     }
     let total = u32::try_from(plans.len()).map_err(|_| "the jump route is too large")?;
+    let revision = super::path_revision(revision, hop_revisions.into_iter());
     let mut steps = Vec::with_capacity(plans.len());
     for (index, (plan, credential)) in plans.into_iter().enumerate() {
         transport_route(&plan).map_err(|e| e.to_string())?;
@@ -621,6 +629,7 @@ fn resolve_steps(store: &Store, target_id: Uuid) -> Result<Vec<Step>, String> {
             None
         };
         let context = PreparationContext {
+            revision: (index as u32 + 1 == total).then(|| revision.clone()),
             terminal_profile: profile.terminal_profile.clone(),
             environment: host.tags.get("env").filter(|value| !value.trim().is_empty()).cloned(),
             authentication: Some(match &plan.credential {

@@ -574,8 +574,13 @@ it("reports the current target Login label without replacing its ordinary sessio
   const c = await connect(f);
   await c.prepare(verified(1));
   expect(onLabelChange).not.toHaveBeenCalled();
-  await c.prepare(verified(3));
-  expect(onLabelChange).toHaveBeenLastCalledWith("Host 3 · Login 3", "ops@jump3.example:2222", context(3).hostId);
+  await c.prepare({ ...verified(3), context: { ...context(3), revision: "current-route" } });
+  expect(onLabelChange).toHaveBeenLastCalledWith(
+    "Host 3 · Login 3",
+    "ops@jump3.example:2222",
+    context(3).hostId,
+    "current-route",
+  );
   view.rerender(sessionView("en", true, undefined, undefined, { onLabelChange, label: "Host 3 · Login 3" }));
   expect(screen.getByRole("heading", { name: "Host 3 · Login 3" })).toBeTruthy();
   expect(f.matching("session_reserve_transport")).toHaveLength(1);

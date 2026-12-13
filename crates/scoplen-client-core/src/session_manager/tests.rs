@@ -12,6 +12,97 @@ fn store() -> (tempfile::TempDir, Arc<Store>) {
 }
 
 #[tokio::test]
+async fn rejected_reviewed_login_never_reaches_a_transport_or_authentication_prompt() {
+    use crate::inventory::{RouteDefinition, RouteInput};
+    use crate::repository::{
+        AccessProfile, AccessProfileChange, Edit, Host, HostChange, Repository, RouteChoice,
+    };
+
+    let (_dir, store) = store();
+    let inventory = Inventory::new(store.clone());
+    let add = |address: &str| {
+        inventory
+            .add_host(NewHost {
+                address: address.into(),
+                name: None,
+                port: None,
+                username: "ops".into(),
+                sign_in: SignIn::KeyboardInteractive,
+            })
+            .unwrap()
+    };
+    let target = add("target.test");
+    let jump = add("jump.test");
+    let other = add("other.test");
+    let route = |login: &str| RouteInput {
+        name: "gateway".into(),
+        definition: RouteDefinition::Jump { hops: vec![login.to_owned()] },
+    };
+    let saved = inventory.create_route(route(&jump.logins[0].id)).unwrap();
+    let id = Uuid::parse_str(&target.logins[0].id).unwrap();
+    let profiles = Repository::<AccessProfile>::new(&store);
+    profiles
+        .update(
+            id,
+            AccessProfileChange {
+                route: Some(RouteChoice::Route(Uuid::parse_str(&saved.id).unwrap())),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let review = || {
+        let host = inventory.host(target.summary.id.clone()).unwrap().unwrap();
+        let revision = host.summary.connection_logins[0].revision.clone();
+        let plan = crate::connection::preparation::resolve_preparation_plan(&store, id).unwrap();
+        assert_eq!(plan.target_context().revision.as_ref(), Some(&revision));
+        revision
+    };
+    let original = review();
+    Repository::<Host>::new(&store)
+        .update(
+            Uuid::parse_str(&jump.summary.id).unwrap(),
+            HostChange { address: Some("updated.test".into()), ..Default::default() },
+        )
+        .unwrap();
+    let moved = review();
+    assert_ne!(original, moved);
+    inventory.update_route(saved.id, route(&other.logins[0].id)).unwrap();
+    let rerouted = review();
+    assert_ne!(moved, rerouted);
+    profiles
+        .update(
+            id,
+            AccessProfileChange {
+                credential: Edit::Set(
+                    Uuid::parse_str(&jump.logins[0].credential.as_ref().unwrap().id).unwrap(),
+                ),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_ne!(rerouted, review());
+    let manager = SessionManager::default();
+    manager.reserve_reviewed("review", true, Some(rerouted)).unwrap();
+    let result = manager
+        .run(
+            "review",
+            &target.logins[0].id,
+            None,
+            true,
+            store,
+            |event| match event {
+                SessionEvent::Starting { .. } => Ok(()),
+                SessionEvent::Failed { error, .. } => Err(error),
+                _ => panic!("stale review reached connection preparation"),
+            },
+            |_, _| panic!("stale result must never connect"),
+            |_, _| {},
+        )
+        .await;
+    assert!(result.unwrap_err().contains("login or route changed"));
+}
+
+#[tokio::test]
 async fn personal_configuration_failure_keeps_its_accepted_attempt_in_history() {
     let (_dir, store) = store();
     let inventory = Inventory::new(store.clone());

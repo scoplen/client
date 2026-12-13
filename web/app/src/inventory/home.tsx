@@ -49,7 +49,7 @@ export function HostsHome({
 }: {
   /** Whether the logins, keys, and routes editors are offered. */
   manage?: boolean;
-  onConnect?: (target: SessionTarget, label: string, justSaved?: boolean) => void;
+  onConnect?: (target: SessionTarget, label: string, justSaved?: boolean, reviewedRevision?: string) => void;
   onViewOutput?: (output: import("../ipc/bindings").SavedTerminalOutput) => void;
   activeTerminals?: ReadonlyMap<Id, ActiveTerminal>;
   initialSection?: ManageSection | null;
@@ -195,7 +195,12 @@ export function HostsHome({
       setToast({ message: t("hosts.connect.unavailable", { name: host.name }), retryHost });
       return;
     }
-    onConnect?.({ kind: "personal", profileId: login.id }, `${outcome.data!.name} · ${login.name ?? login.username}`);
+    onConnect?.(
+      { kind: "personal", profileId: login.id },
+      `${outcome.data!.name} · ${login.name ?? login.username}`,
+      false,
+      login.revision,
+    );
   };
 
   const onListKeyDown = (event: KeyboardEvent) => {
@@ -877,10 +882,11 @@ function HostRow({
         onSelect();
         menu(event, [
           ...(onConnect
-            ? logins.map((login) => ({
-                label: host.loginMatch
-                  ? t("hosts.connect.as", { login: loginTitle(login), route: routeText(t, login.route) })
-                  : t("session.connect"),
+            ? host.connectionLogins.map((login) => ({
+                label:
+                  host.loginMatch || host.connectionLogins.length > 1
+                    ? t("hosts.connect.as", { login: loginTitle(login), route: routeText(t, login.route) })
+                    : t("session.connect"),
                 icon: <Plug className="size-4" />,
                 onSelect: () => onConnect(login),
               }))

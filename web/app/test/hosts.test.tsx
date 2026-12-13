@@ -55,7 +55,7 @@ describe("the host list", () => {
       status: "error",
       error: { kind: "failed", reference: "lookup-123" },
     });
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Connect" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: /Connect as deploy/ }));
     expect(await screen.findByText(/Could not prepare a connection to prod-api-01/)).toHaveProperty(
       "textContent",
       expect.stringContaining(
@@ -66,7 +66,12 @@ describe("the host list", () => {
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(host.mock.calls).toEqual([[hosts[0]!.id], [hosts[0]!.id]]);
     await waitFor(() =>
-      expect(onConnect).toHaveBeenCalledWith({ kind: "personal", profileId: "l-1" }, "prod-api-01 · deploy"),
+      expect(onConnect).toHaveBeenCalledWith(
+        { kind: "personal", profileId: "l-1" },
+        "prod-api-01 · deploy",
+        false,
+        "l-1",
+      ),
     );
   });
 
@@ -81,7 +86,7 @@ describe("the host list", () => {
       status: "ok",
       data: missing === "missing host" ? null : { ...host, logins: [] },
     });
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Connect" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: /Connect as deploy/ }));
     expect(await screen.findByText(/prod-api-01 or its login is no longer available/)).toBeTruthy();
     expect(onConnect).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
@@ -96,7 +101,7 @@ describe("the host list", () => {
     await openHostMenu("prod-api-01", "主机列表");
     vi.spyOn(api, "host").mockRejectedValueOnce(new Error("internal details"));
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("menuitem", { name: "连接" }));
+    await user.click(await screen.findByRole("menuitem", { name: /以 deploy 登录/ }));
     expect(await screen.findByText("无法准备连接 prod-api-01，没有发起连接。")).toBeTruthy();
     expect(screen.queryByText(/internal details/)).toBeNull();
     expect(onConnect).not.toHaveBeenCalled();
@@ -118,11 +123,11 @@ describe("the host list", () => {
           resolveFirst = resolve;
         }),
     );
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Connect" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: /Connect as deploy/ }));
     await openHostMenu("prod-db-01");
     await userEvent.click(await screen.findByRole("menuitem", { name: "Connect" }));
     await waitFor(() =>
-      expect(onConnect).toHaveBeenCalledWith({ kind: "personal", profileId: "l-3" }, "prod-db-01 · dba"),
+      expect(onConnect).toHaveBeenCalledWith({ kind: "personal", profileId: "l-3" }, "prod-db-01 · dba", false, "l-3"),
     );
     await act(async () => resolveFirst({ status: "ok", data: sampleHosts()[0]! }));
     expect(onConnect).toHaveBeenCalledTimes(1);
@@ -141,7 +146,7 @@ describe("the host list", () => {
           resolveFirst = resolve;
         }),
     );
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Connect" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: /Connect as deploy/ }));
     unmount();
     await act(async () => resolveFirst({ status: "ok", data: sampleHosts()[0]! }));
     expect(onConnect).not.toHaveBeenCalled();
@@ -392,6 +397,22 @@ describe("the host list", () => {
     expect(await screen.findByText("7 hosts")).toBeTruthy();
   });
 
+  it("offers all logins for a host match and rejects an edited route or credential reference", async () => {
+    const api = sampleInventory(sampleHosts());
+    const onConnect = vi.fn();
+    show(api, "en", onConnect);
+    await userEvent.type(await screen.findByRole("searchbox", { name: "Search hosts" }), "prod-api-01");
+    await screen.findByRole("list", { name: "Hosts" });
+    await openHostMenu("prod-api-01");
+    expect(await screen.findByRole("menuitem", { name: /Connect as deploy/ })).toBeTruthy();
+    const current = sampleHosts()[0]!;
+    current.connectionLogins[1]!.revision = "modified";
+    vi.spyOn(api, "host").mockResolvedValueOnce({ status: "ok", data: current });
+    await userEvent.click(await screen.findByRole("menuitem", { name: /Connect as Break glass/ }));
+    expect(await screen.findByText(/prod-api-01 or its login is no longer available/)).toBeTruthy();
+    expect(onConnect).not.toHaveBeenCalled();
+  });
+
   it("connects a searched non-default login and refreshes a removed match without falling back", async () => {
     const api = sampleInventory(sampleHosts());
     const onConnect = vi.fn();
@@ -402,7 +423,12 @@ describe("the host list", () => {
     await openHostMenu("prod-api-01");
     await userEvent.click(await screen.findByRole("menuitem", { name: /Connect as Break glass \(root\)/ }));
     await waitFor(() =>
-      expect(onConnect).toHaveBeenCalledWith({ kind: "personal", profileId: "l-1b" }, "prod-api-01 · Break glass"),
+      expect(onConnect).toHaveBeenCalledWith(
+        { kind: "personal", profileId: "l-1b" },
+        "prod-api-01 · Break glass",
+        false,
+        "l-1b",
+      ),
     );
 
     await openHostMenu("prod-api-01");

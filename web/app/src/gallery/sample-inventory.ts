@@ -217,6 +217,7 @@ function host(
       .sort((a, b) => Number(b === primary) - Number(a === primary))
       .map((login) => ({
         id: login.id,
+        revision: login.id,
         name: login.name,
         username: login.username,
         routeId: routeIdForLabel(login.route),
@@ -513,19 +514,24 @@ export function sampleInventory(
 
   const matches = (h: HostDetails, query: string) => {
     if (!query) return h;
-    const q = query.toLowerCase();
-    const logins = h.connectionLogins.filter((login) =>
-      (q.includes("@")
-        ? [`${login.username}@${h.name}:${h.port}`, `${login.username}@${h.address}:${h.port}`]
-        : [login.name ?? "", login.username]
-      ).some((field) => field.toLowerCase().includes(q)),
-    );
-    if (logins.length) return { ...h, connectionLogins: logins, loginMatch: true };
-    return [h.name, h.address, ...Object.entries(h.tags).map(([k, v]) => `${k}:${v}`)].some((field) =>
-      field.toLowerCase().includes(q),
-    )
-      ? h
-      : null;
+    const fields = [h.name, h.address, ...Object.entries(h.tags).map(([k, v]) => `${k}:${v}`)];
+    let logins = h.connectionLogins;
+    for (const q of query.toLowerCase().split(/\s+/)) {
+      const matched = h.connectionLogins.filter((login) =>
+        q.includes("@")
+          ? [h.name, h.address].some((value) =>
+              [`${login.username}@${value}`, `${login.username}@${value}:${h.port}`].some(
+                (endpoint) => endpoint.toLowerCase() === q,
+              ),
+            )
+          : [login.name ?? "", login.username].some((field) => field.toLowerCase().includes(q)),
+      );
+      if (matched.length) {
+        logins = logins.filter((login) => matched.includes(login));
+        if (!logins.length) return null;
+      } else if (!fields.some((field) => field.toLowerCase().includes(q))) return null;
+    }
+    return logins === h.connectionLogins ? h : { ...h, connectionLogins: logins, loginMatch: true };
   };
   const inSource = (h: HostDetails, source: HostSource) =>
     source.kind === "all" ||

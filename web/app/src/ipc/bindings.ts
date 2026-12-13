@@ -142,7 +142,7 @@ export function makeCommands(__TAURI_INVOKE: typeof import("@tauri-apps/api/core
 	/**  Reply to the current session-owned, one-use preparation prompt. */
 	sessionRespond: (sessionId: string, transportId: string, promptId: string, intent: SessionPreparationIntent) => typedError<null, string>(__TAURI_INVOKE("session_respond", { sessionId, transportId, promptId, intent })),
 	/**  Reserve a logical session before starting its cancellable manager task. */
-	sessionReserveTransport: (sessionId: string, pty: boolean) => typedError<null, string>(__TAURI_INVOKE("session_reserve_transport", { sessionId, pty })),
+	sessionReserveTransport: (sessionId: string, pty: boolean, reviewedRevision: string | null) => typedError<null, string>(__TAURI_INVOKE("session_reserve_transport", { sessionId, pty, reviewedRevision })),
 	/**  Own one logical terminal until tab closure. Ended terminals await manual retry. */
 	sessionConnect: (target: SessionTarget, command: string | null, pty: boolean, sessionId: string, messages: Channel<SessionEvent | ArrayBuffer>) => typedError<null, string>(__TAURI_INVOKE("session_connect", { target, command, pty, sessionId, messages })),
 	/**  Route one bounded input frame to the exact ready transport. */
@@ -1361,6 +1361,8 @@ export type GroupSummary = {
 
 /**  The exact saved identity behind a search result. */
 export type HostConnectionLogin = {
+	/**  Process-local review revision, including credential references and jump identities. */
+	revision: string,
 	/**  Access profile identifier. */
 	id: string,
 	/**  Optional user-supplied Login label. */
@@ -2447,6 +2449,8 @@ export type PortableArchiveError =
 
 /**  Safe identity shown on every progress event and prompt. */
 export type PreparationContext = {
+	/**  Process-local revision of the saved login and its resolved route. */
+	revision?: string | null,
 	/**  Exact local terminal appearance name selected by this Login. */
 	terminalProfile: string | null,
 	/**  The explicit Host environment tag, when configured. */

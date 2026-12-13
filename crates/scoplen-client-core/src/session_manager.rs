@@ -333,6 +333,7 @@ impl Drop for FileRequestGuard<'_> {
 
 struct SessionEntry {
     pty: bool,
+    reviewed_revision: Option<String>,
     phase: Phase,
     intent: watch::Sender<Intent>,
     receiver: Option<watch::Receiver<Intent>>,
@@ -566,12 +567,23 @@ impl SessionManager {
 
     /// Reserve a logical session before acknowledging it to the renderer.
     pub fn reserve(&self, session_id: &str, pty: bool) -> Result<(), String> {
+        self.reserve_reviewed(session_id, pty, None)
+    }
+
+    /// Bind a reviewed inventory choice to the plans used for this session.
+    pub fn reserve_reviewed(
+        &self,
+        session_id: &str,
+        pty: bool,
+        reviewed_revision: Option<String>,
+    ) -> Result<(), String> {
         if session_id.trim().is_empty() || session_id.len() > 128 {
             return Err("session identifier must contain 1-128 bytes".into());
         }
         let mut sessions = self.sessions.lock().map_err(|_| "session manager is unavailable")?;
         if let Some(entry) = sessions.get_mut(session_id) {
             if entry.phase == Phase::Ended && entry.receiver.is_some() && entry.pty == pty {
+                entry.reviewed_revision = reviewed_revision;
                 entry.phase = Phase::Reserved;
                 return Ok(());
             }
@@ -582,6 +594,7 @@ impl SessionManager {
             session_id.into(),
             SessionEntry {
                 pty,
+                reviewed_revision,
                 phase: Phase::Reserved,
                 intent,
                 receiver: Some(receiver),
@@ -1866,7 +1879,7 @@ impl SessionManager {
             )
         }
         .map_err(|error| AttemptError::Local(error.to_string()))?;
-        {
+        let reviewed_revision = {
             let mut sessions = self
                 .sessions
                 .lock()
@@ -1882,7 +1895,8 @@ impl SessionManager {
                     sequence: 0,
                 });
             }
-        }
+            entry.reviewed_revision.clone()
+        };
         let history_id = history.id().to_owned();
         history_changed(&history_id, HistoryChange::Opened);
         let finish_history = || {
@@ -1906,6 +1920,13 @@ impl SessionManager {
             Some(plan) => plan,
             None => resolve_target_preparation_plan(store, personal, target)?,
         };
+        if let Some(expected) = reviewed_revision
+            && plan.target_context().revision.as_ref() != Some(&expected)
+        {
+            return Err(AttemptError::Local(
+                "The login or route changed. Choose the login again in Hosts.".into(),
+            ));
+        }
         let attached_selection =
             if matches!(target, SessionTarget::Personal { .. }) && command.is_none() {
                 Some(

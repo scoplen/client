@@ -440,13 +440,47 @@ pub fn resolve_connection_plan(
     store: &Store,
     profile_id: Uuid,
 ) -> Result<ConnectionPlan, ConnectionPlanError> {
-    resolve_identified_connection_plan(store, profile_id).map(|(plan, _)| plan)
+    resolve_identified_connection_plan(store, profile_id).map(|(plan, _, _)| plan)
+}
+
+// A process-local equality check for reviewed inventory, never an authorization
+// token. Keep credential references and proxy commands out of the renderer.
+pub(crate) fn login_revision(
+    host: &crate::repository::Host,
+    profile: &AccessProfile,
+    route: Option<&Route>,
+) -> u64 {
+    use std::hash::{BuildHasher, RandomState};
+    static HASHER: std::sync::LazyLock<RandomState> = std::sync::LazyLock::new(RandomState::new);
+    HASHER.hash_one((
+        host.meta.id,
+        &host.name,
+        &host.address,
+        host.port,
+        profile.meta.id,
+        &profile.name,
+        &profile.username,
+        profile.credential,
+        profile.agent_forwarding,
+        profile.route,
+        route.map(|r| (&r.name, &r.kind)),
+    ))
+}
+
+pub(crate) fn path_revision(target: u64, hops: impl Iterator<Item = u64>) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut path = std::collections::hash_map::DefaultHasher::new();
+    target.hash(&mut path);
+    for hop in hops {
+        hop.hash(&mut path);
+    }
+    format!("{:016x}", path.finish())
 }
 
 pub(crate) fn resolve_identified_connection_plan(
     store: &Store,
     profile_id: Uuid,
-) -> Result<(ConnectionPlan, Uuid), ConnectionPlanError> {
+) -> Result<(ConnectionPlan, Uuid, u64), ConnectionPlanError> {
     let profiles = Repository::<AccessProfile>::new(store).list().map_err(store_error)?;
     let profile = profiles
         .into_iter()
@@ -479,14 +513,17 @@ pub(crate) fn resolve_identified_connection_plan(
             .next()
             .ok_or(ConnectionPlanError::CredentialUnavailable)?,
     };
-    let route = match profile.route {
-        RouteChoice::Direct => ConnectionRoute::Direct,
+    let (route, revision) = match profile.route {
+        RouteChoice::Direct => (ConnectionRoute::Direct, login_revision(&host, &profile, None)),
         RouteChoice::Route(route_id) => {
             let route = Repository::<Route>::new(store)
                 .get(route_id)
                 .map_err(store_error)?
                 .ok_or(ConnectionPlanError::RouteNotFound)?;
-            resolve_route(store, &route, &credentials)?
+            (
+                resolve_route(store, &route, &credentials)?,
+                login_revision(&host, &profile, Some(&route)),
+            )
         }
     };
     Ok((
@@ -500,6 +537,7 @@ pub(crate) fn resolve_identified_connection_plan(
             credential: credential.0,
         },
         credential.1,
+        revision,
     ))
 }
 
