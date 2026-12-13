@@ -671,8 +671,10 @@ agent public keys are written. Neither passwords nor private keys are exported.
 An empty preview still shows the complete report but cannot be saved. Native
 picker cancellation retains the review; changed inventory or key sources require
 refresh before saving. Success retains the report and shows the actual directory,
-counts, config path and a command example using an exported alias. The user quotes
-the path for their shell. Feedback receives focus so it remains visible above a
+counts, config path and a command example using an exported alias. On Windows the
+result displays ordinary drive or UNC paths with native separators. Run `ssh -F config`
+inside the export folder to avoid ProxyJump splitting paths containing spaces.
+Feedback receives focus so it remains visible above a
 long report. An unreadable save response directs the user to inspect the chosen
 parent directory before another explicit export. This standard export does not implement
 the separate encrypted Scoplen export, generated-config management, or helper

@@ -1439,7 +1439,7 @@ export const en = {
   "export.title": "Review OpenSSH export",
   "export.close": "Close export",
   "export.scope":
-    "This preview covers the current profile's entire Personal inventory, including hosts outside your current search or group.",
+    "This preview covers the current profile's entire inventory, including hosts outside your current search or group.",
   "export.files":
     "Choose a parent folder to write config and known_hosts into a new scoplen-openssh-… folder. Existing files are not replaced.",
   "export.secrets":
@@ -1473,7 +1473,7 @@ export const en = {
   "export.saved":
     "Exported {count, plural, one {# SSH entry} other {# SSH entries}} in {files, plural, one {# file} other {# files}}.",
   "export.use":
-    "Use the command below, replacing <config> with the config file path shown, quoted for your shell. You can also include this file from your SSH configuration. It references the exported known_hosts.",
+    "Open a terminal in the export folder and run the command below. You can also include this config in your SSH configuration. Keep the folder in place so OpenSSH can find known_hosts.",
   "export.config": "Config file: {path}",
   "export.done": "Done",
   "export.error.preview": "The export preview could not be prepared. Refresh to try again.",

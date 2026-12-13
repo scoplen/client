@@ -43,7 +43,7 @@ public Agent sidecars retain their ordinary import behavior.
 In Settings > Data > Import and export, choose Export OpenSSH to review all Logins in the current Local or Personal profile,
 including rows outside the active search or group filter. Compatible Direct and explicit
 Direct-hop Jump Logins produce standard `config` and `known_hosts` files in a fresh
-`scoplen-openssh-<timestamp>` child of the selected folder. Use `ssh -F <export>/config <alias>`.
+`scoplen-openssh-<timestamp>` child of the selected folder. Run `ssh -F config <alias>` from that directory.
 Stable aliases and Host/Login comments identify each block. Existing files are never overwritten.
 
 Password blocks ask for the password in external OpenSSH; saved passwords are never included.

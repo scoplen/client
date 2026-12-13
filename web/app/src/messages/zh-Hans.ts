@@ -1261,7 +1261,7 @@ export const zhHans: Messages = {
   "import.error.identityNotFound": "无法读取身份文件：{path}。请检查源文件路径，再刷新预览。",
   "export.title": "检查 OpenSSH 导出",
   "export.close": "关闭导出",
-  "export.scope": "此预览包含当前配置的完整个人清单，也包含当前搜索或分组之外的主机。",
+  "export.scope": "此预览包含当前配置的完整清单，也包含当前搜索或分组之外的主机。",
   "export.files": "选择上级目录后，会在新建的 scoplen-openssh-… 文件夹中写入 config 和 known_hosts，不会替换已有文件。",
   "export.secrets": "不会复制密码或私钥。软件密钥仅引用你选择的匹配文件；使用系统代理的条目只导出公钥。",
   "export.summary": "SSH 条目：{count} · 跳过：{skipped} · 信任记录：{trust}",
@@ -1287,7 +1287,7 @@ export const zhHans: Messages = {
   "export.cancelled": "已取消目录选择，没有写入导出。此预览仍可继续使用。",
   "export.saved": "已将 {count} 个 SSH 条目导出到 {files} 个文件。",
   "export.use":
-    "使用下方命令，将 <config> 替换为显示的配置文件路径，并按所用终端的要求加引号。也可从你自己的 SSH 配置中包含此文件，其中已引用导出的 known_hosts。",
+    "在导出目录中打开终端，运行下方命令。也可以在自己的 SSH 配置中引入此文件。请保留原目录位置，以便 OpenSSH 找到 known_hosts。",
   "export.config": "配置文件：{path}",
   "export.done": "完成",
   "export.error.preview": "无法准备导出预览，请刷新后重试。",

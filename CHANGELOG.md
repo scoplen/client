@@ -4,6 +4,12 @@ All notable changes to the Scoplen desktop client are recorded here.
 
 ## Unreleased
 
+- Keep a newer OpenSSH Include when another process publishes during desktop review.
+  Refresh the preview before confirming Generate or Clear again. Run the standalone
+  export command example from the exported directory to support Jump routes on Windows
+  when the directory name contains spaces. Show copyable Windows paths and describe
+  the current profile consistently for both Local and Personal.
+
 - Export compatible Local or Personal Logins to a fresh OpenSSH directory with
   `spl export`. Review the aliases, sign-in requirements and excluded rows before
   writing. Existing files and the active Include stay unchanged. Saved passwords

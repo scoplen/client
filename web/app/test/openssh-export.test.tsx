@@ -108,7 +108,7 @@ describe("OpenSSH export", () => {
     const api = setup();
     const dialog = await open(api);
     expect(api.previewOpenSshExport).toHaveBeenCalledWith();
-    expect(within(dialog).getByText(/entire Personal inventory/)).toBeTruthy();
+    expect(within(dialog).getByText(/current profile's entire inventory/)).toBeTruthy();
     expect(within(dialog).getByText(/Passwords and private keys are not copied/)).toBeTruthy();
     expect(within(dialog).getByText("SSH entries: 3 · Skipped: 3 · Trust records: 2")).toBeTruthy();
     expect(within(dialog).getByText("admin@storage.example.test:2222")).toBeTruthy();
@@ -157,12 +157,26 @@ describe("OpenSSH export", () => {
     expect(await within(dialog).findByText("Exported 3 SSH entries in 3 files.")).toBeTruthy();
     expect(within(dialog).getByText(folder)).toBeTruthy();
     expect(within(dialog).getByText(`Config file: ${folder}/config`)).toBeTruthy();
-    expect(within(dialog).getByText("ssh -F <config> scoplen-storage")).toBeTruthy();
+    expect(within(dialog).getByText(/Open a terminal in the export folder/)).toBeTruthy();
+    expect(within(dialog).getByText("ssh -F config scoplen-storage")).toBeTruthy();
     expect(document.activeElement?.textContent).toContain("Exported 3 SSH entries");
     expect(within(dialog).getByText("Legacy server · operator")).toBeTruthy();
     expect(api.exportOpenSshConfig).toHaveBeenCalledTimes(2);
     await userEvent.click(within(dialog).getByRole("button", { name: "Done" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it.each([
+    ["\\\\?\\C:\\OpenSSH export\\host", "C:\\OpenSSH export\\host"],
+    ["\\\\?\\UNC\\server\\share\\host", "\\\\server\\share\\host"],
+  ])("shows a usable Windows path after exporting to %s", async (directory, display) => {
+    const api = setup();
+    vi.mocked(api.exportOpenSshConfig).mockResolvedValue({ status: "ok", data: { directory, hosts: 3, files: 3 } });
+    const dialog = await open(api);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Choose folder and export…" }));
+    expect(await within(dialog).findByText(display)).toBeTruthy();
+    expect(within(dialog).getByText("Config file: " + display + "\\config")).toBeTruthy();
+    expect(within(dialog).queryByText(/Choose a parent folder/)).toBeNull();
   });
 
   it("chooses a matching external key and saves the recomputed native preview", async () => {
@@ -293,7 +307,7 @@ describe("OpenSSH export", () => {
   it("renders Chinese and passes its language to the native destination picker", async () => {
     const api = setup();
     const dialog = await open(api, "zh-Hans");
-    expect(within(dialog).getByText(/完整个人清单/)).toBeTruthy();
+    expect(within(dialog).getByText(/当前配置的完整清单/)).toBeTruthy();
     await userEvent.click(within(dialog).getByRole("button", { name: "选择目录并导出…" }));
     expect(await within(dialog).findByText("已将 3 个 SSH 条目导出到 3 个文件。")).toBeTruthy();
     expect(api.exportOpenSshConfig).toHaveBeenCalledWith(preview(), "zh-Hans");

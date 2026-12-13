@@ -10,6 +10,13 @@ import {
   type OpenSshExportResult,
 } from "./api";
 
+function exportPaths(path: string) {
+  // Rust canonicalizes Windows destinations in the verbatim namespace.
+  const directory = path.replace(/^\\\\\?\\UNC\\/i, "\\\\").replace(/^\\\\\?\\(?=[a-z]:\\)/i, "");
+  const windows = directory.startsWith("\\\\") || /^[a-z]:\\/i.test(directory);
+  return { directory, config: directory + (windows ? "\\config" : "/config") };
+}
+
 export function OpenSshExportDialog({ initial, onClose }: { initial: OpenSshExportPreview; onClose: () => void }) {
   const api = useInventory();
   const { t, locale } = useI18n();
@@ -20,6 +27,7 @@ export function OpenSshExportDialog({ initial, onClose }: { initial: OpenSshExpo
   const [error, setError] = useState<string | null>(null);
   const [cancelled, setCancelled] = useState(false);
   const [saved, setSaved] = useState<OpenSshExportResult | null>(null);
+  const paths = saved && exportPaths(saved.directory);
   const feedback = useRef<HTMLDivElement>(null);
   const refreshButton = useRef<HTMLButtonElement>(null);
   const restoreFocus = useRef(false);
@@ -134,15 +142,13 @@ export function OpenSshExportDialog({ initial, onClose }: { initial: OpenSshExpo
       <div className="space-y-5 text-sm">
         {saved || cancelled || error ? (
           <div ref={feedback} tabIndex={-1} className="space-y-2 outline-none">
-            {saved ? (
+            {saved && paths ? (
               <div role="status" className="space-y-2">
                 <p className="m-0 font-medium">{t("export.saved", { count: saved.hosts, files: saved.files })}</p>
-                <p className="m-0 break-all font-mono text-xs">{saved.directory}</p>
+                <p className="m-0 break-all font-mono text-xs select-all">{paths.directory}</p>
                 <p className="m-0 text-muted-foreground">{t("export.use")}</p>
-                <p className="m-0 break-all font-mono text-xs">
-                  {t("export.config", { path: `${saved.directory}/config` })}
-                </p>
-                <p className="m-0 break-all font-mono text-xs">{`ssh -F <config> ${preview.entries[0]!.alias}`}</p>
+                <p className="m-0 break-all font-mono text-xs">{t("export.config", { path: paths.config })}</p>
+                <p className="m-0 font-mono text-xs wrap-anywhere select-all">{`ssh -F config ${preview.entries[0]!.alias}`}</p>
               </div>
             ) : null}
             {cancelled ? (
@@ -159,7 +165,7 @@ export function OpenSshExportDialog({ initial, onClose }: { initial: OpenSshExpo
         ) : null}
         <div className="space-y-2">
           <p className="m-0">{t("export.scope")}</p>
-          <p className="m-0 text-muted-foreground">{t("export.files")}</p>
+          {!saved ? <p className="m-0 text-muted-foreground">{t("export.files")}</p> : null}
           <p className="m-0 text-muted-foreground">{t("export.secrets")}</p>
           <p className="m-0 font-medium">
             {t("export.summary", {
