@@ -2396,6 +2396,10 @@ export type PortableArchiveError =
 export type PreparationContext = {
 	/**  Exact local terminal appearance name selected by this Login. */
 	terminalProfile: string | null,
+	/**  The explicit Host environment tag, when configured. */
+	environment?: string | null,
+	/**  The resolved credential kind without identifiers or key material. */
+	authentication?: CredentialLabelKind | null,
 	/**  Explicit Organization source; absent only for Local or Personal inventory. */
 	source: TeamSshSource | null,
 	/**  Login identifier. */

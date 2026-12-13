@@ -117,6 +117,8 @@ fn ready(
         ready: true,
         context: Some(PreparationContext {
             terminal_profile: None,
+            environment: None,
+            authentication: None,
             source,
             profile_id: Uuid::now_v7().to_string(),
             host_id: Uuid::now_v7().to_string(),

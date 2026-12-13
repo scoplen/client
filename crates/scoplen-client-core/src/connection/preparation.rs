@@ -28,6 +28,7 @@ use super::{
     resolve_identified_connection_plan, transport_route, validate_credential,
 };
 use super::{SessionTarget, team::TeamConnectionSnapshot};
+use crate::inventory::CredentialLabelKind;
 use crate::personal_server::{PersonalServer, TeamSshError, TeamSshSource};
 use crate::repository::{
     AccessProfile, Change, Edit, Host, Provenance, Record, RecordError, Repository, TrustRecord,
@@ -54,6 +55,12 @@ pub struct AuthenticationPrompt {
 pub struct PreparationContext {
     /// Exact local terminal appearance name selected by this Login.
     pub terminal_profile: Option<String>,
+    /// The explicit Host environment tag, when configured.
+    #[specta(optional)]
+    pub environment: Option<String>,
+    /// The resolved credential kind without identifiers or key material.
+    #[specta(optional)]
+    pub authentication: Option<CredentialLabelKind>,
     /// Explicit Organization source; absent only for Local or Personal inventory.
     pub source: Option<TeamSshSource>,
     /// Login identifier.
@@ -525,6 +532,8 @@ pub(crate) fn resolve_target_preparation_plan(
         validate_credential(&plan.credential).map_err(|error| error.to_string())?;
         let context = PreparationContext {
             terminal_profile: profile.terminal_profile.clone(),
+            environment: host.tags.get("env").filter(|value| !value.trim().is_empty()).cloned(),
+            authentication: Some(CredentialLabelKind::Certificate),
             source: Some(source.clone()),
             profile_id: plan.profile_id.to_string(),
             host_id: plan.host_id.to_string(),
@@ -613,6 +622,18 @@ fn resolve_steps(store: &Store, target_id: Uuid) -> Result<Vec<Step>, String> {
         };
         let context = PreparationContext {
             terminal_profile: profile.terminal_profile.clone(),
+            environment: host.tags.get("env").filter(|value| !value.trim().is_empty()).cloned(),
+            authentication: Some(match &plan.credential {
+                CredentialMaterial::KeyboardInteractive => CredentialLabelKind::KeyboardInteractive,
+                CredentialMaterial::Password(_) => CredentialLabelKind::Password,
+                CredentialMaterial::PrivateKey(_) => CredentialLabelKind::Key,
+                CredentialMaterial::Agent { .. } => CredentialLabelKind::Agent,
+                CredentialMaterial::SecurityKey { .. } => CredentialLabelKind::SecurityKey,
+                CredentialMaterial::DeviceKey { .. } => CredentialLabelKind::DeviceKey,
+                CredentialMaterial::External { .. } => CredentialLabelKind::External,
+                CredentialMaterial::Certificate { .. }
+                | CredentialMaterial::OrganizationCertificate => CredentialLabelKind::Certificate,
+            }),
             source: None,
             profile_id: plan.profile_id.to_string(),
             host_id: plan.host_id.to_string(),

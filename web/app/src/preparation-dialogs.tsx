@@ -341,6 +341,11 @@ export function HopIdentity({ context }: { context: PreparationContext }) {
       <p className="m-0 break-all font-mono select-text">
         {context.username}@{endpoint}
       </p>
+      {context.authentication ? (
+        <p className="m-0 text-muted-foreground">
+          {t("session.authentication", { method: t(`objects.credential.kind.${context.authentication}`) })}
+        </p>
+      ) : null}
     </div>
   );
 }

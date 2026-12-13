@@ -610,6 +610,7 @@ export const zhHans: Messages = {
   "frame.state.failed": "连接失败",
   "session.route.hop": "跳板主机",
   "session.route.target": "目标主机",
+  "session.authentication": "认证方式 · {method}",
   "session.connect": "连接",
   "session.connecting": "正在连接",
   "session.verifying": "正在验证主机密钥",

@@ -711,6 +711,7 @@ export const en = {
   "frame.state.failed": "Failed",
   "session.route.hop": "Jump host",
   "session.route.target": "Target host",
+  "session.authentication": "Authentication · {method}",
   "session.connect": "Connect",
   "session.connecting": "Connecting",
   "session.verifying": "Verifying host key",
