@@ -2,7 +2,7 @@
 //! Thin native password sign-in intents over independent Device admission.
 
 use crate::{
-    account_registration::{RegistrationIntent, operation, wait_idle},
+    account_registration::{RegistrationIntent, operation},
     profile_context::{NativeProfiles, ProfileRequest, ProfileSnapshot},
 };
 use scoplen_client_core::personal_server::{
@@ -200,7 +200,6 @@ pub async fn install_password_sign_in_profile(
     let local_passphrase = local_passphrase.map(|value| SecretVec::new(value.into_bytes()));
     let run = profiles.register_operation(ticket.clone())?;
     let switch = profiles.begin_switch(&app, &generation, Some(&ticket))?;
-    wait_idle(&app, profiles.inner().clone()).await?;
     run.check()?;
     let source = switch.catalog.current().map_err(|_| "profileChanged")?;
     app.state::<PersonalServer>()

@@ -436,38 +436,7 @@ pub async fn discard_registration_preparation(
     .map_err(|_| "storage")?
 }
 
-pub(crate) async fn drain(
-    app: &tauri::AppHandle,
-    profiles: Arc<NativeProfiles>,
-) -> Result<(), String> {
-    app.state::<crate::ssh::SessionManager>().close_all()?;
-    app.state::<crate::forwards::ForwardManager>()
-        .stop_all()
-        .await
-        .map_err(|_| "tunnelShutdown")?;
-    tauri::async_runtime::spawn_blocking(move || profiles.wait_drained())
-        .await
-        .map_err(|_| "profileUnavailable")?
-}
-
-// After begin_switch no new requests can enter. Drain outstanding commands before
-// inspecting sessions so a racing connection cannot be silently interrupted.
-pub(crate) async fn wait_idle(
-    app: &tauri::AppHandle,
-    profiles: Arc<NativeProfiles>,
-) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || profiles.wait_drained())
-        .await
-        .map_err(|_| "profileUnavailable")??;
-    if !app.state::<crate::ssh::SessionManager>().idle_for_update()
-        || !app.state::<crate::forwards::ForwardManager>().idle_for_update()
-    {
-        return Err("activeWork".into());
-    }
-    Ok(())
-}
-
-/// Close running native work, then explicitly open Local or a ready Account.
+/// Open Local or a ready Account only when sessions, transfers and tunnels are idle.
 #[tauri::command]
 #[specta::specta]
 pub async fn select_account_profile(
@@ -479,7 +448,6 @@ pub async fn select_account_profile(
 ) -> Result<ProfileSnapshot, String> {
     let local_passphrase = local_passphrase.map(|value| SecretVec::new(value.into_bytes()));
     let switch = profiles.begin_switch(&app, &generation, None)?;
-    drain(&app, profiles.inner().clone()).await?;
     tauri::async_runtime::spawn_blocking(move || {
         if let Some(id) = profile_id {
             switch.catalog.open(operation(&id)?, local_passphrase).map_err(|_| "profileUnlock")?;
@@ -507,7 +475,6 @@ pub async fn install_registered_profile(
     let local_passphrase = local_passphrase.map(|value| SecretVec::new(value.into_bytes()));
     let run = profiles.register_operation(ticket.clone())?;
     let switch = profiles.begin_switch(&app, &generation, Some(&ticket))?;
-    wait_idle(&app, profiles.inner().clone()).await?;
     run.check()?;
     let lease = switch.catalog.current().map_err(|_| "profileChanged")?;
     app.state::<PersonalServer>()

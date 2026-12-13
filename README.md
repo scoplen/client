@@ -1007,8 +1007,8 @@ Device keys are software keys protected by SQLCipher, not hardware-held non-expo
 After trusted registration or Device admission, the desktop attempts to open the new Account
 profile after current Device authentication and verified K-4 bootstrap. If local passphrase
 protection is required or installation stops, continue with **Install account profile**. The header
-selects Local or any ready Account. Switching closes SSH sessions, transfers and tunnels. Wait for
-any native file dialog to finish before switching. Each view and invocation retains its original
+selects Local or any ready Account. Scoplen refuses to switch while work is active. Finish transfers,
+close sessions and file dialogs, and stop tunnels before switching. Each view and invocation retains its original
 profile generation. Stop, closing the account view, or restarting retains the pending operation.
 After restart, submitting, confirming, retrying, and installing require an explicit action.
 Existing retained-account databases remain accessible under their original identity.

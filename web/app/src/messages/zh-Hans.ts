@@ -1752,7 +1752,7 @@ export const zhHans: Messages = {
   "sync.state.offline": "定时检查中",
   "sync.state.attention": "检查同步",
   "sync.state.synced": "已同步",
-  "accounts.error.activeWork": "请完成传输、关闭 SSH 会话并停止隧道，再打开账号。当前工作仍在运行。",
+  "accounts.error.activeWork": "当前工作仍在运行。请完成传输、关闭 SSH 会话和文件对话框、停止隧道后重试。",
   "accounts.error.syncNetwork": "无法连接 airily.io。请重新开始以继续设置，或使用服务器地址登录。",
   "accounts.error.syncExpired": "浏览器请求已过期。请重新通过 airily.io 继续。",
   "accounts.error.syncInvalid": "无法验证工作区。请重新开始或选择设置文件。",
@@ -1761,8 +1761,7 @@ export const zhHans: Messages = {
   "accounts.retainedBody":
     "保留的账号及其本地数据仍可使用。新账号配置需要独立的本地存储；此版本不会移动或重新标记保留的数据。",
   "accounts.switchTitle": "切换配置？",
-  "accounts.switchBody":
-    "切换将关闭所有 SSH 会话、停止传输和隧道，并清空当前视图。已保存的数据仍留在原配置中。请先结束系统文件对话框。",
+  "accounts.switchBody": "切换前请先完成传输、关闭 SSH 会话并停止隧道。已保存的数据仍留在原配置中。",
   "accounts.keep": "取消",
   "accounts.switch": "切换配置",
   "accounts.switching": "正在切换…",
@@ -1808,7 +1807,7 @@ export const zhHans: Messages = {
   "accounts.working": "正在处理账号操作…",
   "accounts.stop": "停止",
   "accounts.phase.recoveryRequired":
-    "请妥善保存恢复密钥。确认后，Scoplen 会向此服务器提交注册并打开新配置。切换配置会关闭正在运行的 SSH 会话、传输和隧道。",
+    "请妥善保存恢复密钥。确认后，Scoplen 会向此服务器提交注册。如有工作正在进行，请完成后再打开新配置。",
   "accounts.phase.ready": "恢复密钥已确认。准备好后可提交以创建账号。",
   "accounts.phase.outcomeUnknown": "原请求可能已经提交成功。请先确认结果再执行其他操作。关闭此视图会保留待处理操作。",
   "accounts.phase.retryAvailable": "已确认原操作未提交成功。重试需要由您明确发起。",
@@ -1823,7 +1822,6 @@ export const zhHans: Messages = {
   "accounts.error.busy": "其他账号操作正在进行，请等待完成。",
   "accounts.error.profileChanged": "打开的配置已更改，请重新打开此视图。",
   "accounts.error.profileChanging": "正在切换配置，请等待完成。",
-  "accounts.error.finishNativeDialog": "请关闭系统文件对话框后再次切换。当前仍选中原配置。",
   "accounts.error.retainedProfile": "无法将保留的账号转换为无账号的本地配置。其数据已保留。",
   "accounts.error.existingProfile": "此存储已属于某个账号，请先切换到本地配置。",
   "accounts.error.notPrepared": "未找到待处理的准备，请重新加载账号视图。",
@@ -1842,7 +1840,6 @@ export const zhHans: Messages = {
   "accounts.error.serviceUnavailable": "服务器暂时不可用，请先查看待处理操作再重试。",
   "accounts.error.storage": "无法读取或保存本地账号状态。请重试并保留其数据。",
   "accounts.error.profileUnavailable": "无法打开配置。现有数据和密钥均已保留。",
-  "accounts.error.tunnelShutdown": "无法确认隧道已清理。当前仍选中原配置。",
   "accounts.error.profileUnlock": "无法解锁配置，请检查其本地口令。",
   "accounts.error.installation": "安装未完成。已确认的注册和密钥已保留，请重试安装。",
   "accounts.error.passphraseRequired": "请输入本地口令以在此系统上保护配置。",

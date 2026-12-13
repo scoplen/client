@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Request admission and profile replacement for the native desktop boundary.
 
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Mutex};
 
 use scoplen_client_core::{
     local_data::{LocalData, LocalDataError},
@@ -66,11 +66,31 @@ struct State {
     stopped_tickets: std::collections::VecDeque<String>,
 }
 
+impl State {
+    // Long-lived SSH requests must keep accepting input while a switch is refused.
+    fn reserve_switch(&mut self, keep_ticket: Option<&str>) -> Result<(), String> {
+        if self.switching {
+            return Err("profileChanging".into());
+        }
+        if self.active != 0 {
+            return Err("activeWork".into());
+        }
+        if self
+            .registration
+            .as_ref()
+            .is_some_and(|(ticket, _, _)| keep_ticket != Some(ticket.as_str()))
+        {
+            return Err("busy".into());
+        }
+        self.switching = true;
+        Ok(())
+    }
+}
+
 #[derive(Default)]
 /// Owns native request admission and account-operation cancellation.
 pub struct NativeProfiles {
     state: Mutex<State>,
-    drained: Condvar,
 }
 
 impl NativeProfiles {
@@ -182,39 +202,20 @@ impl NativeProfiles {
     ) -> Result<ProfileSwitch, String> {
         let catalog = self.catalog(app)?;
         let mut state = self.state.lock().map_err(|_| "profileUnavailable")?;
-        if state.switching {
-            return Err("profileChanging".into());
-        }
         if catalog.current().map_err(|_| "profileChanged")?.generation().to_string() != generation {
             return Err("profileChanged".into());
         }
-        state.switching = true;
-        state.registration_setup = None;
-        if let Some((ticket, cancellation, stopped)) = &state.registration
-            && keep_ticket != Some(ticket.as_str())
+        state.reserve_switch(keep_ticket)?;
+        drop(state);
+        let guard = ProfileSwitch { owner: self.clone(), catalog };
+        // New requests are fenced. Detached sessions and tunnel owners may outlive a request.
+        if !app.state::<crate::ssh::SessionManager>().idle_for_update()
+            || !app.state::<crate::forwards::ForwardManager>().idle_for_update()
         {
-            stopped.store(true, std::sync::atomic::Ordering::Release);
-            cancellation.cancel();
+            return Err("activeWork".into());
         }
-        Ok(ProfileSwitch { owner: self.clone(), catalog })
-    }
-
-    pub(crate) fn wait_drained(&self) -> Result<(), String> {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
-        self.wait_drained_until(deadline)
-    }
-
-    fn wait_drained_until(&self, deadline: std::time::Instant) -> Result<(), String> {
-        let mut state = self.state.lock().map_err(|_| "profileUnavailable")?;
-        while state.active != 0 {
-            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
-            if remaining.is_zero() {
-                return Err("finishNativeDialog".into());
-            }
-            state =
-                self.drained.wait_timeout(state, remaining).map_err(|_| "profileUnavailable")?.0;
-        }
-        Ok(())
+        self.state.lock().map_err(|_| "profileUnavailable")?.registration_setup = None;
+        Ok(guard)
     }
 
     // An update must never cancel an existing profile operation. Reuse the switch
@@ -393,7 +394,6 @@ impl Drop for ProfileRequest {
     fn drop(&mut self) {
         let mut state = self.owner.state.lock().unwrap_or_else(|e| e.into_inner());
         state.active -= 1;
-        self.owner.drained.notify_all();
     }
 }
 
@@ -773,24 +773,22 @@ mod tests {
     }
 
     #[test]
-    fn profile_drain_is_bounded_and_wakes_when_original_requests_finish() {
+    fn switching_refuses_active_work_without_fencing_input_or_cancelling_admission() {
         let profiles = Arc::new(NativeProfiles::default());
-        profiles.state.lock().unwrap().active = 1;
-        assert_eq!(
-            profiles.wait_drained_until(std::time::Instant::now()).unwrap_err(),
-            "finishNativeDialog"
-        );
-        let worker = {
-            let profiles = profiles.clone();
-            std::thread::spawn(move || {
-                let mut state = profiles.state.lock().unwrap();
-                state.active = 0;
-                profiles.drained.notify_all();
-            })
-        };
-        profiles
-            .wait_drained_until(std::time::Instant::now() + std::time::Duration::from_secs(1))
-            .unwrap();
-        worker.join().unwrap();
+        let run = profiles.register_operation("login".into()).unwrap();
+        {
+            let mut state = profiles.state.lock().unwrap();
+            state.active = 1;
+            assert_eq!(state.reserve_switch(Some("login")).unwrap_err(), "activeWork");
+            assert!(!state.switching);
+            state.active = 0;
+            assert_eq!(state.reserve_switch(None).unwrap_err(), "busy");
+            assert!(!state.switching);
+            state.reserve_switch(Some("login")).unwrap();
+            assert!(state.switching);
+            assert_eq!(state.reserve_switch(None).unwrap_err(), "profileChanging");
+        }
+        run.check().unwrap();
+        profiles.end_switch();
     }
 }

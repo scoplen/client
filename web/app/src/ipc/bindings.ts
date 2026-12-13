@@ -108,7 +108,7 @@ export function makeCommands(__TAURI_INVOKE: typeof import("@tauri-apps/api/core
 	stopAccountOperation: (ticket: string) => __TAURI_INVOKE<void>("stop_account_operation", { ticket }),
 	/**  Discard only a safe, never-dispatched registration preparation. */
 	discardRegistrationPreparation: (operationId: string) => typedError<null, string>(__TAURI_INVOKE("discard_registration_preparation", { operationId })),
-	/**  Close running native work, then explicitly open Local or a ready Account. */
+	/**  Open Local or a ready Account only when sessions, transfers and tunnels are idle. */
 	selectAccountProfile: (generation: string, profileId: string | null, localPassphrase: string | null) => typedError<ProfileSnapshot, string>(__TAURI_INVOKE("select_account_profile", { generation, profileId, localPassphrase })),
 	/**  Install a confirmed registration only after fresh current Device verification. */
 	installRegisteredProfile: (generation: string, ticket: string, operationId: string, localPassphrase: string | null) => typedError<ProfileSnapshot, string>(__TAURI_INVOKE("install_registered_profile", { generation, ticket, operationId, localPassphrase })),

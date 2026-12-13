@@ -569,7 +569,7 @@ it("shows the Personal save destination and reloads the open Hosts list on a cur
   expect(await within(list).findByText(host.name)).toBeTruthy();
 });
 
-it("selects a ready account only after explicit session-shutdown confirmation", async () => {
+it("selects a ready account only after an explicit switch confirmation", async () => {
   const f = fixture();
   const account = {
     id: "01900000-0000-7000-8000-000000000002",
@@ -585,7 +585,7 @@ it("selects a ready account only after explicit session-shutdown confirmation", 
   await userEvent.click(await screen.findByRole("option", { name: `${account.origin} · ${account.accountId}` }));
   expect(f.calls.some((call) => call.command === "select_account_profile")).toBe(false);
   expect(await screen.findByRole("dialog")).toBeTruthy();
-  expect(screen.getByText(/Switching closes every SSH session/)).toBeTruthy();
+  expect(screen.getByText(/stop tunnels before switching/)).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: "Switch profile" }));
   await waitFor(() =>
     expect(screen.getByRole("combobox", { name: "Open profile" }).textContent).toContain(account.accountId),

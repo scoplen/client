@@ -2018,7 +2018,7 @@ export const en = {
   "sync.state.attention": "Check sync",
   "sync.state.synced": "Synced",
   "accounts.error.activeWork":
-    "Finish transfers, close SSH sessions and stop tunnels, then open your account. Your work is still running.",
+    "Your work is still running. Finish transfers, close SSH sessions, stop tunnels and dismiss any file dialog before trying again.",
   "accounts.error.syncNetwork": "Could not reach airily.io. Try again to resume setup or sign in with a server URL.",
   "accounts.error.syncExpired": "The browser request expired. Continue with airily.io again.",
   "accounts.error.syncInvalid": "Could not verify the workspace. Start again or use a setup file.",
@@ -2028,7 +2028,7 @@ export const en = {
     "This retained account remains available with its existing local data. New account profiles require an account-free Local store; this version does not move or relabel retained data.",
   "accounts.switchTitle": "Switch profile?",
   "accounts.switchBody":
-    "Switching closes every SSH session, stops its transfers and tunnels, and clears the current views. Saved data stays in its original profile. Finish any native file dialog before switching.",
+    "Finish transfers, close SSH sessions and stop tunnels before switching. Your saved data stays in this profile.",
   "accounts.keep": "Cancel",
   "accounts.switch": "Switch profile",
   "accounts.switching": "Switching…",
@@ -2078,7 +2078,7 @@ export const en = {
   "accounts.working": "Account operation in progress…",
   "accounts.stop": "Stop",
   "accounts.phase.recoveryRequired":
-    "Save the recovery key somewhere safe. When you confirm, Scoplen submits the registration to this server and opens the new profile. Switching profiles closes running SSH sessions, transfers, and tunnels.",
+    "Save the recovery key somewhere safe. Confirm to register on this server. If you have active work, finish it before opening the new profile.",
   "accounts.phase.ready": "Recovery key confirmed. Submit when you are ready to create this account.",
   "accounts.phase.outcomeUnknown":
     "The original request may have committed. Confirm its result before taking another action. Closing this view preserves the pending operation.",
@@ -2097,8 +2097,6 @@ export const en = {
   "accounts.error.busy": "Another account operation is running. Wait for it to finish.",
   "accounts.error.profileChanged": "The open profile changed. Reopen this view before continuing.",
   "accounts.error.profileChanging": "The profile is switching. Wait for it to finish.",
-  "accounts.error.finishNativeDialog":
-    "Close the native file dialog, then switch again. The original profile is still selected.",
   "accounts.error.retainedProfile":
     "This retained account cannot become an account-free Local profile. Its data was kept.",
   "accounts.error.existingProfile":
@@ -2122,7 +2120,6 @@ export const en = {
     "The server is temporarily unavailable. Review the pending operation before retrying.",
   "accounts.error.storage": "The local account state could not be read or saved. Retry without deleting its data.",
   "accounts.error.profileUnavailable": "The profile could not be opened. Its existing data and keys were kept.",
-  "accounts.error.tunnelShutdown": "Tunnel cleanup could not be confirmed. The original profile is still selected.",
   "accounts.error.profileUnlock": "The profile could not be unlocked. Check its local passphrase.",
   "accounts.error.installation":
     "Installation did not finish. The confirmed registration and its keys are retained; retry installation.",
