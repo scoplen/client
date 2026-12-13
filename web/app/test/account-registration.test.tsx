@@ -8,6 +8,7 @@ import userEvent from "@testing-library/user-event";
 import { StrictMode } from "react";
 import { AccountProfilesBoundary, ProfileSwitcher, useProfile, useProfileCommands } from "../src/account-profiles";
 import { AccountRegistration } from "../src/account-registration";
+import { LocalSync } from "../src/local-sync";
 import { sampleHosts } from "../src/gallery/sample-inventory";
 import { I18nProvider } from "../src/i18n";
 import { commands, type ProfileSnapshot, type RegistrationView, type PasswordSignInView } from "../src/ipc/bindings";
@@ -105,6 +106,24 @@ it("keeps profile commands available during StrictMode effect replay", async () 
   render(<StrictMode>{view()}</StrictMode>);
   expect(await screen.findByRole("button", { name: "Create account" })).toBeTruthy();
   expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("compares the browser code and cancels discovery without disclosing credentials", async () => {
+  const f = fixture();
+  f.handlers.set("hosted_personal_available", () => true);
+  f.handlers.set("hosted_personal_official", () => true);
+  f.handlers.set("start_hosted_sync", () => "0A23BCDF");
+  f.handlers.set("cancel_hosted_sync", () => null);
+  render(view());
+  const start = await screen.findByRole("button", { name: "Continue with airily.io" });
+  expect(f.calls.some((call) => call.command === "start_hosted_sync")).toBe(false);
+  await userEvent.click(start);
+  expect(await screen.findByText(/0A23BCDF/)).toBeTruthy();
+  const request = f.calls.find((call) => call.command === "start_hosted_sync")!;
+  expect(request.args).toEqual({ ticket: expect.any(String), chinese: false });
+  await userEvent.click(screen.getByRole("button", { name: "Cancel connection" }));
+  expect(f.calls.some((call) => call.command === "cancel_hosted_sync")).toBe(true);
+  expect(screen.getByLabelText("Server URL")).toBeTruthy();
 });
 
 it("opens airily.io only on explicit intent without passing credentials or a destination", async () => {
@@ -678,6 +697,84 @@ async function fillPasswordForm() {
   await userEvent.type(screen.getByLabelText("Name for this device"), "Second laptop");
   await userEvent.type(screen.getByLabelText("Account password"), "test-password-123456");
 }
+
+it("uses the approved server and a single explicit trust action without interrupting active work", async () => {
+  const f = fixture();
+  f.handlers.set("hosted_personal_available", () => true);
+  f.handlers.set("hosted_personal_official", () => true);
+  f.handlers.set("start_hosted_sync", () => "1D24BE2A");
+  f.handlers.set("poll_hosted_sync", () => ({
+    origin: preparation.origin,
+    setup: null,
+    deviceName: "Office",
+    suggestedName: "owner",
+  }));
+  f.handlers.set("exchange_password_sign_in", () => {
+    const next = { ...signInPreparation, phase: "committed" as const };
+    f.setSignIn(next);
+    return next;
+  });
+  f.handlers.set("install_password_sign_in_profile", () => Promise.reject("activeWork"));
+  render(view());
+  await userEvent.click(await screen.findByRole("button", { name: "Continue with airily.io" }));
+  const trust = await screen.findByRole("button", { name: "Sign in and trust this device" }, { timeout: 5000 });
+  expect((screen.getByLabelText("Server URL") as HTMLInputElement).readOnly).toBe(true);
+  await userEvent.type(screen.getByLabelText("Username"), "alex");
+  await userEvent.type(screen.getByLabelText("Account password"), "test-password-123456");
+  await userEvent.click(trust);
+  expect((await screen.findByRole("alert")).textContent).toContain("Your work is still running");
+  expect(f.calls.filter((call) => call.command === "exchange_password_sign_in")).toHaveLength(1);
+  expect(f.calls.find((call) => call.command === "begin_password_sign_in")!.args).toMatchObject({
+    origin: preparation.origin,
+    deviceName: "Office",
+    username: "alex",
+  });
+  expect(f.calls.some((call) => call.command === "select_account_profile")).toBe(false);
+}, 12000);
+
+it("sends explicit independent secret and host trust selections when copying Local", async () => {
+  const f = fixture();
+  const account = { id: "new", origin: preparation.origin, accountId: "account", ready: true };
+  f.handlers.set("account_profiles_snapshot", () => ({ ...local, selected: "new", accounts: [account] }));
+  f.handlers.set("review_local_sync", () => ({
+    token: "review",
+    origin: account.origin,
+    accountId: account.accountId,
+    items: [
+      { id: "secret", name: "Login key", category: "credential", sharedSecret: true, softwareKey: true, requires: [] },
+      { id: "login", name: "Build", category: "login", requires: ["secret"] },
+      {
+        id: "trust",
+        name: "Build server",
+        category: "trust",
+        trust: { algorithm: "ssh-ed25519", fingerprint: "SHA256:fixture" },
+        requires: [],
+      },
+    ],
+  }));
+  f.handlers.set("apply_local_sync", () => 2);
+  render(
+    <AppearanceProvider>
+      <I18nProvider locale="en">
+        <AccountProfilesBoundary>
+          <LocalSync />
+        </AccountProfilesBoundary>
+      </I18nProvider>
+    </AppearanceProvider>,
+  );
+  await userEvent.click(await screen.findByRole("button", { name: /Sync data from Local/ }));
+  const submit = (await screen.findByRole("button", { name: /Sync selected items/ })) as HTMLButtonElement;
+  expect(submit.disabled).toBe(true);
+  await userEvent.click(screen.getByRole("checkbox", { name: /I agree/ }));
+  await userEvent.click(submit);
+  expect(await screen.findByText(/Sync will continue/)).toBeTruthy();
+  expect(f.calls.find((call) => call.command === "apply_local_sync")!.args).toEqual({
+    token: "review",
+    ids: ["secret", "login"],
+    trustIds: [],
+    secretIds: ["secret"],
+  });
+});
 
 it("signs in only on explicit intent and requires device admission before installation without recovery export", async () => {
   const f = fixture();

@@ -7,6 +7,7 @@ import {
   type PasswordSignInView,
   type RegistrationIntent,
   type RegistrationSetupView,
+  type HostedWorkspace,
 } from "./ipc/bindings";
 import { AccountError, useProfile, useProfileCommands } from "./account-profiles";
 import { useI18n } from "./i18n";
@@ -25,6 +26,9 @@ export function AccountRegistration({ setupRequest = 0 }: { setupRequest?: numbe
   const [manualOrigin, setManualOrigin] = useState("");
   const [setup, setSetup] = useState<{ preview: RegistrationSetupView; operationId: string | null } | null>(null);
   const [hosted, setHosted] = useState<"official" | "custom" | null>(null);
+  const [discovered, setDiscovered] = useState<HostedWorkspace | null>(null);
+  const [code, setCode] = useState<string | null>(null);
+  const browser = useRef<string | null>(null);
   const mounted = useRef(false);
   const ticket = useRef<string | null>(null);
   const form = useRef<HTMLFormElement>(null);
@@ -34,9 +38,11 @@ export function AccountRegistration({ setupRequest = 0 }: { setupRequest?: numbe
     mounted.current = true;
     return () => {
       mounted.current = false;
+      if (browser.current) void commands.cancelHostedSync(browser.current).catch(() => undefined);
+      browser.current = null;
       if (ticket.current) void applicationCommands.stopAccountOperation(ticket.current).catch(() => undefined);
     };
-  }, []);
+  }, [commands]);
   useEffect(() => {
     if (retained) return;
     let active = true;
@@ -109,6 +115,64 @@ export function AccountRegistration({ setupRequest = 0 }: { setupRequest?: numbe
     },
     [],
   );
+  const cancelBrowser = () => {
+    const id = browser.current;
+    browser.current = null;
+    setCode(null);
+    if (id) void commands.cancelHostedSync(id).catch(() => undefined);
+  };
+  const connect = useCallback(async () => {
+    if (browser.current || ticket.current) return;
+    const id = crypto.randomUUID();
+    browser.current = id;
+    setFailed(null);
+    setCode("");
+    const current = () => mounted.current && browser.current === id;
+    try {
+      const started = await commands.startHostedSync(id, locale === "zh-Hans");
+      if (!current()) return;
+      if (started.status === "error") {
+        setFailed(started.error);
+        return;
+      }
+      setCode(started.data);
+      while (current()) {
+        await new Promise<void>((resolve) => window.setTimeout(resolve, 3000));
+        if (!current()) return;
+        const result = await commands.pollHostedSync(id);
+        if (!current()) return;
+        if (result.status === "error") {
+          setFailed(result.error);
+          return;
+        }
+        if (!result.data) continue;
+        const workspace = result.data;
+        setDiscovered(workspace);
+        setMode(workspace.setup ? "registration" : "signIn");
+        setManualOrigin(workspace.origin);
+        setSetup(workspace.setup ? { preview: workspace.setup, operationId: null } : null);
+        window.requestAnimationFrame(() => heading.current?.focus());
+        break;
+      }
+    } catch {
+      if (current()) setFailed("syncNetwork");
+    } finally {
+      if (current()) {
+        browser.current = null;
+        setCode(null);
+      }
+    }
+  }, [commands, locale]);
+  useEffect(() => {
+    if (!profile?.startSync || loading || !hosted) return;
+    const timer = window.setTimeout(() => {
+      profile.requestSync(false);
+      if (hosted === "official" && !pending && !setupRequest && !setup) {
+        void connect();
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [connect, hosted, loading, pending, profile, setup, setupRequest]);
   const prepare = () => {
     const current = form.current;
     if (!current || !current.reportValidity()) return;
@@ -125,6 +189,18 @@ export function AccountRegistration({ setupRequest = 0 }: { setupRequest?: numbe
           : commands.prepareAccountRegistration(id, origin, username, deviceName, input.value, selectedSetup !== null);
       input.value = "";
       const prepared = await result;
+      if (
+        discovered &&
+        mode === "signIn" &&
+        prepared.status === "ok" &&
+        prepared.data.phase === "ready" &&
+        mounted.current
+      ) {
+        const admitted = await commands.exchangePasswordSignIn(id, prepared.data.operationId, "submit");
+        if (admitted.status !== "ok" || !mounted.current || admitted.data.phase !== "committed") return admitted;
+        setPending(admitted.data);
+        return installProfile(id, admitted.data.operationId, null);
+      }
       if (selectedSetup && prepared.status === "ok" && mounted.current) {
         setSetup({ preview: selectedSetup, operationId: prepared.data.operationId });
       }
@@ -141,6 +217,7 @@ export function AccountRegistration({ setupRequest = 0 }: { setupRequest?: numbe
   };
   const switchMode = (next: "registration" | "signIn") => {
     form.current?.reset();
+    setDiscovered(null);
     setManualOrigin("");
     setFailed(null);
     setMode(next);
@@ -202,6 +279,7 @@ export function AccountRegistration({ setupRequest = 0 }: { setupRequest?: numbe
       const result = await cancel(pending.operationId);
       if (result.status === "ok" && mounted.current) {
         setSetup(null);
+        setDiscovered(null);
         setManualOrigin("");
       }
       return result.status === "ok" ? { status: "ok", data: null } : result;
@@ -225,12 +303,19 @@ export function AccountRegistration({ setupRequest = 0 }: { setupRequest?: numbe
     )
       return;
     handledSetup.current = setupRequest;
+    if (browser.current) {
+      const id = browser.current;
+      browser.current = null;
+      void commands.cancelHostedSync(id).catch(() => undefined);
+    }
     const operationId = pending?.operationId ?? null;
     void run(async (id) => {
       const result = await commands.stageRegistrationSetup(id, operationId, setupRequest);
       if (result.status === "error") return result;
       if (result.data && mounted.current) {
         form.current?.reset();
+        setDiscovered(null);
+        setCode(null);
         setMode("registration");
         setSetup({ preview: result.data, operationId });
       }
@@ -252,8 +337,30 @@ export function AccountRegistration({ setupRequest = 0 }: { setupRequest?: numbe
   if (profile?.snapshot.retainedProfile)
     return <p className="mt-4 text-sm text-muted-foreground">{t("accounts.retainedBody")}</p>;
   return (
-    <section className="mt-6 max-w-lg" aria-labelledby="registration-title" aria-busy={busy || loading}>
-      <h2 id="registration-title" ref={heading} tabIndex={-1} className="text-base font-medium">
+    <section
+      className="mt-6 max-w-lg"
+      aria-labelledby={code === null ? "registration-title" : "hosted-title"}
+      aria-busy={busy || loading}
+    >
+      {!loading && !pending && !discovered && hosted === "official" && mode === "signIn" ? (
+        <div className="mb-5 grid justify-items-start gap-2 border-b border-border pb-5 text-sm">
+          <h2 id="hosted-title" className="text-base font-medium">
+            {t("sync.title")}
+          </h2>
+          <p className="text-muted-foreground">{t("sync.description")}</p>
+          {code === null ? (
+            <Button variant="primary" className="mt-1" disabled={busy} onClick={() => void connect()}>
+              {t("sync.continue")}
+            </Button>
+          ) : (
+            <>
+              <p role="status">{code ? t("sync.compare", { code }) : t("sync.starting")}</p>
+              <Button onClick={cancelBrowser}>{t("sync.cancel")}</Button>
+            </>
+          )}
+        </div>
+      ) : null}
+      <h2 hidden={code !== null} id="registration-title" ref={heading} tabIndex={-1} className="text-base font-medium">
         {t(mode === "signIn" ? "accounts.signInTitle" : "accounts.createTitle")}
       </h2>
       {loading ? (
@@ -262,9 +369,9 @@ export function AccountRegistration({ setupRequest = 0 }: { setupRequest?: numbe
         </p>
       ) : null}
       {failed ? <AccountError code={failed} /> : null}
-      {!pending && !loading ? (
+      {!pending && !loading && code === null ? (
         <form
-          key={entrySetup?.origin ?? mode}
+          key={entrySetup?.origin ?? discovered?.origin ?? mode}
           ref={form}
           className="mt-2 grid gap-4"
           onSubmit={(event) => {
@@ -273,7 +380,15 @@ export function AccountRegistration({ setupRequest = 0 }: { setupRequest?: numbe
           }}
         >
           <p className="text-sm text-muted-foreground">
-            {t(mode === "signIn" ? "accounts.signInBody" : "accounts.createBody")}
+            {t(
+              discovered
+                ? discovered.setup
+                  ? "sync.choosePassword"
+                  : "sync.credentials"
+                : mode === "signIn"
+                  ? "accounts.signInBody"
+                  : "accounts.createBody",
+            )}
           </p>
           <Field
             name="origin"
@@ -282,12 +397,12 @@ export function AccountRegistration({ setupRequest = 0 }: { setupRequest?: numbe
             label={t("accounts.origin")}
             placeholder="https://"
             disabled={busy}
-            readOnly={entrySetup !== null}
+            readOnly={entrySetup !== null || !!discovered}
             value={entrySetup?.origin ?? manualOrigin}
             onChange={(event) => setManualOrigin(event.currentTarget.value)}
             autoComplete="url"
           />
-          {mode === "registration" ? (
+          {mode === "registration" && !discovered ? (
             <div className="grid gap-2">
               {entrySetup ? (
                 <p role="status" className="text-sm text-muted-foreground">
@@ -310,6 +425,7 @@ export function AccountRegistration({ setupRequest = 0 }: { setupRequest?: numbe
             <Field
               className="min-w-0"
               name="username"
+              defaultValue={mode === "registration" ? discovered?.suggestedName : undefined}
               required
               minLength={3}
               maxLength={64}
@@ -321,6 +437,7 @@ export function AccountRegistration({ setupRequest = 0 }: { setupRequest?: numbe
             <Field
               className="min-w-0"
               name="deviceName"
+              defaultValue={discovered?.deviceName}
               required
               maxLength={128}
               label={t("accounts.deviceName")}
@@ -341,9 +458,19 @@ export function AccountRegistration({ setupRequest = 0 }: { setupRequest?: numbe
           />
           <div className="flex flex-wrap gap-3">
             <Button variant="primary" type="submit" disabled={busy}>
-              {t(busy ? "accounts.preparing" : mode === "signIn" ? "accounts.signIn" : "accounts.prepare")}
+              {t(
+                busy
+                  ? "accounts.preparing"
+                  : discovered
+                    ? mode === "signIn"
+                      ? "sync.trust"
+                      : "sync.create"
+                    : mode === "signIn"
+                      ? "accounts.signIn"
+                      : "accounts.prepare",
+              )}
             </Button>
-            {mode === "registration" ? (
+            {mode === "registration" || discovered ? (
               <Button disabled={busy} onClick={() => clearSetup(true)}>
                 {t("accounts.backToSignIn")}
               </Button>
@@ -351,7 +478,7 @@ export function AccountRegistration({ setupRequest = 0 }: { setupRequest?: numbe
           </div>
         </form>
       ) : null}
-      {!loading && !pending && mode === "signIn" ? (
+      {!loading && !pending && !discovered && code === null && mode === "signIn" ? (
         <div className="mt-5 grid justify-items-start gap-3 border-t border-border pt-4 text-sm">
           {hosted ? (
             <>
@@ -399,7 +526,11 @@ export function AccountRegistration({ setupRequest = 0 }: { setupRequest?: numbe
               {t("accounts.retryAt", { time: new Date(Number(pending.retryNotBeforeMs)).toLocaleTimeString(locale) })}
             </p>
           ) : null}
-          {canChoosePendingSetup ? (
+          {canChoosePendingSetup && discovered && pendingSetup ? (
+            <p role="status" className="mt-3 text-sm text-muted-foreground">
+              {t("sync.expires", { time: new Date(Number(pendingSetup.expiresAtMs)).toLocaleString(locale) })}
+            </p>
+          ) : canChoosePendingSetup ? (
             <div className="mt-3 grid gap-2">
               <p role="status" className="text-sm text-muted-foreground">
                 {pendingSetup ? expiry(pendingSetup) : t("accounts.setupPending")}

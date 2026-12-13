@@ -1,12 +1,24 @@
 // SPDX-License-Identifier: Apache-2.0
 import { invoke } from "@tauri-apps/api/core";
 import { Button, Dialog, Field, Select } from "@scoplen/ui";
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useReducer,
+  type ReactNode,
+} from "react";
 import { commands, events, makeCommands, type ProfileSnapshot } from "./ipc/bindings";
 import { useI18n } from "./i18n";
 import { TerminalProfilesProvider } from "./terminal-profiles";
 
 type ProfileContext = {
+  startSync: boolean;
+  requestSync: (value: boolean) => void;
+  offerLocal: boolean;
   snapshot: ProfileSnapshot;
   commands: typeof commands;
   accept: (snapshot: ProfileSnapshot) => void;
@@ -22,7 +34,20 @@ export function useProfileCommands() {
 
 /** Every view captures one immutable invoker; obsolete callbacks never borrow a newer profile. */
 export function AccountProfilesBoundary({ children }: { children: ReactNode }) {
-  const [snapshot, setSnapshot] = useState<ProfileSnapshot | null>(null);
+  const [{ snapshot, offerLocal }, setSnapshot] = useReducer(
+    (prior: { snapshot: ProfileSnapshot | null; offerLocal: boolean }, next: ProfileSnapshot) => {
+      if (prior.snapshot?.generation === next.generation) return { ...prior, snapshot: next };
+      return {
+        snapshot: next,
+        offerLocal:
+          !!next.selected &&
+          next.accounts.some((entry) => entry.id === next.selected && entry.ready) &&
+          prior.snapshot?.selected === null &&
+          !prior.snapshot.accounts.some((entry) => entry.id === next.selected && entry.ready),
+      };
+    },
+    { snapshot: null, offerLocal: false },
+  );
   const [failed, setFailed] = useState(false);
   const [reload, setReload] = useState(0);
   const { t } = useI18n();
@@ -69,7 +94,7 @@ export function AccountProfilesBoundary({ children }: { children: ReactNode }) {
       </main>
     );
   return (
-    <BoundProfile key={snapshot.generation} snapshot={snapshot} accept={setSnapshot}>
+    <BoundProfile key={snapshot.generation} snapshot={snapshot} accept={setSnapshot} offerLocal={offerLocal}>
       {children}
     </BoundProfile>
   );
@@ -79,18 +104,24 @@ function BoundProfile({
   snapshot,
   accept,
   children,
+  offerLocal,
 }: {
+  offerLocal: boolean;
   snapshot: ProfileSnapshot;
   accept: (snapshot: ProfileSnapshot) => void;
   children: ReactNode;
 }) {
   const [binding] = useState(() => bindProfileCommands(snapshot.generation));
+  const [startSync, requestSync] = useState(false);
+  const [offer] = useState(offerLocal);
   useLayoutEffect(() => {
     binding.activate();
     return binding.deactivate;
   }, [binding]);
   return (
-    <Context.Provider value={{ snapshot, commands: binding.commands, accept }}>
+    <Context.Provider
+      value={{ snapshot, commands: binding.commands, accept, startSync, requestSync, offerLocal: offer }}
+    >
       <TerminalProfilesProvider>{children}</TerminalProfilesProvider>
     </Context.Provider>
   );
@@ -124,7 +155,54 @@ function bindProfileCommands(generation: string) {
   };
 }
 
-export function ProfileSwitcher() {
+function SyncIndicator({ onOpen }: { onOpen: () => void }) {
+  const commands = useProfileCommands();
+  const { t } = useI18n();
+  const [status, setStatus] = useState<"pending" | "paused" | "synced" | "attention" | "offline">("pending");
+  useEffect(() => {
+    let active = true;
+    let running = false;
+    const refresh = async () => {
+      if (!active || running) return;
+      running = true;
+      try {
+        const bg = await commands.personalSyncBackgroundStatus();
+        if (!active) return;
+        if (bg === "connecting") setStatus("pending");
+        else if (bg === "inactive") setStatus("paused");
+        else if (bg === "connected" || bg === "polling") {
+          const state = await commands.personalInventoryStatus();
+          if (!active) return;
+          if (state.status === "error" || state.data.recovery.length) setStatus("attention");
+          else if (bg === "polling") setStatus("offline");
+          else
+            setStatus(
+              state.data.pending || state.data.appliedCursor !== state.data.acknowledgedCursor ? "pending" : "synced",
+            );
+        } else setStatus("attention");
+      } catch {
+        if (active) setStatus("attention");
+      } finally {
+        running = false;
+      }
+    };
+    void refresh();
+    const interval = window.setInterval(() => void refresh(), 15000);
+    const update = events.personalSyncChanged.listen(() => void refresh()).catch(() => undefined);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+      void update.then((stop) => stop?.());
+    };
+  }, [commands]);
+  return (
+    <Button className="hidden lg:inline-flex text-xs" variant="ghost" onClick={onOpen}>
+      {t(`sync.state.${status}`)}
+    </Button>
+  );
+}
+
+export function ProfileSwitcher({ onSync }: { onSync?: () => void } = {}) {
   const profile = useProfile();
   const { t } = useI18n();
   const [target, setTarget] = useState<string | undefined>();
@@ -155,6 +233,7 @@ export function ProfileSwitcher() {
   };
   return (
     <>
+      {snapshot.selected && onSync ? <SyncIndicator onOpen={onSync} /> : null}
       <Select
         ref={selector}
         label={t("accounts.selector")}
@@ -163,11 +242,17 @@ export function ProfileSwitcher() {
         className="max-w-40 sm:max-w-56"
         options={[
           { value: "", label: t("accounts.local") },
+          ...(onSync && !snapshot.selected ? [{ value: "enable-sync", label: t("sync.enable") }] : []),
           ...snapshot.accounts
             .filter((account) => account.ready)
             .map((account) => ({ value: account.id, label: `${account.origin} · ${account.accountId}` })),
         ]}
         onValueChange={(value) => {
+          if (value === "enable-sync" && onSync) {
+            profile.requestSync(true);
+            onSync();
+            return;
+          }
           setTarget(value);
           setFailed(null);
         }}
@@ -227,6 +312,10 @@ export function AccountError({ code }: { code: string }) {
     "setupMismatch",
     "hostedPersonalUnavailable",
     "hostedPersonalBrowser",
+    "activeWork",
+    "syncInvalid",
+    "syncExpired",
+    "syncNetwork",
     "busy",
     "profileChanged",
     "profileChanging",

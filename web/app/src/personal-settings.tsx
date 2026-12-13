@@ -5,6 +5,7 @@ import { useI18n } from "./i18n";
 import { type PersonalServerError, type PersonalServerStatus, type SessionTarget } from "./ipc/bindings";
 import { useProfileCommands } from "./account-profiles";
 import { AccountRegistration } from "./account-registration";
+import { LocalSync } from "./local-sync";
 import { PersonalSyncSettings } from "./personal-sync-settings";
 import { PersonalAccountSettings } from "./personal-account-settings";
 import { PasswordChangeSettings } from "./password-change-settings";
@@ -128,6 +129,7 @@ export function PersonalSettings({
       ) : null}
       {configured && status ? (
         <div key={context}>
+          {authenticated ? <LocalSync /> : null}
           {setupRequest ? (
             <p role="status" className="mt-2 text-sm text-muted-foreground">
               {t("accounts.setupLocalProfile")}

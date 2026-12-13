@@ -27,6 +27,7 @@ import { InventoryContext } from "./inventory/api";
 import { createInventoryApi } from "./inventory/core-api";
 import { SessionTerminal, type LiveTerminal, type SessionState } from "./session";
 import { SettingsView, type SettingsSection } from "./settings";
+import { LocalSync } from "./local-sync";
 import { ForwardOwnersContext, ForwardsContext, useForwards, type ForwardStartResult } from "./use-forwards";
 import { useProfile, useProfileCommands } from "./account-profiles";
 import { WorkspacesDialog } from "./workspaces";
@@ -453,8 +454,14 @@ export function Shell({
         if (focused) setFocusRequest({ id: focused });
       }}
       onSettings={() => {
+        setSetupRequest(0);
         setSettingsSection("appearance");
         setView(view === "settings" ? "hosts" : "settings");
+      }}
+      onSync={() => {
+        setSetupRequest(0);
+        setSettingsSection("personal");
+        setView("settings");
       }}
       settingsActive={view === "settings"}
       onWorkspaces={() => setWorkspacesOpen(true)}
@@ -469,6 +476,7 @@ export function Shell({
       }}
     >
       <div className="flex h-full min-h-0 flex-col">
+        <LocalSync automatic />
         <InventoryContext.Provider value={inventory}>
           {paletteOpen ? (
             <ConnectionPalette

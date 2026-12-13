@@ -44,6 +44,7 @@ export function Frame({
   active,
   onTab,
   onSettings,
+  onSync,
   settingsActive,
   onCloseTabs,
   onDuplicate,
@@ -57,6 +58,7 @@ export function Frame({
   active: string;
   onTab: (id: string) => void;
   onSettings: () => void;
+  onSync?: () => void;
   settingsActive: boolean;
   /** Closes these session tabs (the Hosts tab cannot be closed). */
   onCloseTabs?: (ids: string[]) => void;
@@ -173,7 +175,7 @@ export function Frame({
               <Search aria-hidden="true" className="size-4" />
             </IconButton>
           ) : null}
-          <ProfileSwitcher />
+          <ProfileSwitcher onSync={onSync} />
           {onWorkspaces ? (
             <Button
               variant="ghost"

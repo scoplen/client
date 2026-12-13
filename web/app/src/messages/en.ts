@@ -1970,6 +1970,58 @@ export const en = {
   "accounts.unavailable": "This profile could not be opened",
   "accounts.reload": "Try again",
   "accounts.local": "Local",
+  "sync.enable": "Enable Sync",
+  "sync.title": "Sync your SSH workspace",
+  "sync.description": "Find your workspace or start syncing hosts and credentials for free.",
+  "sync.continue": "Continue with airily.io",
+  "sync.starting": "Opening your browser…",
+  "sync.compare": "Confirm the code {code} in your browser. Return here if it doesn’t match.",
+  "sync.cancel": "Cancel connection",
+  "sync.trust": "Sign in and trust this device",
+  "sync.create": "Continue",
+  "sync.choosePassword":
+    "Choose a separate Scoplen password. Use it with this username to sign in on your other computers.",
+  "sync.expires": "Complete setup by {time}.",
+  "sync.credentials":
+    "Use your Scoplen password for this encrypted workspace. Your airily.io login only manages hosting.",
+  "sync.review": "Sync your existing workspace?",
+  "sync.kept":
+    "Scoplen encrypts your selection on this device. Only the account copy will sync. Local originals stay on this computer. Same names remain separate.",
+  "sync.counts":
+    "Hosts {hostCount, number} · Groups {groups, number} · Credentials {credentials, number} · SSH keys {keys, number}",
+  "sync.consent":
+    "I agree to upload encrypted secrets from my selection ({count, number}), including any passwords, private keys and snippet defaults.",
+  "sync.device": "Device-bound secrets stay here. Configure them again on your other computers.",
+  "sync.items": "Review items ({count, number})",
+  "sync.dependencies":
+    "Selecting an item includes its dependencies. Removing a dependency clears related selections. Check each host fingerprint before trusting it.",
+  "sync.secret": "Contains a secret",
+  "sync.revoked": "Revoked",
+  "sync.exclusions": "Some items are excluded. Review the list to check host keys and any items that will stay local.",
+  "sync.blocked": "Review the required items before syncing.",
+  "sync.issue.alreadyCopied": "Already copied",
+  "sync.issue.unsupported": "Not supported for personal sync",
+  "sync.issue.missingDependency": "Missing a required item",
+  "sync.issue.trustReview": "Verify this host key separately",
+  "sync.issue.conflict": "Existing data differs. Nothing will be overwritten.",
+  "sync.import": "Sync data from Local…",
+  "sync.copy": "Sync selected items ({count, number})",
+  "sync.skip": "Keep local only",
+  "sync.close": "Close",
+  "sync.empty": "No new local items to copy.",
+  "sync.queued": "Saved on this device",
+  "sync.done":
+    "Items copied to your account on this device: {count, number}. Sync will continue in the background. Check Account for pending changes.",
+  "sync.state.pending": "Syncing…",
+  "sync.state.paused": "Sync paused",
+  "sync.state.offline": "Checking periodically",
+  "sync.state.attention": "Check sync",
+  "sync.state.synced": "Synced",
+  "accounts.error.activeWork":
+    "Finish transfers, close SSH sessions and stop tunnels, then open your account. Your work is still running.",
+  "accounts.error.syncNetwork": "Could not reach airily.io. Try again to resume setup or sign in with a server URL.",
+  "accounts.error.syncExpired": "The browser request expired. Continue with airily.io again.",
+  "accounts.error.syncInvalid": "Could not verify the workspace. Start again or use a setup file.",
   "accounts.selector": "Open profile",
   "accounts.retained": "Retained account profile",
   "accounts.retainedBody":
@@ -2083,7 +2135,7 @@ export const en = {
   "accounts.signIn.retry": "Retry device admission",
   "accounts.signIn.discard": "Cancel and sign in again",
   "accounts.signIn.phase.ready":
-    "Your password and account keys were verified. Admitting this device opens the account profile and closes running SSH sessions, transfers, and tunnels.",
+    "Your password and account keys were verified. Finish transfers, close sessions and stop tunnels before opening this account.",
   "accounts.signIn.phase.outcomeUnknown":
     "Device admission may have committed. Confirm the exact original result; keep this operation even if its sign-in window expires.",
   "accounts.signIn.phase.retryAvailable":
