@@ -718,8 +718,10 @@ it("uses the approved server and a single explicit trust action without interrup
   render(view());
   await userEvent.click(await screen.findByRole("button", { name: "Continue with airily.io" }));
   const trust = await screen.findByRole("button", { name: "Sign in and trust this device" }, { timeout: 5000 });
+  expect(document.activeElement).toBe(document.getElementById("registration-title"));
   expect((screen.getByLabelText("Server URL") as HTMLInputElement).readOnly).toBe(true);
   await userEvent.type(screen.getByLabelText("Username"), "alex");
+  expect(screen.getByLabelText("Username")).toHaveProperty("value", "alex");
   await userEvent.type(screen.getByLabelText("Account password"), "test-password-123456");
   await userEvent.click(trust);
   expect((await screen.findByRole("alert")).textContent).toContain("Your work is still running");

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { Button, Field } from "@scoplen/ui";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   commands as applicationCommands,
   type RegistrationView,
@@ -151,7 +151,6 @@ export function AccountRegistration({ setupRequest = 0 }: { setupRequest?: numbe
         setMode(workspace.setup ? "registration" : "signIn");
         setManualOrigin(workspace.origin);
         setSetup(workspace.setup ? { preview: workspace.setup, operationId: null } : null);
-        window.requestAnimationFrame(() => heading.current?.focus());
         break;
       }
     } catch {
@@ -163,6 +162,10 @@ export function AccountRegistration({ setupRequest = 0 }: { setupRequest?: numbe
       }
     }
   }, [commands, locale]);
+  useLayoutEffect(() => {
+    // Focus before the first keystroke can land in the newly displayed form.
+    if (discovered && code === null) heading.current?.focus();
+  }, [discovered, code]);
   useEffect(() => {
     if (!profile?.startSync || loading || !hosted) return;
     const timer = window.setTimeout(() => {
