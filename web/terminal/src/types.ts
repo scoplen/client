@@ -72,6 +72,8 @@ export interface TerminalSnapshot extends TerminalSize {
 export interface TerminalElementEventMap {
   /** The grid changed size, for example because the element was resized. */
   "terminal-resize": CustomEvent<TerminalSize>;
+  /** The number of rendered lines below the viewport. */
+  "terminal-scrollback": CustomEvent<number>;
   "terminal-input": CustomEvent<TerminalBytes>;
   "terminal-broadcast-input": CustomEvent<TerminalBytes>;
   "terminal-broadcast-state": CustomEvent<boolean>;

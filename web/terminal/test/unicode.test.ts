@@ -96,6 +96,101 @@ describe("Unicode 15 widths", () => {
     expect(errors).toEqual([]);
   });
 
+  it.each(["\u3000", "\u{20000}", "\u{30000}", "\u{1f600}"])(
+    "preserves %s across UTF-8 splits at 0x80",
+    async (text) => {
+      const width = new TextEncoder().encode(text).length;
+      const bytes = new TextEncoder().encode(text + "X\x1b[6n");
+      for (let split = 1; split < width; split++) {
+        const { element, replies, errors } = await terminal();
+        element.source = {
+          subscribe(emit) {
+            emit(bytes.slice(0, split));
+            for (const byte of bytes.slice(split)) emit(Uint8Array.of(byte));
+          },
+        };
+        const snapshot = await element.serialize();
+        expect(snapshot.data).toContain(text + "X");
+        expect([...element.getOutput()]).toEqual([...bytes]);
+        await vi.waitFor(() => expect(replies).toEqual(["\x1b[1;4R"]));
+        expect(errors).toEqual([]);
+        element.remove();
+      }
+    },
+  );
+
+  it.each(["stream", "iterator"])("renders a truncated %s tail before completion and on replay", async (kind) => {
+    const { element, errors, replies } = await terminal();
+    const bytes = new TextEncoder().encode("A\u4e2d").slice(0, -1);
+    const completed = new Promise<void>((resolve) => element.addEventListener("terminal-complete", () => resolve()));
+    const chunks: number[][] = [];
+    element.addEventListener("terminal-output", (event) =>
+      chunks.push([...(event as CustomEvent<TerminalBytes>).detail]),
+    );
+    element.source =
+      kind === "stream"
+        ? new ReadableStream<TerminalBytes>({
+            start(controller) {
+              controller.enqueue(bytes);
+              controller.close();
+            },
+          })
+        : (async function* () {
+            yield bytes;
+          })();
+    await completed;
+    expect((await element.serialize()).data).toBe("A\ufffd");
+    element.source = null;
+    element.remove();
+    document.body.append(element);
+    expect((await element.serialize()).data).toBe("A\ufffd");
+    expect([...element.getOutput()]).toEqual([...bytes]);
+    expect(chunks).toEqual([[...bytes]]);
+    expect(replies).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  it("does not finish a detached source's partial character with bytes from a new stream", async () => {
+    const { element, replies } = await terminal();
+    const bytes = new TextEncoder().encode("\u4e2dX\x1b[6n");
+    element.source = { subscribe: (emit) => emit(bytes.slice(0, 2)) };
+    await element.serialize();
+    element.source = { subscribe: (emit) => emit(bytes.slice(2)) };
+    const snapshot = await element.serialize();
+    expect(snapshot.data).not.toContain("\u4e2d");
+    expect(snapshot.data).toContain("\ufffdX");
+    await vi.waitFor(() => expect(replies).toEqual(["\x1b[1;3R"]));
+    element.source = null;
+    element.remove();
+    document.body.append(element);
+    expect((await element.serialize()).data).toBe(snapshot.data);
+    expect([...element.getOutput()]).toEqual([...bytes]);
+  });
+
+  it("keeps completed UTF-8 boundaries through byte retention, rollover and a smaller limit", async () => {
+    const { element } = await terminal();
+    element.maxOutputBytes = 8;
+    const bytes = new TextEncoder().encode("prefix\u4e2dX");
+    const completed = new Promise<void>((resolve) => element.addEventListener("terminal-complete", () => resolve()));
+    element.source = (async function* () {
+      yield bytes.slice(0, 8);
+    })();
+    await completed;
+    element.source = { subscribe: (emit) => emit(bytes.slice(8)) };
+    element.source = null;
+    expect((await element.serialize()).data).toContain("\ufffd\ufffdX");
+    element.maxOutputBytes = 4;
+    element.remove();
+    document.body.append(element);
+    expect((await element.serialize()).data).toBe("\ufffd\ufffdX");
+    expect([...element.getOutput()]).toEqual([...bytes.slice(-4)]);
+    element.source = { subscribe: (emit) => emit(bytes.slice(-4)) };
+    element.source = null;
+    element.remove();
+    document.body.append(element);
+    expect((await element.serialize()).data).toBe("\u4e2dX");
+  });
+
   it("keeps the xterm grid and Unicode widths when WebGL2 context creation fails", async () => {
     vi.stubGlobal("WebGL2RenderingContext", vi.fn());
     const contexts = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);

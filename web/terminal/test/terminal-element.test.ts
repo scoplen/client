@@ -67,6 +67,22 @@ describe("ScoplenTerminalElement", () => {
     expect(errors[0]).toBeInstanceOf(TerminalBoundsError);
   });
 
+  it("keeps cancelled UTF-8 tails out of the fallback preview, search and copy", async () => {
+    const bytes = new TextEncoder().encode("A\u4e2dX");
+    const element = mount({ source: { subscribe: (emit) => emit(bytes.slice(0, 3)) } });
+    element.source = null;
+    expect(element.shadowRoot?.querySelector("pre")?.textContent).toBe("A");
+    element.source = { subscribe: (emit) => emit(bytes.slice(3)) };
+    expect(element.shadowRoot?.querySelector("pre")?.textContent).toBe("A\ufffdX");
+    expect(element.findNext("\u4e2d")).toBe(false);
+    expect(element.findPrevious("\ufffdX")).toBe(true);
+    const writeText = vi.fn();
+    element.clipboard = { writeText };
+    expect(await element.copyAll()).toBe(true);
+    expect(writeText).toHaveBeenCalledWith("A\ufffdX");
+    expect([...element.getOutput()]).toEqual([...bytes]);
+  });
+
   it("unsubscribes a source on disconnect and can attach again", () => {
     let subscriptions = 0;
     let cancellations = 0;
@@ -90,6 +106,86 @@ describe("ScoplenTerminalElement", () => {
     expect(subscriptions).toBe(2);
     element.source = null;
     expect(cancellations).toBe(2);
+  });
+
+  it("ignores a late subscription callback after switching back to the same source", () => {
+    const callbacks: ((bytes: TerminalBytes) => void)[] = [];
+    const source = {
+      subscribe(emit: (bytes: TerminalBytes) => void) {
+        callbacks.push(emit);
+      },
+    };
+    const element = mount({ source });
+    const output = vi.fn();
+    element.addEventListener("terminal-output", output);
+    element.source = null;
+    element.source = source;
+    callbacks[0]!(new Uint8Array([1]));
+    callbacks[1]!(new Uint8Array([2]));
+    expect(output).toHaveBeenCalledOnce();
+    expect([...element.getOutput()]).toEqual([2]);
+  });
+
+  it.each(["chunk", "end"])("discards a reader or iterator's pending %s after replacement", async (result) => {
+    for (const source of [
+      new ReadableStream<TerminalBytes>({
+        start(controller) {
+          if (result === "chunk") controller.enqueue(new Uint8Array([1]));
+          controller.close();
+        },
+      }),
+      (async function* () {
+        if (result === "chunk") yield new Uint8Array([1]);
+      })(),
+    ]) {
+      const element = mount({ source });
+      const completed = vi.fn();
+      element.addEventListener("terminal-complete", completed);
+      element.source = { subscribe: (emit) => emit(new Uint8Array([2])) };
+      await flush();
+      expect(completed).not.toHaveBeenCalled();
+      expect([...element.getOutput()]).toEqual([2]);
+      element.remove();
+    }
+  });
+
+  it("keeps the new subscription when the first chunk synchronously replaces its source", () => {
+    const element = mount();
+    const oldStop = vi.fn();
+    const newStop = vi.fn();
+    element.addEventListener(
+      "terminal-output",
+      () => {
+        element.source = { subscribe: () => newStop };
+      },
+      { once: true },
+    );
+    element.source = {
+      subscribe(emit) {
+        emit(new Uint8Array([1]));
+        return oldStop;
+      },
+    };
+    expect(oldStop).toHaveBeenCalledOnce();
+    expect(newStop).not.toHaveBeenCalled();
+    expect(element.getOutput()).toHaveLength(0);
+    element.remove();
+    expect(newStop).toHaveBeenCalledOnce();
+  });
+
+  it("subscribes only once when aborting the old source installs a new one", () => {
+    const replacement = { subscribe: vi.fn() };
+    const element = mount();
+    element.source = {
+      subscribe(_, { signal }) {
+        signal.addEventListener("abort", () => {
+          element.source = replacement;
+        });
+      },
+    };
+    element.source = null;
+    expect(element.source).toBe(replacement);
+    expect(replacement.subscribe).toHaveBeenCalledOnce();
   });
 
   it.each(["source", "policy", "clipboard"])("discards a clipboard response after a %s round trip", async (change) => {

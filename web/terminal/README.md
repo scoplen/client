@@ -68,8 +68,21 @@ An old write's completion or failure cannot write to the replacement sink or
 emit an error into its connection. Assigning the same sink again keeps its
 queued input. Output remains available when the source or sink changes.
 
-Output bytes are written to xterm.js and retained as the most recent
-`maxOutputBytes` bytes (1 MiB by default). `profile.scrollback` controls the
+Replacing or disconnecting a source aborts its subscription. Late chunks,
+completion events and failed reads from that subscription are discarded, even
+if you assign the same source again. A source can emit during `subscribe()`.
+If that first chunk causes a new subscription, the previous cleanup runs
+without detaching the replacement.
+
+Each live subscription decodes UTF-8 across chunks before writing text to
+xterm.js. This keeps a split multibyte character intact. Malformed UTF-8
+renders with replacement characters. A stream or async iterator ending in
+a partial character queues its replacement character before `terminal-complete`.
+Cancelling a subscription discards its incomplete character. Replay, fallback
+search and copy keep those boundaries so two subscriptions cannot combine
+their bytes into a character. `getOutput()` and `terminal-output` keep the
+original bytes. The element retains the most recent `maxOutputBytes` bytes
+(1 MiB by default). `profile.scrollback` controls the
 xterm scrollback row limit. Input frames are limited to 64 KiB and pending sink
 writes to 32. These limits make a stalled or untrusted transport observable
 instead of allowing unbounded memory growth.
@@ -300,6 +313,31 @@ use the clipboard or write to a transport. The preview has no cursor,
 scrollback or search. In the desktop app, use **View output** for those
 earlier lines.
 
+## High-volume plain text
+
+The terminal groups bursts of printable ASCII output. A block of at least
+4 KiB can join the current batch until xterm drains its queue or the batch
+reaches 4 MiB. A small echo, control sequence, source change or snapshot
+request flushes the batch. Whole rows are omitted from rendering only when
+the remaining text will push them beyond both the visible grid and the
+configured scrollback. Raw output events, byte retention and the terminal
+accessibility tree remain active.
+
+Short prompts containing a bell, complete ASCII icon and title updates
+(OSC 0, 1 and 2), color changes, cursor and status queries or bracketed-paste
+mode changes pass through to xterm while keeping the next plain burst eligible
+for batching. Other controls, split sequences and non-ASCII text return the
+renderer to normal parsing until an empty restoration or a
+fresh terminal with no replay. Existing settings, input and output limits
+apply on both paths.
+
+Search treats the first retained row as the start of the available text,
+including when a longer wrapped line began outside the scrollback limit.
+
+`clearOutput()` clears byte history, search selection and scrollback. It keeps
+the current prompt line. Output already queued for rendering cannot bring
+back cleared history, and new output follows the prompt normally.
+
 ## Development
 
 ```bash
@@ -310,6 +348,39 @@ pnpm --dir web/terminal build
 
 Typecheck and test commands build the package first so public-package tests work
 on a fresh checkout.
+
+### Output batching and search
+
+Run `pnpm --filter @scoplen/terminal test test/output-batch.test.ts` from
+the client repository root. The regressions compare a burst to the same
+bytes supplied in 256-byte frames. They check snapshots, raw events,
+cursor position, search, terminal modes, repeated keyboard input and a
+change of subscription.
+
+To compare browser throughput, use a fresh terminal or restore an empty
+snapshot at the fitted grid. Set scrollback to 2,000 and leave the default
+1 MiB byte history. Supply 64 consecutive 64 KiB frames through a callback
+source. Use printable ASCII in one run and 62 printable characters followed
+by CRLF per line in another. Append a new line, an 11-character marker and
+the cursor query `CSI 6 n`. Measure from the first source call to the sink's
+cursor reply at column 12. Time serialization separately and check the
+marker, original output event lengths and retained byte count. During the
+run, send one probe per animation frame to the primary sink. Record the
+slowest frame as well as the transfer rate. A control run can send
+`CSI ? 7 h` before timing to explicitly select ordinary wraparound and
+exercise the full parser.
+
+Repeat with a short shell prompt containing BEL and with a complete
+`OSC 0 ; title BEL` followed by the same prompt without a bell. Before
+timing, wait for `serialize()` to drain that prompt. Only the first case
+should report a bell. Check the throughput, cursor, probes and retained
+bytes for each case.
+
+Use a separate PTY session and browser key events to measure echo latency.
+A synthetic source burst cannot establish network or native rendering
+latency.
+
+### Recorded sessions
 
 The compatibility tests replay recordings from a 64-column, 8-row OpenSSH PTY
 through the public terminal element. The `less` case checks paging with Space

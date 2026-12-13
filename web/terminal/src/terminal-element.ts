@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 /* eslint-disable @typescript-eslint/no-invalid-void-type */
 import { FitAddon } from "@xterm/addon-fit";
-import { SearchAddon, type ISearchOptions } from "@xterm/addon-search";
+import type { ISearchOptions } from "@xterm/addon-search";
 import { SerializeAddon } from "@xterm/addon-serialize";
 import { Terminal as XtermTerminal, type ITerminalOptions } from "@xterm/xterm";
 import {
@@ -25,6 +25,9 @@ import { TerminalImeCompositionBridge, watchHelperComposition } from "./ime";
 import { Unicode15Provider } from "./unicode15";
 import { installCursorReports } from "./cursor-reports";
 import { installRenderer } from "./renderer";
+import { RecentOutput } from "./recent-output";
+import { OutputBatch } from "./output-batch";
+import { ScrollbackSearch } from "./scrollback-search";
 import { DEFAULT_MAX_OUTPUT_BYTES, validateSnapshot } from "./snapshot";
 
 export const TERMINAL_TAG_NAME = "scoplen-terminal";
@@ -191,12 +194,16 @@ export class ScoplenTerminalElement extends HTMLElementBase {
   private _maxOutputBytes = DEFAULT_MAX_OUTPUT_BYTES;
   private _maxInputBytes = DEFAULT_MAX_INPUT_BYTES;
   private _maxPendingWrites = DEFAULT_MAX_PENDING_WRITES;
-  private outputBytes = new Uint8Array();
+  private readonly outputBytes = new RecentOutput();
+  private readonly outputDecoder = new TextDecoder();
+  private outputLimitReported = false;
+  private linesBelow = 0;
   private terminalHost: HTMLElement | null = null;
   private fallbackOutput: HTMLElement | null = null;
   private broadcastIndicator: HTMLElement | null = null;
   private terminal: XtermTerminal | null = null;
-  private searchAddon: SearchAddon | null = null;
+  private outputBatch: OutputBatch | null = null;
+  private searchAddon: ScrollbackSearch | null = null;
   private fitAddon: FitAddon | null = null;
   private serializeAddon: SerializeAddon | null = null;
   private cursorReports: ReturnType<typeof installCursorReports> | null = null;
@@ -277,6 +284,7 @@ export class ScoplenTerminalElement extends HTMLElementBase {
     const terminal = this.terminal;
     if (!terminal || !this.connected)
       return Promise.reject(new TerminalError("renderer", "terminal renderer is unavailable"));
+    this.outputBatch?.flush();
     return new Promise((resolve, reject) => {
       const cancelled = (error: Error) => reject(error);
       this.flushWaiters.add(cancelled);
@@ -324,10 +332,13 @@ export class ScoplenTerminalElement extends HTMLElementBase {
     try {
       await this.flushTerminal();
       terminal.reset();
+      this.outputBatch = new OutputBatch(terminal, !snapshot.data);
       this.vt52Keyboard = false;
       this.cursorReports?.reset();
       terminal.resize(snapshot.columns, snapshot.rows);
-      this.outputBytes = toBinary(snapshot.data).slice(-this._maxOutputBytes);
+      this.outputBytes.clear();
+      this.outputLimitReported = false;
+      this.outputBytes.append(toBinary(snapshot.data), this._maxOutputBytes);
       terminal.write(snapshot.data);
       await this.flushTerminal();
     } finally {
@@ -414,9 +425,12 @@ export class ScoplenTerminalElement extends HTMLElementBase {
   }
 
   set maxOutputBytes(value: number) {
-    this._maxOutputBytes = positiveLimit(value, "maxOutputBytes");
-    if (this.outputBytes.byteLength > this._maxOutputBytes) {
-      this.outputBytes = this.outputBytes.slice(-this._maxOutputBytes);
+    const limit = positiveLimit(value, "maxOutputBytes");
+    if (limit === this._maxOutputBytes) return;
+    this._maxOutputBytes = limit;
+    this.outputLimitReported = false;
+    if (this.outputBytes.length > limit) {
+      this.outputBytes.trim(limit);
       this.renderFallbackOutput();
     }
   }
@@ -595,7 +609,7 @@ export class ScoplenTerminalElement extends HTMLElementBase {
     if (this.searchAddon && this.terminal) {
       return this.searchAddon.findNext(term, options);
     }
-    return term.length > 0 && new TextDecoder().decode(this.outputBytes).includes(term);
+    return this.outputBytes.text().includes(term);
   }
 
   findPrevious(term: string, options?: ISearchOptions): boolean {
@@ -605,7 +619,7 @@ export class ScoplenTerminalElement extends HTMLElementBase {
     if (this.searchAddon && this.terminal) {
       return this.searchAddon.findPrevious(term, options);
     }
-    return term.length > 0 && new TextDecoder().decode(this.outputBytes).includes(term);
+    return this.outputBytes.text().includes(term);
   }
 
   clearSearch(): void {
@@ -628,7 +642,7 @@ export class ScoplenTerminalElement extends HTMLElementBase {
       this.terminal.clearSelection();
       return this.writeClipboard(text);
     }
-    return this.writeClipboard(new TextDecoder().decode(this.outputBytes));
+    return this.writeClipboard(this.outputBytes.text());
   }
 
   /** UTF-8 frame size for a paste in the current mode, without sending input. */
@@ -703,17 +717,41 @@ export class ScoplenTerminalElement extends HTMLElementBase {
   }
 
   getOutput(): TerminalBytes {
-    return cloneBytes(this.outputBytes);
+    return this.outputBytes.read();
   }
 
   clearOutput(): void {
-    this.outputBytes = new Uint8Array();
-    this.terminal?.clear();
+    this.outputBatch?.flush();
+    this.outputBytes.clear();
+    this.outputDecoder.decode();
+    this.outputLimitReported = false;
+    const terminal = this.terminal;
+    if (terminal) {
+      // clear() is synchronous but xterm may still be parsing earlier output.
+      // Place a second clear before anything received after this call.
+      terminal.write("", () => {
+        if (this.terminal !== terminal) return;
+        terminal.clear();
+        this.reportScrollback();
+      });
+      this.clearSearch();
+      terminal.clear();
+    }
+    this.reportScrollback();
     this.renderFallbackOutput();
   }
 
   scrollToBottom(): void {
     this.terminal?.scrollToBottom();
+    this.reportScrollback();
+  }
+
+  private reportScrollback(): void {
+    const buffer = this.terminal?.buffer.active;
+    const linesBelow = buffer?.type === "normal" ? buffer.baseY - buffer.viewportY : 0;
+    if (linesBelow === this.linesBelow) return;
+    this.linesBelow = linesBelow;
+    this.dispatchEvent(new CustomEvent<number>("terminal-scrollback", { detail: linesBelow }));
   }
 
   private ensureTerminal(): void {
@@ -727,6 +765,7 @@ export class ScoplenTerminalElement extends HTMLElementBase {
       terminal.unicode.activeVersion = "15";
       terminal.open(this.terminalHost);
       this.terminal = terminal;
+      this.outputBatch = new OutputBatch(terminal, this.outputBytes.length === 0);
       if (terminal.textarea)
         this.helperComposition = watchHelperComposition(terminal.textarea, () => this._readOnly || this.restoring);
       terminal.attachCustomKeyEventHandler((event) => {
@@ -736,7 +775,7 @@ export class ScoplenTerminalElement extends HTMLElementBase {
         return !this.handleSpecialKey(event);
       });
       this.cursorReports = installCursorReports(terminal);
-      this.searchAddon = new SearchAddon();
+      this.searchAddon = new ScrollbackSearch();
       terminal.loadAddon(this.searchAddon);
       this.fitAddon = new FitAddon();
       terminal.loadAddon(this.fitAddon);
@@ -772,6 +811,12 @@ export class ScoplenTerminalElement extends HTMLElementBase {
             setWinLines: cols === 80 || cols === 132,
           };
           this.dispatchEvent(new CustomEvent<TerminalSize>("terminal-resize", { detail: { columns: cols, rows } }));
+          this.reportScrollback();
+        }),
+        terminal.onScroll(() => this.reportScrollback()),
+        terminal.onWriteParsed(() => this.reportScrollback()),
+        terminal.onSelectionChange(() => {
+          this.dispatchEvent(new CustomEvent<string>("terminal-selection", { detail: terminal.getSelection() }));
         }),
         terminal.onData((data) => {
           if (this.restoring || this._readOnly) return;
@@ -785,8 +830,8 @@ export class ScoplenTerminalElement extends HTMLElementBase {
         }),
       ];
       this.setFallbackVisibility(false);
-      if (this.outputBytes.byteLength > 0) {
-        terminal.write(this.outputBytes);
+      if (this.outputBytes.length > 0) {
+        terminal.write(this.outputBytes.text());
       }
       // The grid follows the element: as many rows and columns as fit.
       if (typeof ResizeObserver === "function") {
@@ -796,6 +841,7 @@ export class ScoplenTerminalElement extends HTMLElementBase {
       this.scheduleFit();
     } catch (error) {
       this.terminal = null;
+      this.outputBatch = null;
       this.searchAddon = null;
       this.setFallbackVisibility(true);
       this.reportError(new TerminalError("renderer", `xterm.js could not initialize: ${String(error)}`));
@@ -813,6 +859,10 @@ export class ScoplenTerminalElement extends HTMLElementBase {
     cancelAnimationFrame(this.fitFrame);
     this.fitFrame = requestAnimationFrame(() => {
       if (!this.terminal || !this.fitAddon || this.offsetWidth === 0 || this.offsetHeight === 0) return;
+      if (this.outputBatch?.usesCurrentGrid) {
+        this.scheduleFit();
+        return;
+      }
       try {
         this.fitAddon.fit();
       } catch {
@@ -843,7 +893,9 @@ export class ScoplenTerminalElement extends HTMLElementBase {
     this.searchAddon = null;
     this.terminal?.dispose();
     this.terminal = null;
+    this.outputBatch = null;
     this.vt52Keyboard = false;
+    this.linesBelow = 0;
     this.setFallbackVisibility(true);
   }
 
@@ -867,6 +919,7 @@ export class ScoplenTerminalElement extends HTMLElementBase {
       // xterm's options object also exposes constructor-only dimensions such as
       // `cols` and `rows`; copying it back would make a profile update throw.
       const previousScrollback = this.terminal.options.scrollback;
+      this.outputBatch?.flush();
       this.terminal.options = { ...this._profile };
       if (this.terminal.options.scrollback !== previousScrollback) this.cursorReports?.reset();
       // A new font or size changes how many cells fit.
@@ -888,14 +941,14 @@ export class ScoplenTerminalElement extends HTMLElementBase {
 
   private renderFallbackOutput(): void {
     if (this.fallbackOutput) {
-      this.fallbackOutput.textContent = new TextDecoder().decode(this.outputBytes);
+      this.fallbackOutput.textContent = this.outputBytes.text();
     }
   }
 
   private attachSource(): void {
     this.detachSource();
     const source = this._source;
-    if (!source || !this.connected) {
+    if (!source || !this.connected || this.sourceAbort) {
       return;
     }
     const abort = new AbortController();
@@ -904,37 +957,45 @@ export class ScoplenTerminalElement extends HTMLElementBase {
       if (isReadableStream(source)) {
         const reader = source.getReader();
         this.sourceUnsubscribe = () => {
-          abort.abort();
-          void reader.cancel();
+          void reader.cancel().catch(() => undefined);
           reader.releaseLock();
         };
         void this.consumeReader(reader, abort.signal);
       } else if (isAsyncIterable(source)) {
         const iterator = source[Symbol.asyncIterator]();
         this.sourceUnsubscribe = () => {
-          abort.abort();
           if (iterator.return) {
-            void iterator.return();
+            void iterator.return().catch(() => undefined);
           }
         };
         void this.consumeIterator(iterator, abort.signal);
       } else {
-        this.sourceUnsubscribe = normalizeUnsubscribe(
-          source.subscribe((chunk) => this.receiveOutput(chunk), { signal: abort.signal }),
+        const unsubscribe = normalizeUnsubscribe(
+          source.subscribe((chunk) => this.receiveOutput(chunk, abort.signal), { signal: abort.signal }),
         );
+        // A synchronous first chunk can replace this subscription before it returns.
+        if (abort.signal.aborted) unsubscribe();
+        else this.sourceUnsubscribe = unsubscribe;
       }
     } catch (error) {
-      this.reportError(error);
-      this.detachSource();
+      if (!abort.signal.aborted) {
+        this.detachSource();
+        this.reportError(error);
+      }
     }
   }
 
   private detachSource(): void {
-    this.sourceAbort?.abort();
     this.cancelComposition();
+    if (this.outputDecoder.decode()) {
+      this.outputBytes.markPartialEnd("cancelled");
+      if (!this.terminal) this.renderFallbackOutput();
+    }
+    const abort = this.sourceAbort;
     this.sourceAbort = null;
     const unsubscribe = this.sourceUnsubscribe;
     this.sourceUnsubscribe = null;
+    abort?.abort();
     if (unsubscribe) {
       try {
         unsubscribe();
@@ -944,15 +1005,26 @@ export class ScoplenTerminalElement extends HTMLElementBase {
     }
   }
 
+  private completeOutput(): void {
+    const tail = this.outputDecoder.decode();
+    this.outputBatch?.flush();
+    if (tail) {
+      this.outputBytes.markPartialEnd("complete");
+      this.outputBatch?.write(tail);
+    }
+    this.dispatchEvent(new Event("terminal-complete"));
+  }
+
   private async consumeReader(reader: ReadableStreamDefaultReader<TerminalBytes>, signal: AbortSignal): Promise<void> {
     try {
       while (!signal.aborted) {
         const result = await reader.read();
+        if (signal.aborted) return;
         if (result.done) {
-          this.dispatchEvent(new Event("terminal-complete"));
+          this.completeOutput();
           break;
         }
-        this.receiveOutput(result.value);
+        this.receiveOutput(result.value, signal);
       }
     } catch (error) {
       if (!signal.aborted) {
@@ -967,11 +1039,12 @@ export class ScoplenTerminalElement extends HTMLElementBase {
     try {
       while (!signal.aborted) {
         const result = await iterator.next();
+        if (signal.aborted) return;
         if (result.done) {
-          this.dispatchEvent(new Event("terminal-complete"));
+          this.completeOutput();
           break;
         }
-        this.receiveOutput(result.value);
+        this.receiveOutput(result.value, signal);
       }
     } catch (error) {
       if (!signal.aborted) {
@@ -980,8 +1053,8 @@ export class ScoplenTerminalElement extends HTMLElementBase {
     }
   }
 
-  private receiveOutput(chunk: TerminalBytes): void {
-    if (!this.connected) {
+  private receiveOutput(chunk: TerminalBytes, signal: AbortSignal): void {
+    if (!this.connected || signal.aborted) {
       return;
     }
     if (!isBytes(chunk)) {
@@ -990,22 +1063,18 @@ export class ScoplenTerminalElement extends HTMLElementBase {
     }
     const output = cloneBytes(chunk);
     this.dispatchEvent(new CustomEvent<TerminalBytes>("terminal-output", { detail: cloneBytes(output) }));
-    const actualOutputBytes = this.outputBytes.byteLength + output.byteLength;
-    const exceeded = actualOutputBytes > this._maxOutputBytes;
-    if (output.byteLength >= this._maxOutputBytes) {
-      this.outputBytes = output.slice(-this._maxOutputBytes);
-    } else {
-      const merged = new Uint8Array(this.outputBytes.byteLength + output.byteLength);
-      merged.set(this.outputBytes);
-      merged.set(output, this.outputBytes.byteLength);
-      this.outputBytes = merged.byteLength > this._maxOutputBytes ? merged.slice(-this._maxOutputBytes) : merged;
-    }
-    if (this.terminal) {
-      this.terminal.write(output);
+    if (signal.aborted) return;
+    const actualOutputBytes = this.outputBytes.length + output.byteLength;
+    this.outputBytes.append(output, this._maxOutputBytes);
+    // xterm 6 loses an interim 0x80 continuation at some UTF-8 chunk boundaries.
+    const text = this.outputDecoder.decode(output, { stream: true });
+    if (this.outputBatch) {
+      if (text) this.outputBatch.write(text);
     } else {
       this.renderFallbackOutput();
     }
-    if (exceeded) {
+    if (actualOutputBytes > this._maxOutputBytes && !this.outputLimitReported) {
+      this.outputLimitReported = true;
       this.reportError(new TerminalBoundsError("output", this._maxOutputBytes, actualOutputBytes));
     }
   }

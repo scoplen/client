@@ -39,7 +39,9 @@ follow xterm's margin lifetime.
    codepoint provider before opening the renderer, loads the search addon, installs input
    and IME listeners, and subscribes to the source.
 2. Source chunks are copied, emitted as `terminal-output`, retained under the
-   byte cap, and written to xterm.js.
+   byte cap, and written to xterm.js. Each subscription owns an abort signal.
+   Callback delivery, stream reads and iterator results check that signal before
+   delivering data or completion to a replacement session.
 3. xterm `onData` and `onBinary` input is converted to `Uint8Array` and enters
    the same bounded, serialized sink path as `send()`.
 4. `disconnectedCallback` aborts and unsubscribes the source, disposes xterm.js,
@@ -51,6 +53,34 @@ follow xterm's margin lifetime.
 The React binding assigns `source` only when the source identity changes. Profile,
 theme, sink, and limit updates preserve an existing subscription, so rendering a
 new profile object cannot restart a caller-owned transport.
+
+Live output uses a streaming UTF-8 decoder. The byte decoder in xterm 6 treats
+a buffered continuation byte of `0x80` as an absent byte on some chunk splits.
+Passing complete text to xterm avoids losing valid wide characters. A stream
+or iterator reaching EOF flushes the decoder before its completion event.
+Cancellation discards pending bytes. If either ends inside a character,
+the retained output records the byte offset and reason until those bytes
+roll out of the buffer. Reattaching and using fallback display, search or
+copy decode each side separately. The raw retention limit and events still
+count and expose the original bytes.
+
+The output batcher groups large printable ASCII chunks up to 4 MiB while
+waiting for xterm's public write callback. A leading run of single-cell
+characters can lose complete grid-width rows without moving the final
+cursor. A suffix with enough CRLF records can start at a CRLF because it
+establishes its own column. Both calculations retain the complete scrollback,
+visible page and two extra rows for initial and pending wraps. Fitting waits
+for shortened writes to finish at the grid used in that calculation. A short
+ASCII prompt may include complete OSC 0, 1 and 2 sequences ending in BEL
+or ST. They change the icon or title while preserving the grid. Unknown
+controls and fragmented sequences disable compaction so an active margin,
+charset or alternate buffer cannot invalidate these assumptions.
+
+Clearing the visible scrollback also queues a clear after earlier writes so
+they cannot restore discarded lines. Both keep xterm's prompt row. The
+search addon's line cache normally expires on a cursor move, line feed or
+resize. Its view also invalidates cached lines on scroll and parsed writes
+because an erase, overwrite or buffer change can leave the cursor in place.
 
 The component and xterm share one external shadow stylesheet. Its load
 handler repeats the fit because the host may already have been measured
@@ -83,8 +113,11 @@ emulator and does not claim full-screen program compatibility.
 
 - **Profiles:** `TerminalProfile` is the small stable subset of xterm options
   that affects user-visible terminal appearance and scrollback.
-- **Search:** `SearchAddon` searches xterm's retained rows. The byte preview is
-  used only as a capability fallback.
+- **Search:** `SearchAddon` searches xterm's retained rows. Its read view
+  treats row zero as a logical line start and stops at the public buffer
+  length. This keeps an incomplete wrapped line searchable without reading
+  back around xterm's circular buffer. Neither the buffer nor serialization
+  is modified. The byte preview is used only as a capability fallback.
 - **Clipboard:** read/write operations are injected or use `navigator.clipboard`.
   Permission errors return `false` and emit a typed `clipboard` error.
   Pending paste reads retain their renderer lifecycle, source subscription,
