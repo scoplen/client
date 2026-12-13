@@ -455,7 +455,8 @@ at most 64 terminal panes and tunnels combined, including at most 16 saved tunne
 Each terminal also retains whether Files is open and its selected remote directory,
 including inactive panes or a directory whose listing failed. Temporary runs are not captured.
 
-Explicit Open validates the complete definition before appending fresh SSH terminals
+**Review layout** shows each tab, focused pane, Login, Files directory and selected
+tunnel. **Open workspace** validates the complete definition before appending fresh SSH terminals
 and starting each saved tunnel through its ordinary preparation. It preserves existing
 connections and shows each tunnel's accepted run or exact start refusal. Acceptance
 may still require trust or authentication in Tunnels; another tunnel's refusal does
@@ -464,15 +465,16 @@ Saving includes failed or closed ordinary panes, but refuses the entire definiti
 if any pane contains saved output or unsupported team intent. Save creates a new local
 object without starting connections; Personal adoption stays separate.
 
-Loading or listing never connects. After ordinary Host trust and authentication, a restored
-Files panel lists its exact saved directory on that terminal's new SSH connection. A missing
+Loading or listing never connects. Opening a saved terminal tab focuses its selected pane.
+After ordinary Host trust and authentication, each restored Files panel lists its exact
+saved directory on that terminal's new SSH connection, including in unfocused panes. A missing
 or denied directory stays selected with Try again, Home and Close files available. No shell
 directory command is sent. Closed panels stay closed, and reconnect keeps its ordinary
 closed-panel behavior. Output, commands, remote processes and transfer queues are not restored.
 Earlier tab-only, split-only and version-three layouts and other unsupported
 definitions remain byte-identical in Unavailable workspaces with explicit Delete.
-Missing inventory dependencies require repair before opening. Divider dragging,
-detached windows and native restart acceptance remain separate work.
+Missing inventory dependencies require repair before opening. Divider dragging and
+detached windows remain separate work.
 
 Tunnels starts saved or temporary Local TCP, Remote TCP and Dynamic SOCKS forwards independently
 of terminal tabs. In New tunnel, choose a Login and Start without saving for a one-off run,

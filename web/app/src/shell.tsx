@@ -440,6 +440,7 @@ export function Shell({
                 }
                 setSessions((current) => [...current, ...added]);
                 setActiveTab(opened.active === null ? "hosts" : ids[opened.active]!.id);
+                if (opened.active !== null) setFocusRequest({ id: ids[opened.active]!.focused });
                 setView("hosts");
                 void restoreForwards(opened.forwards);
               }}
@@ -483,29 +484,32 @@ export function Shell({
             aria-label={t("panes.workspace")}
             className="h-full min-h-0"
           >
-            <div className="flex h-10 shrink-0 items-center justify-end gap-1 border-b border-border px-3">
-              <Button
-                variant="ghost"
-                disabled={currentIds.length < 2}
-                onClick={() => {
-                  const id = workspace.moveFocus(-1);
-                  if (id) selectPane(id, true);
-                }}
-              >
-                {t("panes.previous")}
-              </Button>
-              <Button
-                variant="ghost"
-                disabled={currentIds.length < 2}
-                onClick={() => {
-                  const id = workspace.moveFocus(1);
-                  if (id) selectPane(id, true);
-                }}
-              >
-                {t("panes.next")}
-              </Button>
-            </div>
-            <div className="min-h-0 overflow-auto overscroll-contain" style={{ height: "calc(100% - 2.5rem)" }}>
+            {currentIds.length > 1 ? (
+              <div className="flex h-10 shrink-0 items-center justify-end gap-1 border-b border-border px-3">
+                <Button
+                  variant="ghost"
+                  onClick={() => {
+                    const id = workspace.moveFocus(-1);
+                    if (id) selectPane(id, true);
+                  }}
+                >
+                  {t("panes.previous")}
+                </Button>
+                <Button
+                  variant="ghost"
+                  onClick={() => {
+                    const id = workspace.moveFocus(1);
+                    if (id) selectPane(id, true);
+                  }}
+                >
+                  {t("panes.next")}
+                </Button>
+              </div>
+            ) : null}
+            <div
+              className="min-h-0 overflow-auto overscroll-contain"
+              style={{ height: currentIds.length > 1 ? "calc(100% - 2.5rem)" : "100%" }}
+            >
               <div className="relative h-full w-full" style={{ minWidth: minimum.width, minHeight: minimum.height }}>
                 {/* Stable siblings preserve terminal DOM and transport across layout changes. */}
                 {sessions.map((session) => {

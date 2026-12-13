@@ -852,23 +852,30 @@ definitions are allowed. Save requires a name and at least one terminal or selec
 tunnel, and refuses the complete save if any pane contains saved output or team intent.
 The dialog separates available definitions from unavailable ones, explains fixed
 failure categories, offers Refresh after a failure and confirms Delete.
+**Review layout** projects the saved panes and tunnels without dispatching anything.
 
 | Generated command | What the core does |
 | --- | --- |
 | `workspacesCreate(input)` | Validates complete trees, Files paths and selected tunnel/Login dependencies, then creates one new local version-four Workspace. Every terminal supplies explicit Closed or Open Files intent. It stores no output, commands, authentication answers or connection state. |
 | `workspacesList()` | Lists current-profile definitions and their availability without reserving or connecting sessions. Unsupported definitions remain visible and deletable. |
-| `workspacesOpen(id)` | Validates the complete saved definition and returns fresh runtime identities, current Login labels, initial Files directories and ordered saved-tunnel intents. Only a successful explicit Open appends the new trees through the normal connection owner, preserving existing tabs and runs. |
+| `workspacesOpen(id)` | Validates the complete saved definition and returns fresh runtime identities, current Login labels, initial Files directories and ordered saved-tunnel intents. Review layout displays that projection. Only a successful explicit Open appends the new trees through the normal connection owner, preserving existing tabs and runs. |
 | `workspacesDelete(id)` | Tombstones the selected definition after ownership checks, including definitions this build cannot open. It does not close live sessions. |
 
 Loading the dialog, startup and unlock never connect automatically. Open starts
 fresh shells with current trust and authentication; it does not replay commands
-or restore remote processes or transfer jobs. Open Files panels list the saved opaque
-directory bytes only after their terminal is ready, on that same SSH connection.
+or restore remote processes or transfer jobs. Opening a terminal tab gives input focus to
+its saved pane. Open Files panels list the saved opaque directory bytes only after their
+terminal is ready, on that same SSH connection. An unfocused restored panel reads its
+initial transfer queue once so it can list the directory without background polling.
 Listing errors keep their directory selected with Try again, explicit Home and Close files.
 Reconnect retains the ordinary closed-panel behavior. Selected tunnels start through
 the existing Tunnels owner with per-start results. Retained versions one through three
-appear unavailable without conversion. Native interaction and restart acceptance
-remain unverified in the roadmap.
+appear unavailable without conversion. The roadmap tracks platform acceptance
+separately for terminal panes, Files and tunnels.
+
+Choosing **Open another session** from a tab menu creates a new connection
+and gives its terminal keyboard focus. Trust and authentication prompts
+still take precedence. Existing panes and their output stay open.
 
 ## Command snippets
 

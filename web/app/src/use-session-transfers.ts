@@ -19,14 +19,15 @@ type QueueState = {
 };
 
 /** Observing Files never owns, cancels, or restarts a Rust transfer. */
-export function useSessionTransfers(sessionId: string, visible: boolean) {
+export function useSessionTransfers(sessionId: string, visible: boolean, restoreFiles = false) {
   const commands = useProfileCommands();
   const [state, setState] = useState<QueueState>({ sessionId, snapshot: null, issue: null });
   const inFlight = useRef(false);
   const accepted = useRef<{ sessionId: string; queueId: string; revision: bigint } | null>(null);
 
   useEffect(() => {
-    if (!visible) return;
+    // A restored directory needs one queue check even in an unfocused pane.
+    if (!visible && (!restoreFiles || accepted.current?.sessionId === sessionId)) return;
     let current = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -73,7 +74,7 @@ export function useSessionTransfers(sessionId: string, visible: boolean) {
           }));
       } finally {
         inFlight.current = false;
-        schedule();
+        if (visible) schedule();
       }
     };
 
@@ -82,7 +83,7 @@ export function useSessionTransfers(sessionId: string, visible: boolean) {
       current = false;
       clearTimeout(timer);
     };
-  }, [sessionId, visible, commands]);
+  }, [sessionId, visible, restoreFiles, commands]);
 
   return state.sessionId === sessionId ? state : { sessionId, snapshot: null, issue: null };
 }

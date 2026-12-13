@@ -111,6 +111,34 @@ function dialog(input: WorkspaceInput["tabs"] = tabs, locale: "en" | "zh-Hans" =
   };
 }
 
+it("previews the saved pane and its Files location without starting it", async () => {
+  api.workspacesList.mockResolvedValue({ status: "ok", data: [saved] });
+  const restored = openedTab("fresh-first", "login-first", "First host · ops");
+  const data = {
+    tabs: [
+      {
+        ...restored,
+        tree: {
+          kind: "terminal",
+          terminal: { ...restored.tree.terminal, files: { path: [47, 116, 109, 112], label: "/tmp" } },
+        },
+      },
+    ],
+    active: 0,
+    forwards: [],
+  };
+  api.workspacesOpen.mockResolvedValue({ status: "ok", data });
+  const fixture = dialog();
+  await userEvent.click(await screen.findByRole("button", { name: "Review layout" }));
+  expect(await screen.findByText("Tab 1 · Selected")).toBeTruthy();
+  expect(screen.getByText("First host · ops · Focused pane")).toBeTruthy();
+  expect(screen.getByText("/tmp")).toBeTruthy();
+  expect(fixture.onOpen).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole("button", { name: "Open workspace" }));
+  await waitFor(() => expect(fixture.onOpen).toHaveBeenCalledExactlyOnceWith(data));
+  expect(api.workspacesOpen).toHaveBeenCalledTimes(2);
+});
+
 it("saves actual terminal selection, survives app remount and connects only after explicit Open", async () => {
   const app = shell();
   expect(api.workspacesOpen).not.toHaveBeenCalled();

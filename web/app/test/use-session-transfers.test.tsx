@@ -61,6 +61,23 @@ it("reads current Rust state when Files opens and stops observing when hidden", 
   expect(view.result.current.snapshot).toEqual(snapshot());
 });
 
+it("loads an initial queue for restored Files without polling the inactive pane", async () => {
+  const view = renderHook(({ visible, restored }) => useSessionTransfers("session-1", visible, restored), {
+    initialProps: { visible: false, restored: false },
+  });
+  expect(queue).not.toHaveBeenCalled();
+  await act(async () => view.rerender({ visible: false, restored: true }));
+  expect(view.result.current.snapshot).toEqual(snapshot());
+  await tick();
+  expect(queue).toHaveBeenCalledTimes(1);
+  await act(async () => view.rerender({ visible: true, restored: true }));
+  await tick();
+  expect(queue).toHaveBeenCalledTimes(3);
+  view.rerender({ visible: false, restored: true });
+  await tick();
+  expect(queue).toHaveBeenCalledTimes(3);
+});
+
 it("keeps one request in flight across Strict Mode and hiding/reopening Files", async () => {
   const pending = deferred<{ status: "ok"; data: SessionTransferQueueSnapshot }>();
   queue.mockReturnValueOnce(pending.promise);

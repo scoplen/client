@@ -8,6 +8,7 @@ import type {
   WorkspaceInput,
   WorkspaceIssue,
   WorkspaceView,
+  WorkspaceTree,
   WorkspaceTreeInput,
   AccessProfileSummary,
   ForwardSummary,
@@ -36,10 +37,12 @@ export function WorkspacesDialog({
   const [issue, setIssue] = useState<WorkspaceIssue | null>(null);
   const [name, setName] = useState("");
   const [deleting, setDeleting] = useState<WorkspaceView | null>(null);
+  const [reviewing, setReviewing] = useState<{ item: WorkspaceView; details: OpenedWorkspace } | null>(null);
   const [choices, setChoices] = useState<{ forwards: ForwardSummary[]; profiles: AccessProfileSummary[] } | null>(null);
   const [choicesFailed, setChoicesFailed] = useState(false);
   const [selected, setSelected] = useState<WorkspaceInput["forwards"]>([]);
   const alive = useRef(false);
+  const openingTerminal = useRef(false);
   const inFlight = useRef(false);
   const revision = useRef(0);
   const formId = useId();
@@ -89,10 +92,10 @@ export function WorkspacesDialog({
       alive.current = false;
     };
   }, [reload]);
-  useStoreChanges(
-    ["workspace", "accessProfile", "host", "credential", "route", "hostGroup", "forward"],
-    () => void reload(),
-  );
+  useStoreChanges(["workspace", "accessProfile", "host", "credential", "route", "hostGroup", "forward"], () => {
+    setReviewing(null);
+    void reload();
+  });
 
   const run = async (operation: () => Promise<void>) => {
     if (inFlight.current) return;
@@ -121,14 +124,18 @@ export function WorkspacesDialog({
       }
     });
   };
-  const open = (item: WorkspaceView) =>
+  const open = (item: WorkspaceView, review = false) =>
     void run(async () => {
+      const request = revision.current;
       const result = await commands.workspacesOpen(item.id);
       if (!alive.current) return;
       if (result.status === "error") {
         setIssue(result.error);
         await reload();
+      } else if (review) {
+        if (request === revision.current) setReviewing({ item, details: result.data });
       } else {
+        openingTerminal.current = result.data.active !== null;
         onOpen(result.data);
         onClose();
       }
@@ -164,6 +171,11 @@ export function WorkspacesDialog({
                     : `${t("workspaces.tabs", { count: item.tabCount })} · ${t("workspaces.forwards", { count: item.forwardCount })}`}
                 </p>
               </div>
+              {!item.issue ? (
+                <Button variant="ghost" disabled={busy} onClick={() => open(item, true)}>
+                  {t("workspaces.review")}
+                </Button>
+              ) : null}
               <Button variant="ghost" disabled={busy || !!item.issue} onClick={() => open(item)}>
                 {t("workspaces.open")}
               </Button>
@@ -186,6 +198,7 @@ export function WorkspacesDialog({
   return (
     <Dialog
       open
+      finalFocus={() => !openingTerminal.current}
       onOpenChange={(value) => !value && !busy && onClose()}
       title={t("workspaces.title")}
       closeLabel={t("workspaces.close")}
@@ -208,6 +221,42 @@ export function WorkspacesDialog({
               </Button>
             </div>
           </div>
+        ) : reviewing ? (
+          <section className="space-y-3" aria-labelledby={`${formId}-layout`}>
+            <h2 className="m-0 text-base font-medium wrap-anywhere" id={`${formId}-layout`}>
+              {reviewing.item.name || t("workspaces.unnamed")}
+            </h2>
+            <p className="m-0 text-muted-foreground">{t("workspaces.description")}</p>
+            {reviewing.details.tabs.map((tab, index) => (
+              <div className="border-t border-border pt-2" key={tab.focusedSessionId}>
+                <h3 className="m-0 mb-1 text-sm font-medium">
+                  {t("workspaces.previewTab", { tab: index + 1 })}
+                  {index === reviewing.details.active ? ` · ${t("workspaces.previewSelected")}` : ""}
+                </h3>
+                <WorkspaceLayout tree={tab.tree} focused={tab.focusedSessionId} />
+              </div>
+            ))}
+            {reviewing.details.forwards.length > 0 ? (
+              <div className="border-t border-border pt-2">
+                <h3 className="m-0 mb-1 text-sm font-medium">{t("workspaces.restoreTitle")}</h3>
+                <ul className="m-0 list-inside p-0">
+                  {reviewing.details.forwards.map((forward) => (
+                    <li key={forward.forwardId} className="wrap-anywhere">
+                      {forward.name} · {forward.label}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button variant="ghost" disabled={busy} onClick={() => setReviewing(null)}>
+                {t("workspaces.cancel")}
+              </Button>
+              <Button variant="primary" busy={busy} onClick={() => open(reviewing.item)}>
+                {t("workspaces.open")}
+              </Button>
+            </div>
+          </section>
         ) : (
           <>
             <p className="m-0 text-muted-foreground">{t("workspaces.description")}</p>
@@ -334,5 +383,31 @@ export function WorkspacesDialog({
         ) : null}
       </div>
     </Dialog>
+  );
+}
+
+function WorkspaceLayout({ tree, focused }: { tree: WorkspaceTree; focused: string }) {
+  const { t } = useI18n();
+  if (tree.kind === "terminal") {
+    const { label, files, sessionId } = tree.terminal;
+    return (
+      <p className="m-0 min-w-0 py-1 text-xs wrap-anywhere">
+        {label}
+        {sessionId === focused ? ` · ${t("workspaces.previewFocused")}` : ""}
+        {files ? (
+          <span className="block pt-0.5 text-muted-foreground">
+            {t("session.files.title")} · <code>{files.label}</code>
+          </span>
+        ) : null}
+      </p>
+    );
+  }
+  return (
+    <div
+      className={`grid min-w-0 gap-2 border-l border-border pl-2 ${tree.direction === "horizontal" ? "grid-cols-2" : ""}`}
+    >
+      <WorkspaceLayout tree={tree.first} focused={focused} />
+      <WorkspaceLayout tree={tree.second} focused={focused} />
+    </div>
   );
 }

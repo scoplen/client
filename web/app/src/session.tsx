@@ -221,7 +221,11 @@ export function SessionTerminal({
   const forwards = useSessionForwards(sessionId);
   const { begin: beginForwards, receive: receiveForwards, load: loadForwards } = forwards;
   const [runRevision, setRunRevision] = useState(0);
-  const transfers = useSessionTransfers(sessionId, active && !offline);
+  const transfers = useSessionTransfers(
+    sessionId,
+    active && !offline,
+    !active && !offline && !closingView && state === "connected" && filesOpen && !!initialDirectory,
+  );
   const [transportId, setTransportId] = useState<string | null>(null);
   const currentTransport = useRef<string | null>(null);
   const [automatic, setAutomatic] = useState(false);
