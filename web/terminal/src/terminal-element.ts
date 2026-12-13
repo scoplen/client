@@ -24,9 +24,10 @@ import {
 import { TerminalImeCompositionBridge } from "./ime";
 import { Unicode15Provider } from "./unicode15";
 import { installCursorReports } from "./cursor-reports";
+import { DEFAULT_MAX_OUTPUT_BYTES, validateSnapshot } from "./snapshot";
 
 export const TERMINAL_TAG_NAME = "scoplen-terminal";
-export const DEFAULT_MAX_OUTPUT_BYTES = 1024 * 1024;
+export { DEFAULT_MAX_OUTPUT_BYTES };
 export const DEFAULT_MAX_INPUT_BYTES = 64 * 1024;
 export const DEFAULT_MAX_PENDING_WRITES = 32;
 
@@ -258,19 +259,27 @@ export class ScoplenTerminalElement extends HTMLElementBase {
     const terminal = await this.flushTerminal();
     if (!this.serializeAddon || this.restoring)
       throw new TerminalError("snapshot", "terminal restoration is still pending");
+    // SerializeAddon 0.14 forces a wrap with dashes, then erases them. On an
+    // empty row its zero-distance cursor moves actually move one cell in ANSI.
+    const eraseRow = "\x1b[" + terminal.cols + "X";
     const snapshot: TerminalSnapshot = {
       version: 1,
       columns: terminal.cols,
       rows: terminal.rows,
-      data: this.serializeAddon.serialize(),
+      data: this.serializeAddon
+        .serialize()
+        .replaceAll(
+          "\x1b[1D\x1b[1X\x1b[A\x1b[0C" + eraseRow + "\x1b[0D\x1b[B",
+          "\x1b[1D\x1b[1X\x1b[A" + eraseRow + "\x1b[B",
+        ),
     };
-    this.validateSnapshot(snapshot);
+    validateSnapshot(snapshot);
     return snapshot;
   }
 
   /** Restore offline state; no transport or parser-generated reply may participate. */
   async restore(snapshot: TerminalSnapshot): Promise<void> {
-    this.validateSnapshot(snapshot);
+    validateSnapshot(snapshot);
     if (this._source || this._sink || this.restoring)
       throw new TerminalError("snapshot", "restore requires an offline terminal");
     const terminal = this.terminal;
@@ -288,22 +297,6 @@ export class ScoplenTerminalElement extends HTMLElementBase {
     } finally {
       this.restoring = false;
       this.scheduleFit();
-    }
-  }
-
-  private validateSnapshot(snapshot: TerminalSnapshot): void {
-    if (
-      snapshot.version !== 1 ||
-      !Number.isSafeInteger(snapshot.columns) ||
-      !Number.isSafeInteger(snapshot.rows) ||
-      snapshot.columns < 1 ||
-      snapshot.columns > 1000 ||
-      snapshot.rows < 1 ||
-      snapshot.rows > 1000 ||
-      typeof snapshot.data !== "string" ||
-      new TextEncoder().encode(JSON.stringify(snapshot)).byteLength > DEFAULT_MAX_OUTPUT_BYTES
-    ) {
-      throw new TerminalError("snapshot", "terminal snapshot has invalid dimensions or exceeds 1 MiB");
     }
   }
 

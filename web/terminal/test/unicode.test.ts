@@ -118,6 +118,25 @@ describe("Unicode 15 widths", () => {
     await vi.waitFor(() => expect(restoredReplies).toEqual(["\x1b[2;4R"]));
   });
 
+  it("keeps an empty wrapped row blank when the next cell is wide", async () => {
+    const { element, replies } = await terminal();
+    element.source = { subscribe: (emit) => emit(new TextEncoder().encode("\x1b[1;10H\u{30000}X\x1b[6n")) };
+    const snapshot = await element.serialize();
+    await vi.waitFor(() => expect(replies).toEqual(["\x1b[2;4R"]));
+    element.source = null;
+    element.sink = null;
+    await element.restore(snapshot);
+    expect(await element.serialize()).toEqual(snapshot);
+    let text = "";
+    element.clipboard = {
+      writeText: async (value) => {
+        text = value;
+      },
+    };
+    expect(await element.copyAll()).toBe(true);
+    expect(text.trim()).toBe("\u{30000}X");
+  });
+
   it("re-registers Unicode 15 when the element reconnects and replays output", async () => {
     const { element, replies, errors } = await terminal();
     let emit: (bytes: TerminalBytes) => void = () => undefined;

@@ -52,6 +52,15 @@ The React binding assigns `source` only when the source identity changes. Profil
 theme, sink, and limit updates preserve an existing subscription, so rendering a
 new profile object cannot restart a caller-owned transport.
 
+The static snapshot preview has no renderer lifecycle. It validates the same
+versioned size and byte bounds as restore, writes once to a detached xterm
+parser with input and scrollback disabled, reads the active buffer and disposes
+the parser. It never calls `open`. Adjacent cells with matching attributes share
+a span. The renderer assigns cell text through `textContent` and sets individual
+CSS properties from numeric cell data and a fixed palette. No snapshot text is
+parsed as HTML, CSS, a URL or an input command. The desktop Recent view owns
+the scroll container and drops stale results when the dialog or row closes.
+
 If xterm.js cannot initialize, the element switches to a `pre` text fallback,
 emits a `renderer` error, and keeps the same binary source/sink and accessibility
 surface. This fallback is for host capability failures; it is not a terminal
@@ -114,7 +123,9 @@ cover the tables and integration. Source provenance, licensing and regeneration
 instructions are in the package README.
 
 Serialization uses xterm's serialize addon after a write-barrier callback, preserving rendered
-state rather than replaying the bounded raw transport suffix. Snapshots include version, grid
+state. The element removes the two zero-distance cursor moves in the addon's
+empty-row wrap sequence. ANSI treats zero as one, which would leave a dash
+in the first column on restore. Snapshots include version, grid
 dimensions and ANSI state, with a 1 MiB encoded UTF-8 bound. Restore validates before mutation,
 requires an offline source/sink, suppresses input and parser replies across its asynchronous
 write barrier, and fits only after restoring the saved grid. Disconnect cancels pending barriers.

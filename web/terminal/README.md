@@ -241,6 +241,9 @@ screen-reader addressable.
 `await element.serialize()` returns version 1 rendered state and grid dimensions only after
 pending writes are processed. Its encoded JSON representation is limited to 1 MiB. Invalid
 dimensions, oversized output or an unavailable renderer reject without producing a snapshot.
+When the bound is exceeded, serialization, restoration and preview reject with
+`TerminalSnapshotSizeError`, a `TerminalError` with the existing `snapshot` code.
+The error contains no terminal data.
 `await element.restore(snapshot)` restores the saved grid and state before fitting the current
 view. The raw suffix returned by `getOutput()` still respects `maxOutputBytes`, while the renderer
 restores the complete bounded snapshot. It requires no source or sink; attaching one during restoration is rejected. Parser
@@ -248,6 +251,25 @@ replies and input are discarded until restoration completes. Set `readOnly` (als
 the React binding) to keep keyboard, paste and broadcast input disabled for offline viewing.
 Transport ownership, encrypted persistence, retention and reconnect consent belong to callers.
 This API does not create sessions or restore remote processes or workspace layout.
+
+Use `renderTerminalSnapshot` to display the last visible screen offline.
+The returned `pre` is detached. Put it in a scrollable region so the original
+row and column counts survive a change of window size.
+
+```ts
+import { renderTerminalSnapshot } from "@scoplen/terminal";
+
+const screen = await renderTerminalSnapshot(snapshot);
+previewRegion.replaceChildren(screen);
+```
+
+The same version, dimensions (1–1,000 per axis) and 1 MiB serialized JSON
+limit apply. The preview uses the active buffer, Unicode 15 cell widths,
+Scoplen Night defaults, 256 indexed colors, RGB and text emphasis. It hides
+concealed characters. Terminal text cannot create markup, launch links,
+use the clipboard or write to a transport. The preview has no cursor,
+scrollback or search. In the desktop app, use **View output** for those
+earlier lines.
 
 ## Development
 
