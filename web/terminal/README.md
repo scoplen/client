@@ -115,10 +115,16 @@ that need to adapt browser or native composition events. `start()` and
 writes only the committed, non-empty final text. `cancel()` and `blur()`
 discard a pending composition so a late `compositionend` cannot leak
 candidate text after focus changes. The custom element uses this bridge for
-events outside xterm.js' helper textarea and delegates helper-textarea events
-to xterm.js, preventing duplicate writes. The bridge is testable in a browser
-or a no-DOM host; platform-specific IME behavior still requires desktop
-verification.
+events outside xterm.js' helper textarea. xterm handles commits inside the
+textarea, including the browser's final text update.
+
+Pending compositions are cancelled when the source subscription, input sink,
+broadcast sink or broadcast mode changes. This includes the short delay
+between a helper's composition end and xterm reading the final text. Going
+read-only, restoring offline output or closing the terminal also cancels
+pending text. Start a new composition to send text to the new targets.
+The DOM-free bridge can be tested separately. Desktop input methods require
+additional platform verification.
 
 ### Broadcast input
 
@@ -411,16 +417,29 @@ the reference line. Deleting one more character on each successive row leaves
 a stepped right edge. The check compares these single-width pages at 80 and
 132 columns. The separate double-width character page still needs verification.
 
-When a program selects ANSI application keypad mode (`ESC =` or `CSI ? 66 h`),
-unmodified keypad Enter sends `ESC O M`. The keypad operators `* + , - / =`
-send `ESC O` followed by `j k l m o X`, respectively.
-Main-keyboard Enter still sends carriage return. NumLock overrides application
-mode, and `ESC >` restores numeric mode. The live **Keyboard → Numeric Keypad**
-check validates Enter and minus in both ANSI modes.
+The four arrow keys, F1 through F4 (PF1 through PF4) and the physical keypad
+follow the program's keyboard mode whether you Tab into the terminal or call
+`focusInput()`. For unmodified keys the sequences follow
+[VT100 User Guide, tables 3-6 to 3-8](https://vt100.net/docs/vt100-ug/chapter3.html).
 
-The four unmodified arrow keys honor the remote program's cursor-key mode
-whether you Tab into the terminal or call `focusInput()`. The live **Keyboard →
-Cursor Keys** check exercises all four directions in normal and application mode.
+| Keys | ANSI | VT52 |
+| --- | --- | --- |
+| Up, Down, Right, Left | `ESC [` in normal mode or `ESC O` in application mode, then `A B C D` respectively | `ESC` then `A B C D` |
+| PF1 to PF4 | `ESC O` then `P Q R S` | `ESC` then `P Q R S` |
+| Application keypad 0 to 9 | `ESC O` then `p` to `y` | `ESC ?` then `p` to `y` |
+| Application keypad Enter, comma, minus, decimal | `ESC O` then `M l m n` | `ESC ?` then `M l m n` |
+
+`ESC =` or `CSI ? 66 h` selects application keypad mode. NumLock overrides
+it. With NumLock off, a physical keypad key such as 2 retains its application
+code even when the browser reports Down. Main-keyboard Enter still sends
+carriage return. The ANSI keypad operators `* + / =` send `ESC O` followed
+by `j k o X`, respectively. `ESC >` or `CSI ? 66 l` restores numeric mode.
+
+`CSI ? 2 l` selects VT52 keyboard codes. `ESC <`, `CSI ? 2 h` and terminal
+reset return to ANSI codes. The display continues to use xterm's ANSI parser.
+The live **Keyboard → Cursor Keys** check covers all four directions in three
+modes. **Keyboard → Numeric Keypad** checks all 18 keys in both numeric and
+application modes under ANSI and VT52.
 
 Run from the client repository root with Docker using Linux containers.
 The fixture builds the upstream 20251205 archive with its pinned SHA-256 and

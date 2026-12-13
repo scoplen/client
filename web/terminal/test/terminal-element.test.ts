@@ -243,6 +243,111 @@ describe("ScoplenTerminalElement", () => {
     expect(writes).toEqual(["你"]);
   });
 
+  it("does not forward fallback candidate keys, including Enter with IME key code 229", async () => {
+    const write = vi.fn();
+    const element = mount({ sink: write });
+    element.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", keyCode: 229 }));
+    element.dispatchEvent(new CompositionEvent("compositionstart"));
+    element.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown" }));
+    element.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+    element.dispatchEvent(new CompositionEvent("compositionend", { data: "漢字" }));
+    await flush();
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(new TextDecoder().decode(write.mock.calls[0]![0])).toBe("漢字");
+  });
+
+  function enableXterm() {
+    vi.stubGlobal("matchMedia", () => ({
+      matches: false,
+      addListener() {},
+      removeListener() {},
+      addEventListener() {},
+      removeEventListener() {},
+    }));
+  }
+
+  it("keeps adjacent xterm compositions from crossing a sink change before the first timer", async () => {
+    enableXterm();
+    try {
+      const first = vi.fn();
+      const next = vi.fn();
+      const element = mount({ sink: first });
+      const helper = element.shadowRoot!.querySelector<HTMLTextAreaElement>(".xterm-helper-textarea")!;
+      helper.dispatchEvent(new CompositionEvent("compositionstart"));
+      helper.value = "한";
+      helper.dispatchEvent(new CompositionEvent("compositionend", { data: "한" }));
+      helper.dispatchEvent(new CompositionEvent("compositionstart"));
+      helper.value = "한글";
+      element.sink = next;
+      await flush();
+      helper.dispatchEvent(new CompositionEvent("compositionend", { data: "글" }));
+      await flush();
+      expect(first).not.toHaveBeenCalled();
+      expect(next).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  describe.each(["host", "xterm"])("pending IME input on %s", (target) => {
+    beforeEach(enableXterm);
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it.each(["source", "primary", "broadcast", "enable", "read-only", "blur", "cancel", "delayed", "dispose"])(
+      "discards a stale commit after %s",
+      async (change) => {
+        const first = vi.fn();
+        const secondary = vi.fn();
+        const replacement = vi.fn();
+        const element = mount({ sink: first });
+        element.broadcastSink = secondary;
+        if (change !== "enable") await element.setBroadcastInput(true, () => true);
+        const helper = element.shadowRoot!.querySelector<HTMLTextAreaElement>(".xterm-helper-textarea")!;
+        const input = target === "xterm" ? helper : element;
+        const compose = (phase: string, text: string) => {
+          if (target === "xterm" && phase === "compositionend") helper.value = text;
+          input.dispatchEvent(new CompositionEvent(phase, { data: text, bubbles: true, composed: true }));
+        };
+        compose("compositionstart", "");
+        compose("compositionupdate", "nihon");
+        if (change === "source") element.source = { subscribe: () => undefined };
+        if (change === "primary") {
+          element.sink = replacement;
+          element.sink = first;
+        }
+        if (change === "broadcast") element.broadcastSink = replacement;
+        if (change === "enable") await element.setBroadcastInput(true, () => true);
+        if (change === "read-only") {
+          element.readOnly = true;
+          element.readOnly = false;
+        }
+        if (change === "blur") input.dispatchEvent(new FocusEvent("blur"));
+        if (change === "cancel") compose("compositioncancel", "");
+        if (change === "dispose") await element.dispose();
+        compose("compositionend", "日本");
+        if (change === "delayed") element.sink = replacement;
+        await flush();
+        expect(first).not.toHaveBeenCalled();
+        expect(secondary).not.toHaveBeenCalled();
+        expect(replacement).not.toHaveBeenCalled();
+        if (change === "dispose") return;
+        element.sink = first;
+        helper.value = "";
+        compose("compositionstart", "");
+        compose("compositionupdate", "한");
+        element.sink = first;
+        element.broadcastSink = change === "broadcast" ? replacement : secondary;
+        compose("compositionend", "한글");
+        await vi.waitFor(() => expect(first).toHaveBeenCalledTimes(1));
+        expect(new TextDecoder().decode(first.mock.calls[0]![0])).toBe("한글");
+        expect(change === "broadcast" ? replacement : secondary).toHaveBeenCalledTimes(1);
+      },
+    );
+  });
+
   it("cancels composition on explicit cancellation and focus loss", async () => {
     const writes: string[] = [];
     const element = mount({

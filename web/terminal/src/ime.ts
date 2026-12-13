@@ -3,6 +3,68 @@
 /** Receives text only after an IME composition has been committed. */
 export type TerminalImeCommit = (text: string) => void;
 
+/** Keep xterm's delayed helper-textarea commit with the original input targets. */
+export function watchHelperComposition(textarea: HTMLTextAreaElement, blocked: () => boolean) {
+  const controller = new AbortController();
+  const { signal } = controller;
+  let composing = false;
+  let cancelled = false;
+  let pending: ReturnType<typeof setTimeout> | undefined;
+  const clearCancelledCommit = () => {
+    if (cancelled && pending !== undefined) textarea.value = "";
+  };
+  const cancel = () => {
+    if (!composing && pending === undefined) return;
+    cancelled = true;
+    // Clearing during native pre-edit can end composition itself. Wait for
+    // compositionend unless xterm has already scheduled its deferred read.
+    clearCancelledCommit();
+  };
+  textarea.addEventListener(
+    "compositionstart",
+    () => {
+      composing = true;
+      cancelled = blocked();
+    },
+    { signal },
+  );
+  textarea.addEventListener("blur", cancel, { signal });
+  textarea.addEventListener("compositioncancel", cancel, { signal });
+  textarea.addEventListener("input", clearCancelledCommit, { signal });
+  textarea.addEventListener(
+    "compositionend",
+    () => {
+      // xterm 6 reads the textarea in the next task, after the browser's final
+      // input event. Its handler is registered first by terminal.open().
+      if (!composing) cancelled = true;
+      composing = false;
+      clearTimeout(pending);
+      pending = setTimeout(() => {
+        pending = undefined;
+        if (!composing) cancelled = false;
+      }, 0);
+      clearCancelledCommit();
+    },
+    { signal },
+  );
+  return {
+    cancel,
+    beforeKey() {
+      // A non-composing key can make xterm flush the textarea synchronously.
+      if (cancelled) textarea.value = "";
+    },
+    dispose() {
+      controller.abort();
+      clearTimeout(pending);
+      // Stop xterm's pending composition repaint before it loses the renderer.
+      if (composing) {
+        textarea.value = "";
+        textarea.dispatchEvent(new CompositionEvent("compositionend"));
+      }
+    },
+  };
+}
+
 /**
  * Keeps composition text out of the terminal sink until the IME commits it.
  *

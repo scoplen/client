@@ -21,7 +21,7 @@ import {
   type TerminalSource,
   type TerminalSubscription,
 } from "./types";
-import { TerminalImeCompositionBridge } from "./ime";
+import { TerminalImeCompositionBridge, watchHelperComposition } from "./ime";
 import { Unicode15Provider } from "./unicode15";
 import { installCursorReports } from "./cursor-reports";
 import { installRenderer } from "./renderer";
@@ -38,8 +38,33 @@ const APPLICATION_KEYPAD = new Map([
   ["NumpadAdd", "k"],
   ["NumpadComma", "l"],
   ["NumpadSubtract", "m"],
+  ["NumpadDecimal", "n"],
   ["NumpadDivide", "o"],
+  ["Numpad0", "p"],
+  ["Numpad1", "q"],
+  ["Numpad2", "r"],
+  ["Numpad3", "s"],
+  ["Numpad4", "t"],
+  ["Numpad5", "u"],
+  ["Numpad6", "v"],
+  ["Numpad7", "w"],
+  ["Numpad8", "x"],
+  ["Numpad9", "y"],
   ["NumpadEqual", "X"],
+]);
+
+const CURSOR_KEYS = new Map([
+  ["ArrowUp", "A"],
+  ["ArrowDown", "B"],
+  ["ArrowRight", "C"],
+  ["ArrowLeft", "D"],
+]);
+
+const PF_KEYS = new Map([
+  ["F1", "P"],
+  ["F2", "Q"],
+  ["F3", "R"],
+  ["F4", "S"],
 ]);
 
 const DEFAULT_PROFILE: TerminalProfile = {
@@ -172,6 +197,7 @@ export class ScoplenTerminalElement extends HTMLElementBase {
   private fitAddon: FitAddon | null = null;
   private serializeAddon: SerializeAddon | null = null;
   private cursorReports: ReturnType<typeof installCursorReports> | null = null;
+  private vt52Keyboard = false;
   private readonly flushWaiters = new Set<(error: Error) => void>();
   private restoring = false;
   private _readOnly = false;
@@ -191,6 +217,7 @@ export class ScoplenTerminalElement extends HTMLElementBase {
   private connected = false;
   private listenersAttached = false;
   private _broadcastInput = false;
+  private helperComposition: ReturnType<typeof watchHelperComposition> | undefined;
   private readonly ime = new TerminalImeCompositionBridge((text) => {
     void this.send(toBinary(text)).catch(() => undefined);
   });
@@ -234,6 +261,7 @@ export class ScoplenTerminalElement extends HTMLElementBase {
   }
   set readOnly(value: boolean) {
     if (this._readOnly === value) return;
+    this.cancelComposition();
     this._readOnly = value;
     this.sinkGeneration += 1;
     if (this.terminal) this.terminal.options.disableStdin = value;
@@ -285,10 +313,12 @@ export class ScoplenTerminalElement extends HTMLElementBase {
     const terminal = this.terminal;
     if (!terminal) throw new TerminalError("renderer", "terminal renderer is unavailable");
     this.restoring = true;
+    this.cancelComposition();
     this.sinkGeneration += 1;
     try {
       await this.flushTerminal();
       terminal.reset();
+      this.vt52Keyboard = false;
       this.cursorReports?.reset();
       terminal.resize(snapshot.columns, snapshot.rows);
       this.outputBytes = toBinary(snapshot.data).slice(-this._maxOutputBytes);
@@ -315,6 +345,7 @@ export class ScoplenTerminalElement extends HTMLElementBase {
   set sink(sink: TerminalSink | null) {
     if (this.restoring && sink) throw new TerminalError("snapshot", "wait for restoration before attaching a sink");
     if (this._sink === sink) return;
+    this.cancelComposition();
     this.releaseSinkWriter();
     this._sink = sink;
     this.sinkGeneration += 1;
@@ -326,6 +357,7 @@ export class ScoplenTerminalElement extends HTMLElementBase {
 
   set broadcastSink(sink: TerminalSink | null) {
     if (this._broadcastSink === sink) return;
+    this.cancelComposition();
     this.releaseBroadcastSinkWriter();
     this._broadcastSink = sink;
     this.broadcastGeneration += 1;
@@ -412,7 +444,6 @@ export class ScoplenTerminalElement extends HTMLElementBase {
     }
     this.connected = false;
     this.lifecycleGeneration += 1;
-    this.ime.cancel();
     this.detachSource();
     this.teardownTerminal();
     this.writeTail = this.writeTail.catch(() => undefined);
@@ -524,6 +555,7 @@ export class ScoplenTerminalElement extends HTMLElementBase {
       }
     }
     if (this._broadcastInput !== enabled) {
+      this.cancelComposition();
       this._broadcastInput = enabled;
       this.broadcastGeneration += 1;
     }
@@ -647,7 +679,14 @@ export class ScoplenTerminalElement extends HTMLElementBase {
       terminal.unicode.activeVersion = "15";
       terminal.open(this.terminalHost);
       this.terminal = terminal;
-      terminal.attachCustomKeyEventHandler((event) => !this.handleApplicationKeypad(event));
+      if (terminal.textarea)
+        this.helperComposition = watchHelperComposition(terminal.textarea, () => this._readOnly || this.restoring);
+      terminal.attachCustomKeyEventHandler((event) => {
+        // xterm handles 229 itself, including punctuation entered without a composition.
+        if (event.isComposing && event.keyCode !== 229) return false;
+        if (event.type === "keydown" && event.keyCode !== 229) this.helperComposition?.beforeKey();
+        return !this.handleSpecialKey(event);
+      });
       this.cursorReports = installCursorReports(terminal);
       this.searchAddon = new SearchAddon();
       terminal.loadAddon(this.searchAddon);
@@ -656,13 +695,27 @@ export class ScoplenTerminalElement extends HTMLElementBase {
       this.serializeAddon = new SerializeAddon();
       terminal.loadAddon(this.serializeAddon);
       terminal.options.disableStdin = this._readOnly;
+      // xterm 6 tracks DECKPAM but does not expose DECANM. Observe only the
+      // keyboard mode and leave grouped parameters and resets to its parser.
+      const ansiKeyboard = () => {
+        this.vt52Keyboard = false;
+        return false;
+      };
       this.terminalDisposables = [
         installRenderer(terminal, unicode),
+        terminal.parser.registerCsiHandler({ prefix: "?", final: "l" }, (params) => {
+          if (params.includes(2)) this.vt52Keyboard = true;
+          return false;
+        }),
         terminal.parser.registerCsiHandler({ prefix: "?", final: "h" }, (params) => {
+          if (params.includes(2)) this.vt52Keyboard = false;
           if (params.includes(3))
             terminal.options.windowOptions = { ...terminal.options.windowOptions, setWinLines: true };
           return false;
         }),
+        terminal.parser.registerEscHandler({ final: "<" }, ansiKeyboard),
+        terminal.parser.registerEscHandler({ final: "c" }, ansiKeyboard),
+        terminal.parser.registerCsiHandler({ intermediates: "!", final: "p" }, ansiKeyboard),
         terminal.onResize(({ cols, rows }) => {
           // An explicit wide-mode request can start at any width, but startup
           // resets from programs such as GNU Screen must preserve a fitted pane.
@@ -721,6 +774,8 @@ export class ScoplenTerminalElement extends HTMLElementBase {
   }
 
   private teardownTerminal(): void {
+    this.helperComposition?.dispose();
+    this.helperComposition = undefined;
     for (const cancel of this.flushWaiters) cancel(new TerminalDisconnectedError());
     this.flushWaiters.clear();
     this.serializeAddon?.dispose();
@@ -740,6 +795,7 @@ export class ScoplenTerminalElement extends HTMLElementBase {
     this.searchAddon = null;
     this.terminal?.dispose();
     this.terminal = null;
+    this.vt52Keyboard = false;
     this.setFallbackVisibility(true);
   }
 
@@ -827,6 +883,7 @@ export class ScoplenTerminalElement extends HTMLElementBase {
 
   private detachSource(): void {
     this.sourceAbort?.abort();
+    this.cancelComposition();
     this.sourceAbort = null;
     const unsubscribe = this.sourceUnsubscribe;
     this.sourceUnsubscribe = null;
@@ -957,25 +1014,30 @@ export class ScoplenTerminalElement extends HTMLElementBase {
     this.dispatchEvent(new CustomEvent<TerminalError>("terminal-error", { detail: normalized }));
   }
 
-  private handleApplicationKeypad(event: KeyboardEvent): boolean {
+  private handleSpecialKey(event: KeyboardEvent): boolean {
     const terminal = this.terminal;
     if (
-      !terminal?.modes.applicationKeypadMode ||
-      event.location !== KeyboardEvent.DOM_KEY_LOCATION_NUMPAD ||
+      !terminal ||
       event.type === "keyup" ||
       event.isComposing ||
       event.keyCode === 229 ||
-      event.getModifierState("NumLock") ||
       event.shiftKey ||
       event.ctrlKey ||
       event.altKey ||
       event.metaKey
     )
       return false;
-    const suffix = APPLICATION_KEYPAD.get(event.code);
+    const keypad =
+      terminal.modes.applicationKeypadMode &&
+      event.location === KeyboardEvent.DOM_KEY_LOCATION_NUMPAD &&
+      !event.getModifierState("NumLock")
+        ? APPLICATION_KEYPAD.get(event.code)
+        : undefined;
+    const suffix = keypad ?? PF_KEYS.get(event.key) ?? (this.vt52Keyboard ? CURSOR_KEYS.get(event.key) : undefined);
     if (!suffix) return false;
     event.preventDefault();
-    if (event.type === "keydown") terminal.input("\x1bO" + suffix, true);
+    const prefix = this.vt52Keyboard ? (keypad ? "\x1b?" : "\x1b") : "\x1bO";
+    if (event.type === "keydown") terminal.input(prefix + suffix, true);
     return true;
   }
 
@@ -983,7 +1045,13 @@ export class ScoplenTerminalElement extends HTMLElementBase {
     if (cameFromXtermHelper(event) || (this.terminal && event.target !== this)) {
       return;
     }
-    if (this.handleApplicationKeypad(event) || event.isComposing || event.metaKey) {
+    if (
+      this.ime.isComposing ||
+      event.isComposing ||
+      event.keyCode === 229 ||
+      event.metaKey ||
+      this.handleSpecialKey(event)
+    ) {
       return;
     }
     const bytes = keyBytes(event, this.terminal?.modes.applicationCursorKeysMode ?? false);
@@ -994,8 +1062,13 @@ export class ScoplenTerminalElement extends HTMLElementBase {
     void this.send(bytes).catch(() => undefined);
   };
 
+  private cancelComposition(): void {
+    this.ime.cancel();
+    this.helperComposition?.cancel();
+  }
+
   private readonly onCompositionStart = (event: CompositionEvent): void => {
-    if (!cameFromXtermHelper(event)) {
+    if (this.connected && !this._readOnly && !this.restoring && !cameFromXtermHelper(event)) {
       this.ime.start(event.data);
     }
   };
@@ -1026,16 +1099,16 @@ export class ScoplenTerminalElement extends HTMLElementBase {
 }
 
 function keyBytes(event: KeyboardEvent, applicationCursorKeys: boolean): TerminalBytes | null {
-  const cursorPrefix = applicationCursorKeys && !event.shiftKey && !event.altKey && !event.ctrlKey ? "\x1bO" : "\x1b[";
+  const cursor = CURSOR_KEYS.get(event.key);
+  if (cursor) {
+    const application = applicationCursorKeys && !event.shiftKey && !event.altKey && !event.ctrlKey;
+    return toBinary((application ? "\x1bO" : "\x1b[") + cursor);
+  }
   const named: Record<string, string> = {
     Enter: "\r",
     Backspace: "\x7f",
     Tab: "\t",
     Escape: "\x1b",
-    ArrowUp: cursorPrefix + "A",
-    ArrowDown: cursorPrefix + "B",
-    ArrowRight: cursorPrefix + "C",
-    ArrowLeft: cursorPrefix + "D",
     Home: "\x1b[H",
     End: "\x1b[F",
     Delete: "\x1b[3~",

@@ -42,6 +42,39 @@ describe("terminal experience adapter", () => {
     expect(first.shadowRoot?.activeElement).toBeNull();
   });
 
+  it("keeps candidate-navigation keys local until xterm commits the composition", async () => {
+    const write = vi.fn();
+    const element = mount({ sink: write });
+    const input = element.shadowRoot!.querySelector<HTMLTextAreaElement>(".xterm-helper-textarea")!;
+    const text = "？连接正常！";
+    input.dispatchEvent(new CompositionEvent("compositionstart"));
+    input.value = text;
+    input.dispatchEvent(new CompositionEvent("compositionupdate", { data: text }));
+    await flush();
+    for (const [key, keyCode] of [
+      ["ArrowDown", 40],
+      ["Enter", 13],
+    ] as const) {
+      input.dispatchEvent(new KeyboardEvent("keydown", { key, keyCode, isComposing: true, bubbles: true }));
+    }
+    expect(write).not.toHaveBeenCalled();
+    input.dispatchEvent(new CompositionEvent("compositionend", { data: text }));
+    await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+    expect(new TextDecoder().decode(write.mock.calls[0]![0])).toBe(text);
+    input.value = "";
+    input.dispatchEvent(new CompositionEvent("compositionstart"));
+    input.value = "lian";
+    input.dispatchEvent(new CompositionEvent("compositionupdate", { data: "lian" }));
+    input.value = "";
+    input.dispatchEvent(new CompositionEvent("compositionend", { data: "" }));
+    await flush();
+    expect(write).toHaveBeenCalledTimes(1);
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", keyCode: 27 }));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "c", keyCode: 67, ctrlKey: true }));
+    await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(3));
+    expect(write.mock.calls.slice(1).map(([bytes]) => [...bytes])).toEqual([[27], [3]]);
+  });
+
   it("does not write xterm constructor-only dimensions when applying a profile", () => {
     const element = mount();
     let assigned: Record<string, unknown> | undefined;

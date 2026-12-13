@@ -95,8 +95,16 @@ emulator and does not claim full-screen program compatibility.
 - **IME:** composition events outside xterm.js' helper textarea pass through a
   DOM-free `TerminalImeCompositionBridge`. Candidate updates are discarded;
   only non-empty `compositionend` data reaches the sink. Cancellation, blur,
-  and disconnection clear the pending composition.
 - **Broadcast:** enabling requires an explicit confirmation callback. A
+  and disconnection clear the pending composition. Changes to the source,
+  input or broadcast targets, broadcast mode and read-only state cancel
+  both input paths. xterm 6 reads the helper textarea in a deferred task
+  after composition ends. Track this pending read separately from an active
+  composition because the next character can already be in progress.
+  Clear cancelled commits before xterm reads them, including its synchronous
+  flush before a non-composition key. End any active pre-edit before renderer
+  disposal to prevent late composition redraws. Recheck these event timings
+  on xterm upgrades.
   secondary caller-owned sink receives copies of primary input and cannot make
   the primary write fail. The visible status indicator and events make the mode
   legible to keyboard and screen-reader users. Each input frame captures its

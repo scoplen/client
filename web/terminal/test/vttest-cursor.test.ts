@@ -256,6 +256,85 @@ it("distinguishes application keypad Enter and operators from ordinary typing", 
   await vi.waitFor(() => expect(replies).toBe("\r\x1bOM\x1bOj\x1bOk\x1bOl\x1bOm\x1bOo\x1bOX\r\r\r"));
 });
 
+// With NumLock off the browser reports navigation keys for the physical digits.
+const keypadDigits = [
+  ["Insert", 45],
+  ["End", 35],
+  ["ArrowDown", 40],
+  ["PageDown", 34],
+  ["ArrowLeft", 37],
+  ["Clear", 12],
+  ["ArrowRight", 39],
+  ["Home", 36],
+  ["ArrowUp", 38],
+  ["PageUp", 33],
+] as const;
+
+it("encodes physical digits and decimal in application mode at either focus target", async () => {
+  let replies = "";
+  terminal.sink = (bytes) => {
+    replies += decoder.decode(bytes);
+  };
+  emit(encoder.encode("\x1b[?1;66h"));
+  await terminal.serialize();
+  for (const [digit, [key, keyCode]] of keypadDigits.entries()) {
+    pressKey("Numpad" + digit, key, keyCode);
+    pressHostKey(key, { code: "Numpad" + digit, keyCode, location: 3 });
+  }
+  pressKey("NumpadDecimal", "Delete", 46);
+  pressHostKey("Delete", { code: "NumpadDecimal", keyCode: 46, location: 3 });
+  const encoded = Array.from("pqrstuvwxyn", (suffix) => ("\x1bO" + suffix).repeat(2)).join("");
+  await vi.waitFor(() => expect(replies).toBe(encoded));
+
+  replies = "";
+  pressKey("Numpad2", "2", 98, { modifierNumLock: true });
+  pressKey("NumpadDecimal", ".", 110, { modifierNumLock: true });
+  pressHostKey("ArrowDown");
+  pressKey("Digit2", "2", 50, { location: 0 });
+  emit(encoder.encode("\x1b[?66l"));
+  await terminal.serialize();
+  pressKey("Numpad2", "ArrowDown", 40);
+  pressHostKey("Delete", { code: "NumpadDecimal", keyCode: 46, location: 3 });
+  await vi.waitFor(() => expect(replies).toBe("2.\x1bOB2\x1bOB\x1b[3~"));
+});
+
+it("switches cursor, PF and keypad encodings with DECANM and resets on exit or restore", async () => {
+  let replies = "";
+  const sink = (bytes: TerminalBytes) => {
+    replies += decoder.decode(bytes);
+  };
+  terminal.sink = sink;
+  emit(encoder.encode("\x1b[?1;66h\x1b[?"));
+  emit(encoder.encode("2l"));
+  await terminal.serialize();
+  pressHostKey("ArrowUp");
+  pressKey("ArrowLeft", "ArrowLeft", 37, { location: 0 });
+  pressHostKey("F1");
+  pressKey("F4", "F4", 115, { location: 0 });
+  pressKey("Numpad2", "ArrowDown", 40);
+  pressHostKey("Enter", { code: "NumpadEnter", location: 3 });
+  pressHostKey("ArrowRight", { ctrlKey: true });
+  await vi.waitFor(() => expect(replies).toBe("\x1bA\x1bD\x1bP\x1bS\x1b?r\x1b?M\x1b[C"));
+
+  for (const exit of ["\x1b<", "\x1b[?2h", "\x1b[!p", "\x1bc"]) {
+    emit(encoder.encode("\x1b[?2l" + exit + "\x1b[?1;66h"));
+    await terminal.serialize();
+    replies = "";
+    pressHostKey("ArrowUp");
+    pressKey("NumpadEnter", "Enter", 13);
+    await vi.waitFor(() => expect(replies).toBe("\x1bOA\x1bOM"));
+  }
+  emit(encoder.encode("\x1b[?2l"));
+  await terminal.serialize();
+  terminal.source = null;
+  terminal.sink = null;
+  await terminal.restore({ version: 1, columns: 80, rows: 24, data: "" });
+  terminal.sink = sink;
+  replies = "";
+  pressHostKey("ArrowUp");
+  await vi.waitFor(() => expect(replies).toBe("\x1b[A"));
+});
+
 it("leaves keypad modifiers, composition and read-only input to their existing handlers", async () => {
   const replies: string[] = [];
   terminal.sink = (bytes) => {
@@ -351,32 +430,51 @@ async function withVttest(run: (visit: Visit) => Promise<void>) {
 }
 
 if (process.env.SCOPLEN_TEST_VTTEST === "1") {
-  it("recognizes host-focused arrow keys in both upstream ANSI cursor modes", { timeout: 180_000 }, async () => {
+  it("recognizes host-focused arrow keys in both ANSI modes and VT52", { timeout: 180_000 }, async () => {
     await withVttest(async (visit) => {
       await visit("5\r", "Cursor Keys");
       await visit("4\r", "Cursor key mode RESET");
-      for (const next of ["Cursor key mode SET", "VT52 Mode"]) {
+      for (const next of ["Cursor key mode SET", "VT52 Mode", "Push <RETURN>"]) {
         for (const direction of ["Up", "Down", "Right", "Left"])
           await visit(() => pressHostKey("Arrow" + direction), "(" + direction + " arrow key)");
         await visit("\t", next);
       }
-      await visit("\t", "Push <RETURN>");
       await visit("\r", "Cursor Keys");
       await visit("0\r", "Test of terminal reports");
     });
   });
 
-  it("recognizes keypad Enter and minus in the upstream ANSI keypad modes", { timeout: 180_000 }, async () => {
+  it("recognizes all 18 keys in the four upstream ANSI and VT52 keypad modes", { timeout: 180_000 }, async () => {
     await withVttest(async (visit) => {
       await visit("5\r", "Numeric Keypad");
       await visit("5\r", "ANSI Numeric mode");
-      for (const next of ["ANSI Application mode", "VT52 Numeric mode"]) {
+      for (const [numeric, next] of [
+        [true, "ANSI Application mode"],
+        [false, "VT52 Numeric mode"],
+        [true, "VT52 Application mode"],
+        [false, "Push <RETURN>"],
+      ] as const) {
+        for (const [digit, [key, keyCode]] of keypadDigits.entries()) {
+          await visit(
+            () => {
+              const code = "Numpad" + digit;
+              if (numeric) pressKey(code, String(digit), 96 + digit, { modifierNumLock: true });
+              else pressKey(code, key, keyCode);
+            },
+            "(Numeric " + digit + " key)",
+          );
+        }
+        await visit(() => {
+          if (numeric) pressKey("NumpadDecimal", ".", 110, { modifierNumLock: true });
+          else pressKey("NumpadDecimal", "Delete", 46);
+        }, "(Point key)");
+        await visit(() => pressKey("NumpadComma", ",", 108), "(Comma key)");
+        for (let fn = 1; fn <= 4; fn++)
+          await visit(() => pressKey("F" + fn, "F" + fn, 111 + fn, { location: 0 }), "(PF" + fn + " key)");
         await visit(() => pressKey("NumpadEnter", "Enter", 13), "(ENTER key)");
         await visit(() => pressKey("NumpadSubtract", "-", 109), "(Minus key)");
         await visit("\t", next);
       }
-      await visit("\t", "VT52 Application mode");
-      await visit("\t", "Push <RETURN>");
       await visit("\r", "Numeric Keypad");
       await visit("0\r", "Test of terminal reports");
     });
