@@ -113,6 +113,7 @@ export function SessionFiles({
   const previewFocus = useRef<{ owner: string; path: string } | null>(null);
   const previewButtons = useRef(new Map<string, HTMLButtonElement>());
   const closeFilesButton = useRef<HTMLButtonElement>(null);
+  const transferList = useRef<HTMLOListElement>(null);
   const dropList = useRef<HTMLDivElement>(null);
   const translator = useRef(t);
   const currentPath = locations[locations.length - 1]!.path;
@@ -180,6 +181,12 @@ export function SessionFiles({
   useEffect(() => {
     translator.current = t;
   }, [t]);
+
+  useEffect(() => {
+    // Dialog focus restoration prevents scrolling, and the first queue snapshot may arrive after the dialog closes.
+    const list = transferList.current;
+    if (active && list && document.activeElement === list) list.scrollIntoView?.({ block: "nearest" });
+  }, [active, directoryDialogOpen, copyDialogOpen, queue?.items.length, queue?.recent.length]);
 
   useEffect(() => {
     if (!active || previewFocus.current?.owner !== previewOwner) {
@@ -636,6 +643,7 @@ export function SessionFiles({
               : null}
       </div>
       <SessionTransferQueue
+        listRef={transferList}
         snapshot={queue}
         issue={drop?.issue ?? enqueueIssue ?? queueIssue}
         admittingDrop={drop?.phase === "checking"}
@@ -653,9 +661,16 @@ export function SessionFiles({
       {directoryDialogOpen && transportId ? (
         <SessionDirectorySync
           key={previewOwner}
+          transferList={transferList}
           sessionId={sessionId}
           transportId={transportId}
           remotePath={currentPath}
+          remoteLabel={
+            locations
+              .slice(1)
+              .map((item) => item.name)
+              .join("/") || t("session.files.home")
+          }
           connectionLabel={connectionLabel}
           availableSlots={queue ? Math.max(0, queue.capacity - queue.outstanding) : 0}
           onClose={() => setDirectoryDialog(null)}
@@ -665,6 +680,7 @@ export function SessionFiles({
       {copyDialogOpen && copyDialog && transportId ? (
         <SessionDirectoryCopy
           key={previewOwner}
+          transferList={transferList}
           sessionId={sessionId}
           transportId={transportId}
           remotePath={copyDialog.path}

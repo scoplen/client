@@ -794,6 +794,7 @@ export const en = {
   "session.directoryCopy.chooseAgain": "Choose again",
   "session.directoryCopy.close": "Close",
   "session.directoryCopy.queued": "The folder was added to the transfer queue.",
+  "session.directoryCopy.exists": "Folder already exists",
   "session.directoryCopy.unknown":
     "The queueing result could not be confirmed. Close this review and check the transfer queue before starting another copy. This request will not be replayed.",
   "session.directoryCopy.phase.scanning": "Scanning the complete folder",
@@ -843,8 +844,8 @@ export const en = {
     "Compare the folder on {connection} with a local folder. Comparison writes nothing.",
   "session.directorySync.scope":
     "Includes all subfolders and empty folders. Items present only at the destination stay unchanged. Nothing is deleted.",
-  "session.directorySync.localDisclosure":
-    "The chosen local folder is outside Scoplen's encrypted storage. Choose upload or download to open the folder picker.",
+  "session.directorySync.localDisclosure": "The chosen local folder is outside Scoplen's encrypted storage.",
+  "session.directorySync.choose": "Choose upload or download to open the folder picker.",
   "session.directorySync.compareUpload": "Compare for upload",
   "session.directorySync.compareDownload": "Compare for download",
   "session.directorySync.compareAgain": "Compare again",

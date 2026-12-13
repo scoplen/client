@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { Button, Dialog, Field } from "@scoplen/ui";
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type RefObject } from "react";
 import { useProfileCommands } from "./account-profiles";
 import { useI18n } from "./i18n";
 import type {
@@ -23,6 +23,7 @@ export function SessionDirectoryCopy({
   remotePath,
   direction,
   connectionLabel,
+  transferList,
   onClose,
   onQueued,
 }: {
@@ -31,6 +32,7 @@ export function SessionDirectoryCopy({
   remotePath: number[];
   direction: SessionTransferDirection;
   connectionLabel: string;
+  transferList: RefObject<HTMLOListElement | null>;
   onClose: () => void;
   onQueued: () => void;
 }) {
@@ -45,7 +47,13 @@ export function SessionDirectoryCopy({
   const pending = useRef<symbol | null>(null);
   const retained = useRef<{ owner: typeof owner; id: string } | null>(null);
   const closing = useRef(false);
+  const reviewQueue = useRef(false);
+  const feedback = useRef<HTMLParagraphElement>(null);
   const [state, setState] = useState<Review>({ phase: "preparing", selection: null, issue: null, name: "" });
+
+  useEffect(() => {
+    if (!closing.current && (state.issue || state.phase === "unknown")) feedback.current?.focus();
+  }, [state]);
 
   const prepare = async () => {
     if (live.current !== owner || pending.current || closing.current) return;
@@ -154,6 +162,7 @@ export function SessionDirectoryCopy({
       } else {
         retained.current = null;
         if (result.data.status === "queued") {
+          reviewQueue.current = true;
           onQueued();
           onClose();
         } else {
@@ -170,6 +179,7 @@ export function SessionDirectoryCopy({
   const close = () => {
     if (closing.current) return;
     closing.current = true;
+    reviewQueue.current = state.phase === "enqueueing" || state.phase === "unknown";
     onClose();
   };
   const busy = state.phase === "preparing" || state.phase === "enqueueing";
@@ -177,6 +187,7 @@ export function SessionDirectoryCopy({
   return (
     <Dialog
       open
+      finalFocus={() => (reviewQueue.current ? transferList.current : true)}
       onOpenChange={(open) => {
         if (!open) close();
       }}
@@ -215,7 +226,7 @@ export function SessionDirectoryCopy({
         </p>
       ) : null}
       {state.issue && state.phase !== "unknown" ? (
-        <p role="alert" className="text-sm text-attention">
+        <p ref={feedback} tabIndex={-1} role="alert" className="my-2 text-sm text-attention">
           {t(`session.directoryCopy.issue.${state.issue}`)}
         </p>
       ) : null}
@@ -224,9 +235,17 @@ export function SessionDirectoryCopy({
           <p className="m-0 break-words text-sm font-medium">{t(`session.directoryCopy.direction.${direction}`)}</p>
           <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
             <dt>{t("session.directoryCopy.source")}</dt>
-            <dd className="m-0 break-all">{state.selection.sourceName}</dd>
+            <dd className="m-0 wrap-anywhere">
+              <bdi>{state.selection.sourceName}</bdi>
+            </dd>
             <dt>{t("session.directoryCopy.destination")}</dt>
-            <dd className="m-0 break-all">{state.selection.destinationParentName}</dd>
+            <dd className="m-0 wrap-anywhere">
+              <bdi>
+                {direction === "upload" && state.selection.destinationParentName === "."
+                  ? t("session.files.home")
+                  : state.selection.destinationParentName}
+              </bdi>
+            </dd>
           </dl>
           <Field
             autoFocus
@@ -240,7 +259,7 @@ export function SessionDirectoryCopy({
         </form>
       ) : null}
       {state.phase === "unknown" ? (
-        <p role="alert" className="text-sm text-attention">
+        <p ref={feedback} tabIndex={-1} role="alert" className="mt-2 text-sm text-attention">
           {t("session.directoryCopy.unknown")}
         </p>
       ) : null}

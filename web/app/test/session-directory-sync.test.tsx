@@ -141,6 +141,8 @@ it("discloses recursive scope and selects a direction before native comparison",
   render(view());
   const dialog = await open();
   expect(within(dialog).getByText(/Includes all subfolders and empty folders/)).toBeTruthy();
+  expect(within(dialog).getByText("Remote folder")).toBeTruthy();
+  expect(within(dialog).getByText("Home")).toBeTruthy();
   expect(within(dialog).getByText(/outside Scoplen's encrypted storage/)).toBeTruthy();
   expect(api.prepare).not.toHaveBeenCalled();
   expect(api.apply).not.toHaveBeenCalled();
@@ -155,6 +157,45 @@ it("discloses recursive scope and selects a direction before native comparison",
     "en",
   );
   expect(screen.getByText("Download: remote folder → local folder")).toBeTruthy();
+  expect(document.activeElement).toBe(screen.getByText("Download: remote folder → local folder"));
+  expect(
+    within(dialog)
+      .getAllByRole("definition")
+      .map((item) => item.textContent),
+  ).toEqual(["./config", "config"]);
+  expect(within(dialog).queryByText("Home")).toBeNull();
+  expect(within(dialog).queryByText(/open the folder picker/)).toBeNull();
+  await userEvent.tab();
+  expect(document.activeElement).toBe(within(dialog).getByRole("list", { name: "Compared folder contents" }));
+  expect(api.apply).not.toHaveBeenCalled();
+});
+
+it("discloses a nested remote folder before picking without rebuilding its opaque path from the label", async () => {
+  const path = [46, 47, 255, 47, 98];
+  api.list
+    .mockResolvedValueOnce({
+      status: "ok",
+      data: { entries: [{ name: "logs", path: path.slice(0, 3), kind: "directory", sizeBytes: null }] },
+    })
+    .mockResolvedValueOnce({
+      status: "ok",
+      data: { entries: [{ name: "build", path, kind: "directory", sizeBytes: null }] },
+    });
+  render(view());
+  await userEvent.click(await screen.findByRole("button", { name: "logs" }));
+  await userEvent.click(await screen.findByRole("button", { name: "build" }));
+  const dialog = await open();
+  expect(within(dialog).getByText("logs/build")).toBeTruthy();
+  expect(api.prepare).not.toHaveBeenCalled();
+  await userEvent.click(within(dialog).getByRole("button", { name: "Compare for upload" }));
+  expect(api.prepare).toHaveBeenCalledExactlyOnceWith(
+    "session-1",
+    "transport-1",
+    expect.any(String),
+    path,
+    "upload",
+    "en",
+  );
   expect(api.apply).not.toHaveBeenCalled();
 });
 
@@ -174,6 +215,7 @@ it("shows Create, Changed and Same without writing and explicitly queues only th
   expect(api.apply).toHaveBeenCalledExactlyOnceWith("session-1", "transport-1", "plan-1", "en");
   await screen.findByText("Folder synchronization was added to the transfer queue.");
   expect(screen.queryByRole("dialog")).toBeNull();
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("list", { name: "Transfers" })));
   expect(api.discard).not.toHaveBeenCalled();
 });
 
@@ -290,6 +332,7 @@ it("a full-queue rejection keeps explicit retry available without a second invoc
   await compare();
   await userEvent.click(screen.getByRole("button", { name: "Apply 2 changes" }));
   await screen.findByText(/Nothing was queued. Folder synchronization needs one free transfer slot/);
+  expect(document.activeElement).toBe(screen.getByRole("alert"));
   expect(api.apply).toHaveBeenCalledTimes(1);
   expect(screen.getByRole("button", { name: "Apply 2 changes" })).toHaveProperty("disabled", false);
 });
@@ -300,6 +343,7 @@ it("changed metadata requires a new comparison and cannot reuse its plan", async
   await compare();
   await userEvent.click(screen.getByRole("button", { name: "Apply 2 changes" }));
   await screen.findByText(/The reviewed source or destination changed/);
+  expect(document.activeElement).toBe(screen.getByRole("alert"));
   expect(api.discard).toHaveBeenCalledExactlyOnceWith("session-1", "plan-1");
   expect(screen.queryByRole("button", { name: "Apply 2 changes" })).toBeNull();
   expect(api.prepare).toHaveBeenCalledTimes(1);
@@ -368,10 +412,14 @@ it("an uncertain Apply requires queue review without automatic comparison or rep
   await compare();
   await userEvent.click(screen.getByRole("button", { name: "Apply 2 changes" }));
   await screen.findByText(/The queueing result could not be confirmed/);
+  expect(document.activeElement).toBe(screen.getByRole("alert"));
   expect(screen.queryByRole("button", { name: /Apply/ })).toBeNull();
   expect(screen.queryByRole("button", { name: "Compare again" })).toBeNull();
   expect(screen.queryByText(/sensitive native path/)).toBeNull();
   expect(api.prepare).toHaveBeenCalledTimes(1);
+  expect(api.apply).toHaveBeenCalledTimes(1);
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("list", { name: "Transfers" })));
   expect(api.apply).toHaveBeenCalledTimes(1);
 });
 
@@ -381,6 +429,9 @@ it("native cancellation permits another explicit selection without queueing", as
   const dialog = await open();
   await userEvent.click(within(dialog).getByRole("button", { name: "Compare for upload" }));
   await screen.findByText("The operation was cancelled. Check the queue for any completed changes.");
+  expect(document.activeElement).toBe(within(dialog).getByRole("alert"));
+  await userEvent.tab();
+  expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Compare for upload" }));
   expect(screen.getByRole("button", { name: "Compare for download" })).toBeTruthy();
   expect(api.apply).not.toHaveBeenCalled();
 });
@@ -401,8 +452,10 @@ it("keeps Chinese direction, scope and change labels consistent", async () => {
   const button = await screen.findByRole("button", { name: "比较文件夹" });
   await waitFor(() => expect(button).toHaveProperty("disabled", false));
   await userEvent.click(button);
+  expect(within(screen.getByRole("dialog")).getByText("主目录")).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: "比较要下载的文件" }));
   expect(await screen.findByText("下载：远端文件夹 → 本地文件夹")).toBeTruthy();
+  expect(document.activeElement).toBe(screen.getByText("下载：远端文件夹 → 本地文件夹"));
   expect(screen.getByText("相同，跳过")).toBeTruthy();
   expect(screen.getByText(/待新建文件：1 · 待更新文件：1 · 相同文件：1 · 待创建文件夹：0/)).toBeTruthy();
   expect(screen.getByRole("button", { name: "应用 2 项变化" })).toBeTruthy();

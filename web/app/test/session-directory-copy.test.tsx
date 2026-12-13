@@ -137,6 +137,7 @@ it("reviews captured source, direction, destination and editable name before one
     "config-copy",
   );
   expect(await screen.findByText("The folder was added to the transfer queue.")).toBeTruthy();
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("list", { name: "Transfers" })));
   expect(api.commands.sessionDiscardDirectoryCopy).not.toHaveBeenCalled();
 });
 
@@ -167,6 +168,18 @@ it("downloads only a directory row using its opaque path and requires a name whe
     "selection-1",
     "logs-copy",
   );
+});
+
+it("identifies the remote home before upload and keeps the prepared selection separate from the label", async () => {
+  api.commands.sessionPrepareDirectoryCopy.mockResolvedValueOnce({
+    status: "ok",
+    data: { kind: "prepared", selection: selection({ destinationParentName: "." }) },
+  });
+  render(view());
+  const dialog = await open();
+  expect(within(dialog).getByText("Home")).toBeTruthy();
+  expect(within(dialog).queryByText(".")).toBeNull();
+  expect(api.commands.sessionEnqueueDirectoryCopy).not.toHaveBeenCalled();
 });
 
 it("passes an upload basename containing a backslash unchanged to Rust", async () => {
@@ -212,6 +225,9 @@ it.each(["upload", "download"] as const)(
       "textContent",
       expect.stringContaining("A name cannot be used unchanged"),
     );
+    expect(document.activeElement).toBe(screen.getByRole("alert"));
+    await userEvent.tab();
+    expect(document.activeElement).toBe(screen.getByRole("textbox"));
     expect(api.commands.sessionPrepareDirectoryCopy).toHaveBeenCalledTimes(1);
     expect(api.commands.sessionDiscardDirectoryCopy).not.toHaveBeenCalled();
     await userEvent.type(screen.getByRole("textbox"), "-copy");
@@ -296,6 +312,9 @@ it("does not retry uncertain enqueue or reveal exception details", async () => {
   expect(screen.queryByRole("button", { name: "Queue folder copy" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Choose again" })).toBeNull();
   expect(screen.queryByText(/private native detail/)).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole("alert"));
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("list", { name: "Transfers" })));
   expect(api.commands.sessionPrepareDirectoryCopy).toHaveBeenCalledTimes(1);
   expect(api.commands.sessionEnqueueDirectoryCopy).toHaveBeenCalledTimes(1);
 });
@@ -317,6 +336,7 @@ it("reports native selection cancellation without queueing or retrying", async (
   await waitFor(() => expect(action).toHaveProperty("disabled", false));
   await userEvent.click(action);
   expect(await screen.findByRole("alert")).toHaveProperty("textContent", "The folder selection or copy was cancelled.");
+  expect(document.activeElement).toBe(screen.getByRole("alert"));
   expect(screen.queryByRole("textbox")).toBeNull();
   expect(api.commands.sessionPrepareDirectoryCopy).toHaveBeenCalledTimes(1);
   expect(api.commands.sessionEnqueueDirectoryCopy).not.toHaveBeenCalled();
@@ -361,6 +381,7 @@ it("localizes the complete review and fixed preparation error", async () => {
     "textContent",
     "另一个文件对话框已打开，请完成后重新选择文件夹。",
   );
+  expect(document.activeElement).toBe(screen.getByRole("alert"));
   await userEvent.click(screen.getByRole("button", { name: "重新选择" }));
   expect(await screen.findByRole("textbox", { name: "新文件夹名称" })).toBeTruthy();
   expect(screen.getByText("上传：本地文件夹 → 远端文件夹")).toBeTruthy();

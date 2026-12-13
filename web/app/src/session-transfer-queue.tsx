@@ -2,7 +2,7 @@
 import { useProfileCommands } from "./account-profiles";
 import { Button } from "@scoplen/ui";
 import { Download, Upload } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { useId, useRef, useState, type RefObject } from "react";
 import { useI18n } from "./i18n";
 import { type SessionTransferIssue, type SessionTransferItem, type SessionTransferQueueSnapshot } from "./ipc/bindings";
 
@@ -45,10 +45,12 @@ function actionStillCurrent(snapshot: SessionTransferQueueSnapshot | null, actio
 
 /** A bounded projection of the queue; every state transition remains owned by Rust. */
 export function SessionTransferQueue({
+  listRef,
   snapshot,
   issue,
   admittingDrop = false,
 }: {
+  listRef?: RefObject<HTMLOListElement | null>;
   snapshot: SessionTransferQueueSnapshot | null;
   issue: SessionTransferIssue | null;
   admittingDrop?: boolean;
@@ -57,6 +59,8 @@ export function SessionTransferQueue({
   const { t, locale } = useI18n();
   const headingId = useId();
   const unknownId = useId();
+  const ownList = useRef<HTMLOListElement>(null);
+  const results = listRef ?? ownList;
   const actionPending = useRef<(ActionIdentity & { token: symbol }) | null>(null);
   const [action, setAction] = useState<
     (ActionIdentity & { pending: boolean; issue: SessionTransferIssue | null }) | null
@@ -64,6 +68,9 @@ export function SessionTransferQueue({
   const visibleAction = action !== null && actionStillCurrent(snapshot, action) ? action : null;
   const currentIssue = visibleAction?.issue ?? issue;
   const rows = snapshot ? [...snapshot.items, ...snapshot.recent.slice().reverse()] : [];
+  // Return focus to the list itself, even if the first queued folder already exposes a temporary Cancel button.
+  const reviewable =
+    snapshot?.recent.length || snapshot?.items.some((item) => item.directorySync || item.directoryCopy);
   const hasUnknown = snapshot?.items.some((item) => item.state === "unknown") ?? false;
   const hasPaused =
     snapshot?.items.some((item) => !item.directoryCopy && !item.directorySync && item.state === "paused") ?? false;
@@ -84,6 +91,8 @@ export function SessionTransferQueue({
     )
       return;
     const { sessionId, queueId } = snapshot;
+    if (kind === "cancel" && (item.directoryCopy || item.directorySync))
+      results.current?.focus({ preventScroll: true });
     const identity = { queueId, itemId: item.itemId, executionId: item.executionId, kind };
     const token = Symbol();
     actionPending.current = { ...identity, token };
@@ -145,7 +154,12 @@ export function SessionTransferQueue({
           {t("session.transfers.unknownHelp")}
         </p>
       ) : null}
-      <ol className="m-0 max-h-64 list-none overflow-y-auto p-0 px-3 text-xs">
+      <ol
+        ref={results}
+        aria-labelledby={headingId}
+        tabIndex={reviewable ? 0 : -1}
+        className="m-0 max-h-64 list-none overflow-y-auto p-0 px-3 text-xs focus-visible:-outline-offset-2"
+      >
         {rows.map((item) => {
           const directory = item.directoryCopy;
           const sync = item.directorySync;
@@ -193,7 +207,10 @@ export function SessionTransferQueue({
                           ? `session.directorySync.phase.${sync.phase}`
                           : directoryActive
                             ? `session.directoryCopy.phase.${directory.phase}`
-                            : `session.transfers.state.${item.state}`,
+                            : directory?.issue === "destinationExists" &&
+                                (item.state === "conflict" || item.state === "failed")
+                              ? "session.directoryCopy.exists"
+                              : `session.transfers.state.${item.state}`,
                       )}
                     </span>
                   </p>

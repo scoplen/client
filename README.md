@@ -629,8 +629,10 @@ A replacement connection does not inherit upload authority. Native editor and pi
 interaction on each platform remain separate acceptance.
 
 Choose Compare folders in the Files toolbar to compare the current remote directory
-with an existing local folder. Choose upload or download, select the local folder, then
-review the complete relative tree before Apply. Both roots already exist. Comparison
+with an existing local folder. Check the remote location, choose upload or download,
+then select the local folder. The preview focuses the direction above both folder names.
+Press Tab to enter the list and use Page Down or End to review the changes before Apply.
+If comparison stops, focus moves to the message explaining why. Both roots already exist. Comparison
 includes nested and empty folders; files show Create, Changed or Same, and folders show
 Create or Existing. Content-identical files are skipped regardless of timestamps.
 Target-only files and folders stay unchanged.
@@ -655,7 +657,8 @@ containing only Same files and Existing folders uses no slot; creating an empty 
 folder still requires a job. Missing parents are created before children. Each replacement
 uses a fresh ordinary confirmation; declining stops the job and preserves earlier completed
 changes. Progress reports confirmed created folders, created/updated/skipped files, bytes
-and the current or first failed relative name. Saved means every planned change completed.
+and the current or first failed relative name. Focus moves to Transfers after queueing.
+Use Home and End to review the newest and oldest results. Saved means every planned change completed.
 Failure, cancellation or an uncertain mutation preserves completed and target-only data.
 Review an unknown result before another explicit attempt; an uncertain Apply reply requires
 reviewing the queue without replay. Synchronization has no rollback, automatic retry,
@@ -667,7 +670,8 @@ Upload folder copies a native-selected source folder into a new root in the curr
 directory. A remote folder's Download folder action selects a native destination parent.
 Review the source, destination parent and editable new root name before adding one queue
 item for the complete tree. The prepared selection reserves one slot and expires after five
-minutes; an invalid root name can be corrected within that same review. An admitted selection
+minutes. A rejected folder name keeps the same review open. Press Tab from the error to
+correct the name. After queueing, focus moves to Transfers. An admitted selection
 cannot be used again. The destination root must not already exist: copies never merge with
 or replace an existing directory.
 

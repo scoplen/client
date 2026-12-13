@@ -690,6 +690,7 @@ export const zhHans: Messages = {
   "session.directoryCopy.chooseAgain": "重新选择",
   "session.directoryCopy.close": "关闭",
   "session.directoryCopy.queued": "文件夹已加入传输队列。",
+  "session.directoryCopy.exists": "文件夹已存在",
   "session.directoryCopy.unknown":
     "无法确认是否已加入队列。请关闭此确认窗口，检查传输队列后再发起新复制，不会重放本次请求。",
   "session.directoryCopy.phase.scanning": "正在扫描完整文件夹",
@@ -724,8 +725,8 @@ export const zhHans: Messages = {
   "session.directorySync.title": "比较文件夹",
   "session.directorySync.description": "比较 {connection} 上的文件夹与所选本地文件夹。比较过程不会写入文件。",
   "session.directorySync.scope": "包含所有子文件夹和空文件夹。仅在目标端存在的内容保持不变，不会删除任何内容。",
-  "session.directorySync.localDisclosure":
-    "所选本地文件夹位于 Scoplen 加密存储之外。选择上传或下载方向后，会打开文件夹选择器。",
+  "session.directorySync.localDisclosure": "所选本地文件夹位于 Scoplen 加密存储之外。",
+  "session.directorySync.choose": "选择上传或下载方向后，会打开文件夹选择器。",
   "session.directorySync.compareUpload": "比较要上传的文件",
   "session.directorySync.compareDownload": "比较要下载的文件",
   "session.directorySync.compareAgain": "重新比较",

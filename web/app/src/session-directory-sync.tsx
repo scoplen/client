@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { Button, Dialog } from "@scoplen/ui";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useProfileCommands } from "./account-profiles";
 import { useI18n } from "./i18n";
 import type { SessionDirectorySyncIssue, SessionDirectorySyncPlan, SessionTransferDirection } from "./ipc/bindings";
@@ -16,6 +16,8 @@ export function SessionDirectorySync({
   sessionId,
   transportId,
   remotePath,
+  remoteLabel,
+  transferList,
   connectionLabel,
   availableSlots,
   onClose,
@@ -24,6 +26,8 @@ export function SessionDirectorySync({
   sessionId: string;
   transportId: string;
   remotePath: number[];
+  remoteLabel: string;
+  transferList: RefObject<HTMLOListElement | null>;
   connectionLabel: string;
   availableSlots: number;
   onClose: () => void;
@@ -40,8 +44,17 @@ export function SessionDirectorySync({
   const retained = useRef<{ owner: typeof owner; id: string } | null>(null);
   const applying = useRef<typeof owner | null>(null);
   const closing = useRef(false);
+  const reviewQueue = useRef(false);
+  const feedback = useRef<HTMLParagraphElement>(null);
+  const reviewDirection = useRef<HTMLParagraphElement>(null);
   const [stored, setStored] = useState<{ owner: typeof owner; state: Comparison } | null>(null);
   const state: Comparison = stored?.owner === owner ? stored.state : { phase: "choose", plan: null, issue: null };
+
+  useEffect(() => {
+    if (stored?.owner !== owner || closing.current) return;
+    if (stored.state.issue || stored.state.phase === "unknown") feedback.current?.focus();
+    else if (stored.state.phase === "ready") reviewDirection.current?.focus();
+  }, [owner, stored]);
 
   useEffect(() => {
     live.current = owner;
@@ -129,6 +142,7 @@ export function SessionDirectorySync({
         }
       } else {
         retained.current = null;
+        reviewQueue.current = result.data.kind === "queued";
         onQueued(result.data.kind === "queued" ? 1 : 0);
         onClose();
       }
@@ -143,6 +157,7 @@ export function SessionDirectorySync({
   const close = () => {
     if (closing.current) return;
     closing.current = true;
+    reviewQueue.current = applying.current === owner || state.phase === "unknown";
     onClose();
   };
   const summary = state.plan?.summary;
@@ -153,6 +168,7 @@ export function SessionDirectorySync({
   return (
     <Dialog
       open
+      finalFocus={() => (reviewQueue.current ? transferList.current : true)}
       onOpenChange={(open) => {
         if (!open) close();
       }}
@@ -184,20 +200,31 @@ export function SessionDirectorySync({
     >
       <p className="mt-0 text-sm">{t("session.directorySync.scope")}</p>
       <p className="text-sm text-muted-foreground">{t("session.directorySync.localDisclosure")}</p>
+      {!state.plan ? (
+        <dl className="my-2 flex flex-wrap gap-x-3 text-sm">
+          <dt>{t("session.directorySync.remote")}</dt>
+          <dd className="m-0 wrap-anywhere font-medium">
+            <bdi>{remoteLabel}</bdi>
+          </dd>
+        </dl>
+      ) : null}
       {state.issue ? (
-        <p role="alert" className="text-sm text-attention">
+        <p ref={feedback} tabIndex={-1} role="alert" className="my-2 text-sm text-attention">
           {t(`session.directorySync.issue.${state.issue}`)}
         </p>
       ) : null}
       {state.phase === "choose" ? (
-        <div className="flex flex-wrap gap-2">
-          <Button variant="primary" onClick={() => void prepare("upload")}>
-            {t("session.directorySync.compareUpload")}
-          </Button>
-          <Button variant="ghost" onClick={() => void prepare("download")}>
-            {t("session.directorySync.compareDownload")}
-          </Button>
-        </div>
+        <>
+          <p className="mb-2 text-sm">{t("session.directorySync.choose")}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="primary" onClick={() => void prepare("upload")}>
+              {t("session.directorySync.compareUpload")}
+            </Button>
+            <Button variant="ghost" onClick={() => void prepare("download")}>
+              {t("session.directorySync.compareDownload")}
+            </Button>
+          </div>
+        </>
       ) : null}
       {state.phase === "preparing" ? (
         <p role="status" className="text-sm">
@@ -206,14 +233,18 @@ export function SessionDirectorySync({
       ) : null}
       {state.plan ? (
         <>
-          <p className="break-words text-sm font-medium">
+          <p ref={reviewDirection} tabIndex={-1} className="mt-2 text-sm font-medium">
             {t(`session.directorySync.direction.${state.plan.direction}`)}
           </p>
           <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
             <dt>{t("session.directorySync.remote")}</dt>
-            <dd className="m-0 break-words">{state.plan.remoteName}</dd>
+            <dd className="m-0 wrap-anywhere">
+              <bdi>{state.plan.remoteName}</bdi>
+            </dd>
             <dt>{t("session.directorySync.local")}</dt>
-            <dd className="m-0 break-words">{state.plan.localName}</dd>
+            <dd className="m-0 wrap-anywhere">
+              <bdi>{state.plan.localName}</bdi>
+            </dd>
           </dl>
           <p className="text-xs text-muted-foreground">
             {t("session.directorySync.summary", {
@@ -223,15 +254,19 @@ export function SessionDirectorySync({
               directories: state.plan.summary.directoriesCreate,
             })}
           </p>
-          <ul aria-label={t("session.directorySync.changes")} className="m-0 max-h-[36vh] list-none overflow-auto p-0">
+          <ul
+            tabIndex={0}
+            aria-label={t("session.directorySync.changes")}
+            className="my-2 max-h-[36vh] list-none overflow-auto p-0"
+          >
             {state.plan.entries.map((entry, index) => (
               <li
                 key={index}
                 className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 border-b border-border py-2 text-sm"
               >
-                <span className="min-w-0 flex-1 break-words" title={entry.name}>
+                <bdi className="min-w-0 flex-1 wrap-anywhere" title={entry.name}>
                   {entry.name === "." ? t("session.directorySync.root") : entry.name}
-                </span>
+                </bdi>
                 <span className="text-muted-foreground">{t(`session.directorySync.kind.${entry.kind}`)}</span>
                 <span>{t(`session.directorySync.change.${entry.change}`)}</span>
                 {entry.kind === "file" ? (
@@ -262,7 +297,7 @@ export function SessionDirectorySync({
         </>
       ) : null}
       {state.phase === "unknown" ? (
-        <p role="alert" className="text-sm text-attention">
+        <p ref={feedback} tabIndex={-1} role="alert" className="mt-2 text-sm text-attention">
           {t("session.directorySync.unknown")}
         </p>
       ) : null}

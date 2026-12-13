@@ -4,6 +4,15 @@ All notable changes to the Scoplen desktop client are recorded here.
 
 ## Unreleased
 
+- Fix a desktop crash when starting a folder copy from an idle queue. Resuming transfers
+  and cleaning up paused transfers also run on the application's async runtime. The folder
+  review focuses selection and name errors and takes you to Transfers after queueing.
+
+- Show the current remote folder before opening the local folder picker in Compare folders.
+  Focus the direction above the reviewed folders, or the reason comparison stopped.
+  Press Tab to scroll the complete list of changes with the keyboard. After queueing,
+  keep focus on the results list when a job stops and its Cancel button disappears.
+
 - Keep a newer OpenSSH Include when another process publishes during desktop review.
   Refresh the preview before confirming Generate or Clear again. Run the standalone
   export command example from the exported directory to support Jump routes on Windows

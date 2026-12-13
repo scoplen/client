@@ -404,29 +404,34 @@ it.each(["failed", "cancelled", "interrupted"] as const)(
   },
 );
 
-it("does not call a preexisting-root refusal partial completion", () => {
-  render(
-    view(
-      snapshot(
-        [],
-        [
-          row({
-            state: "failed",
-            canCancel: false,
-            directoryCopy: folder({
-              rootCreated: false,
-              filesCompleted: 0,
-              directoriesCreated: 0,
-              issue: "destinationExists",
+it.each(["failed", "conflict"] as const)(
+  "identifies a preexisting root without reporting partial completion (%s)",
+  (state) => {
+    render(
+      view(
+        snapshot(
+          [],
+          [
+            row({
+              state,
+              canCancel: false,
+              directoryCopy: folder({
+                rootCreated: false,
+                filesCompleted: 0,
+                directoriesCreated: 0,
+                issue: "destinationExists",
+              }),
             }),
-          }),
-        ],
+          ],
+        ),
       ),
-    ),
-  );
-  expect(screen.getByText(/The destination folder already exists/)).toBeTruthy();
-  expect(screen.queryByText(/Completed files and created folders remain at the destination/)).toBeNull();
-});
+    );
+    expect(screen.getByText(/The destination folder already exists/)).toBeTruthy();
+    expect(screen.getByText("Folder already exists")).toBeTruthy();
+    expect(screen.queryByText(/File changed/)).toBeNull();
+    expect(screen.queryByText(/Completed files and created folders remain at the destination/)).toBeNull();
+  },
+);
 
 it("explains unconfirmed root creation and acknowledges without replay", async () => {
   render(
@@ -500,6 +505,47 @@ it("shows incremental synchronization counts independently of new-root folder co
   expect(screen.getByText("Current: nested/data.bin")).toBeTruthy();
   expect(screen.getByRole("progressbar", { name: "Transfer progress for archive.bin" })).toBeTruthy();
   expect(screen.queryByText("Saved")).toBeNull();
+});
+
+it("keeps stopped folder results reachable by keyboard without adding an empty queue tab stop", async () => {
+  const rendered = render(view(snapshot([])));
+  await userEvent.tab();
+  expect(document.activeElement).toBe(document.body);
+  rendered.rerender(view(snapshot([row({ state: "transferring", directorySync: synchronization() })])));
+  await userEvent.tab();
+  expect(document.activeElement).toBe(screen.getByRole("list", { name: "Transfers" }));
+  rendered.rerender(
+    view(
+      snapshot(
+        [],
+        [
+          row({
+            state: "cancelled",
+            canCancel: false,
+            directorySync: synchronization({ failedName: "nested/next.bin" }),
+          }),
+        ],
+      ),
+    ),
+  );
+  expect(document.activeElement).toBe(screen.getByRole("list", { name: "Transfers" }));
+  await userEvent.tab({ shift: true });
+  expect(document.activeElement).toBe(document.body);
+  await userEvent.tab();
+  expect(document.activeElement).toBe(screen.getByRole("list", { name: "Transfers" }));
+  expect(document.activeElement?.textContent).toContain("Stopped at: nested/next.bin");
+});
+
+it.each(["copy", "sync"])("returns focus to the queue when cancelling a folder %s", async (operation) => {
+  const active = row({
+    state: "transferring",
+    ...(operation === "sync" ? { directorySync: synchronization() } : { directoryCopy: folder() }),
+  });
+  const rendered = render(view(snapshot([active])));
+  await userEvent.click(screen.getByRole("button", { name: "Cancel transfer of archive.bin" }));
+  rendered.rerender(view(snapshot([], [{ ...active, state: "cancelled", canCancel: false }])));
+  expect(document.activeElement).toBe(screen.getByRole("list", { name: "Transfers" }));
+  expect(actions.cancel).toHaveBeenCalledExactlyOnceWith("session-1", "queue-1", "item-1", "execution-1");
 });
 
 it.each(["cancelled", "failed", "interrupted", "unknown"] as const)(

@@ -257,8 +257,11 @@ messages, and the renderer receives no native path or file contents.
 
 ## Directional folder comparison
 
-Files > Compare folders includes the complete relative tree and empty subfolders. The person
-chooses upload or download before the native folder picker. Both roots already exist, and
+Files > Compare folders includes the complete relative tree and empty subfolders. The dialog
+shows the current Files breadcrumb before the person chooses upload or download and opens
+the native folder picker. Only the captured remote path bytes identify the directory.
+The preview focuses the direction above both reviewed root names. Tab enters the scrollable
+list. A cancellation, rejection or uncertain Apply focuses its explanation. Both roots already exist, and
 destination-only contents remain unchanged. The complete preview distinguishes files from
 directories: files show Create, Changed or Same with byte sizes; directories show Create or
 Already exists. Summary counts distinguish file updates from folder creation. An unchanged
@@ -279,7 +282,9 @@ Comparison and Apply require separate intent. Closing, inactive panes, navigatio
 transport or Account replacement discard an unapplied plan; late replies cannot restore it.
 A changed tree or reviewed row requires a fresh comparison. A queue-capacity rejection permits only another
 explicit Apply. An uncertain invocation requires closing and reviewing the transfer queue;
-it never triggers automatic comparison or replay. Already admitted transfers remain
+it never triggers automatic comparison or replay. Successful admission or closing during
+an unresolved Apply moves focus to Transfers. The results list keeps its keyboard stop
+when a folder finishes and its Cancel button disappears. Already admitted transfers remain
 session-owned when Files closes. Actual native folder-picker and platform rendering remain
 separate acceptance from component checks.
 
@@ -304,8 +309,11 @@ one queue slot and returns a five-minute selection. Closing or replacing the cap
 Account, session, transport or directory discards it through its original command owner,
 including a late picker reply. `sessionDiscardDirectoryCopy(sessionId, selectionId)` releases
 unused authority. `sessionEnqueueDirectoryCopy(sessionId, transportId, selectionId, rootName)`
-consumes a valid selection into one stable FIFO job. A rejected root name preserves the same
-review for an explicit correction; other failures require fresh selection. An uncertain
+consumes a valid selection into one stable FIFO job. Folder admission, transfer cancellation
+and resume, and transport lifecycle commands can start a worker or checkpoint cleanup.
+Keep these Tauri commands asynchronous so Tokio is available even when the queue was idle.
+A rejected root name focuses the error and preserves the review for an explicit correction.
+Tab returns to the name field. Admission moves focus to Transfers. An uncertain
 queueing response permits queue review only and never automatic replay.
 
 Queue rows distinguish scanning, copying and finalizing, show file/folder counts, current
