@@ -86,13 +86,15 @@ export function PersonalSettings({
     [reload],
   );
 
+  if (status?.phase === "not_configured" && !failed) return <AccountRegistration setupRequest={setupRequest} />;
+
   const revalidation = status?.phase === "revalidation_required";
   const configured = revalidation || status?.phase === "authenticated" || status?.phase === "authentication_required";
   const authenticated = status?.phase === "authenticated";
   const context = `${status?.origin ?? ""}/${status?.accountId ?? ""}/${status?.deviceId ?? ""}`;
 
   return (
-    <section aria-labelledby="personal-title" aria-busy={busy}>
+    <section className="mt-6" aria-labelledby="personal-title" aria-busy={busy}>
       <h2 id="personal-title" className="text-base font-medium">
         {t("settings.personal.title")}
       </h2>
@@ -119,9 +121,7 @@ export function PersonalSettings({
           {t("settings.personal.loading")}
         </p>
       ) : null}
-      {status?.phase === "not_configured" ? (
-        <AccountRegistration setupRequest={setupRequest} />
-      ) : status?.phase === "retired_entry" ? (
+      {status?.phase === "retired_entry" ? (
         <p role="status" className="mt-2 text-sm text-muted-foreground">
           {t("settings.personal.error.retiredEntry")}
         </p>
@@ -166,12 +166,9 @@ export function PersonalSettings({
             <>
               <PersonalAccountSettings authenticated={authenticated} disabled={busy} onBusyChange={childBusy} />
               <PasswordChangeSettings disabled={busy} onBusyChange={childBusy} />
-              <TeamSettings
-                authenticated={authenticated}
-                disabled={busy}
-                onBusyChange={childBusy}
-                onConnect={onConnect}
-              />
+              {authenticated ? (
+                <TeamSettings authenticated disabled={busy} onBusyChange={childBusy} onConnect={onConnect} />
+              ) : null}
               <PersonalSyncSettings authenticated={authenticated} disabled={busy} onBusyChange={childBusy} />
             </>
           ) : null}

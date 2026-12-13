@@ -57,6 +57,8 @@ export function makeCommands(__TAURI_INVOKE: typeof import("@tauri-apps/api/core
 	registrationSetupPending: () => __TAURI_INVOKE<number | null>("registration_setup_pending"),
 	/**  Report whether this build includes a valid hosted Personal destination. */
 	hostedPersonalAvailable: () => __TAURI_INVOKE<boolean>("hosted_personal_available"),
+	/**  Only the official signup page may advertise the airily.io free allocation. */
+	hostedPersonalOfficial: () => __TAURI_INVOKE<boolean>("hosted_personal_official"),
 	/**  Open this build's configured destination in the system browser. */
 	openHostedPersonal: () => typedError<null, string>(__TAURI_INVOKE("open_hosted_personal")),
 	/**  Forget one transient selection; any pending historical registration remains available. */

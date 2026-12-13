@@ -67,6 +67,7 @@ pub fn ipc() -> Builder<tauri::Wry> {
             account_registration::stage_registration_setup,
             personal_entry::registration_setup_pending,
             personal_entry::hosted_personal_available,
+            personal_entry::hosted_personal_official,
             personal_entry::open_hosted_personal,
             account_registration::clear_registration_setup,
             account_registration::prepare_account_registration,

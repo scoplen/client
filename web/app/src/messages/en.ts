@@ -528,7 +528,7 @@ export const en = {
   "archive.importUnknown":
     "The import result could not be confirmed. Check the destination and refresh the preview before trying again.",
   "archive.exportTitle": "Export Scoplen backup",
-  "archive.exportBody": "Export all inventory from the selected Local or Personal profile.",
+  "archive.exportBody": "Export all inventory from the selected Local or account profile.",
   "archive.jsonDefault":
     "The default JSON backup omits passwords, software private keys and Secret variable defaults. Other inventory data remains readable.",
   "archive.includeSecrets": "Include passwords, software private keys and Secret defaults in an encrypted age backup.",
@@ -563,7 +563,7 @@ export const en = {
   "archive.error.encryption": "The encrypted backup could not be completed. Choose a new filename and try again.",
   "archive.error.unsupportedData": "This backup contains unsupported data. Its source file is unchanged.",
   "archive.error.unsupportedDestination":
-    "Select Local or a Personal account before importing or exporting. Team assets are not supported here.",
+    "Select Local or an account before importing or exporting. Team assets are not supported here.",
   "archive.error.contextChanged":
     "The selected account or destination changed. Preview the backup again in the intended profile.",
   "archive.error.previewExpired": "This preview is no longer available. Choose the file and review it again.",
@@ -578,8 +578,8 @@ export const en = {
   "archive.error.io": "The backup file could not be read or written completely. Check file access and try again.",
   "archive.error.destinationExists":
     "A file already exists at this destination. Choose a new filename; existing files are not overwritten.",
-  "settings.section.personal": "Personal account",
-  "settings.personal.title": "Personal account",
+  "settings.section.personal": "Account",
+  "settings.personal.title": "Account",
   "settings.personal.error.retiredEntry":
     "This unfinished setup uses a retired invitation or pairing protocol. Its data is unchanged. Open a confirmed profile or restore a verified local backup. This version cannot resume the old setup.",
   "settings.personal.error.admissionUnverified":
@@ -648,7 +648,7 @@ export const en = {
   "settings.personal.serverUrlCopied": "Server URL copied.",
   "settings.personal.copyServerUrlFailed": "Could not copy the server URL. Select and copy the address above.",
   "settings.personal.addDeviceHint":
-    "On your other device, go to Settings → Personal account → Sign in. Use this URL and the same Scoplen username and password.",
+    "On your other device, go to Settings → Account → Sign in. Use this URL and the same Scoplen username and password.",
   "settings.personal.authenticate": "Authenticate this device",
   "settings.personal.authenticatedBody":
     "Your account identity is ready. Review sync key status below. Local inventory is not uploaded automatically.",
@@ -1389,7 +1389,7 @@ export const en = {
   "add.title": "Add host",
   "add.description": "The host and its sign-in details are saved on this device.",
   "add.description.personal":
-    "Save to your Personal account at {origin}. The host and any shared SSH credentials sync across your devices with end-to-end encryption.",
+    "Save to your account at {origin}. The host and any shared SSH credentials sync across your devices with end-to-end encryption.",
   "add.close": "Close",
   "add.address": "Address",
   "add.address.hint": "A DNS name or IP address, such as db.example.com or 10.0.4.12.",
@@ -1989,10 +1989,15 @@ export const en = {
     "Switch to Local to change its local passphrase. Each account profile has separate key protection.",
   "accounts.createTitle": "Create an account",
   "accounts.createBody":
-    "Prepare an independent account on your Personal server, save its recovery key, and review before submitting. Local hosts and credentials stay in Local.",
+    "Enter the Scoplen server URL or choose a setup file. You’ll save a recovery key before creating the account. Local hosts and credentials stay in Local.",
   "accounts.create": "Create account",
-  "accounts.hostedPersonal": "Set up hosted Personal in browser",
-  "accounts.origin": "Personal server URL",
+  "accounts.backToSignIn": "Back to sign in",
+  "accounts.hostedOffer": "Don't have an account? You can create a Personal instance for free.",
+  "accounts.hostedLimit": "One free Personal Shared instance per airily.io user.",
+  "accounts.hostedPersonal": "Create on airily.io",
+  "accounts.hostedCustom": "Open hosted setup",
+  "accounts.existingServer": "Already have a server or setup file?",
+  "accounts.origin": "Server URL",
   "accounts.setupChoose": "Choose setup file…",
   "accounts.setupOptions": "Setup file options",
   "accounts.setupOriginal": "Choose original setup file…",
@@ -2070,13 +2075,10 @@ export const en = {
   "accounts.error.installation":
     "Installation did not finish. The confirmed registration and its keys are retained; retry installation.",
   "accounts.error.passphraseRequired": "Enter a local passphrase to protect this profile on this system.",
-  "accounts.entryTitle": "Account access",
-  "accounts.entryBody":
-    "Create an independent account or sign in to an existing account on your Personal server. Local hosts and credentials stay in Local.",
   "accounts.signIn": "Sign in",
   "accounts.signInTitle": "Sign in on this device",
   "accounts.signInBody":
-    "Use your existing account password to prepare a new independent Device. Review its admission before submitting; no recovery key export is required.",
+    "Use your Scoplen server URL, username and password. You’ll review this device before adding it. Local hosts and credentials stay in Local.",
   "accounts.signIn.submit": "Admit this device",
   "accounts.signIn.retry": "Retry device admission",
   "accounts.signIn.discard": "Cancel and sign in again",
@@ -2225,7 +2227,7 @@ export const en = {
   "teams.membership.leaveBody":
     "Leave “{name}” and lose its team access? Personal data and other teams are retained. An administrator must invite you again to return.",
   "teams.membership.removeBody":
-    "Remove {username} from this team? Returning requires a fresh invitation. Their Personal account and other teams are retained.",
+    "Remove {username} from this team? Returning requires a fresh invitation. Their account and other teams are retained.",
   "teams.membership.revokeBody": "Revoke the invitation for {username}? This does not remove an existing member.",
   "teams.membership.confirmed":
     "Operation confirmed. Refresh the current team, members or invitations before another edit.",
@@ -2481,7 +2483,7 @@ export const en = {
   "workspaces.issue.missingDependency":
     "A saved Login or its inventory dependencies is unavailable. Repair the inventory before opening this workspace.",
   "workspaces.issue.foreignDependency":
-    "This workspace references inventory outside the current Personal profile. Open it in its owning profile.",
+    "This workspace references inventory outside the current account profile. Open it in its owning profile.",
   "workspaces.issue.definitionTooLarge":
     "The workspace exceeds the saved layout or object limits. Save fewer tabs or a shorter name.",
   "workspaces.issue.storage": "The local operation could not be confirmed. Refresh the workspaces before retrying.",

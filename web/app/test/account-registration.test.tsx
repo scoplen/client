@@ -107,27 +107,68 @@ it("keeps profile commands available during StrictMode effect replay", async () 
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
-it("opens the optional hosted page on explicit intent without sending a destination", async () => {
+it("opens airily.io only on explicit intent without passing credentials or a destination", async () => {
   const f = fixture();
   f.handlers.set("hosted_personal_available", () => true);
+  f.handlers.set("hosted_personal_official", () => true);
   f.handlers.set("open_hosted_personal", () => null);
   render(view());
-  const hosted = await screen.findByRole("button", { name: "Set up hosted Personal in browser" });
+  const hosted = await screen.findByRole("button", { name: "Create on airily.io" });
+  expect(screen.getByText("Don't have an account? You can create a Personal instance for free.")).toBeTruthy();
+  expect(screen.getByText(/One free Personal Shared instance per airily.io user/)).toBeTruthy();
   expect(screen.getByRole("button", { name: "Create account" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "Sign in" })).toBeTruthy();
+  await fillPasswordForm();
   expect(f.calls.some((call) => call.command === "open_hosted_personal")).toBe(false);
   await userEvent.click(hosted);
   expect(f.calls.filter((call) => call.command === "open_hosted_personal")).toEqual([
     { command: "open_hosted_personal", args: {} },
   ]);
+  expect(f.calls.some((call) => call.command === "begin_password_sign_in")).toBe(false);
+});
+
+it("keeps a custom hosted setup available without claiming the airily.io offer", async () => {
+  const f = fixture();
+  f.handlers.set("hosted_personal_available", () => true);
+  f.handlers.set("hosted_personal_official", () => false);
+  f.handlers.set("open_hosted_personal", () => Promise.reject("hostedPersonalBrowser"));
+  render(view());
+  const hosted = await screen.findByRole("button", { name: "Open hosted setup" });
+  expect(screen.queryByText(/airily\.io|for free/)).toBeNull();
+  await userEvent.click(hosted);
+  expect((await screen.findByRole("alert")).textContent).toContain("Check your default browser");
+  expect(screen.getByLabelText("Server URL")).toBeTruthy();
+});
+
+it("separates sign-in from registration and clears staged setup before returning", async () => {
+  const f = fixture();
+  f.handlers.set("choose_registration_setup", () => ({ origin: preparation.origin, expiresAtMs: "1893456000000" }));
+  f.handlers.set("clear_registration_setup", () => null);
+  render(view());
+  await screen.findByLabelText("Server URL");
+  await fillPasswordForm();
+  await userEvent.click(screen.getByRole("button", { name: "Create account" }));
+  expect(screen.getByLabelText("Account password")).toHaveProperty("value", "");
+  expect(screen.getByLabelText("Account password").getAttribute("autocomplete")).toBe("new-password");
+  await userEvent.click(screen.getByRole("button", { name: "Choose setup file…" }));
+  await screen.findByText(/Setup file expires/);
+  await userEvent.click(screen.getByRole("button", { name: "Back to sign in" }));
+  await screen.findByRole("button", { name: "Sign in" });
+  expect(screen.getByLabelText("Server URL")).toHaveProperty("value", "");
+  expect(f.calls.filter((call) => call.command === "clear_registration_setup")).toHaveLength(1);
+  expect(
+    f.calls.some(
+      (call) => call.command === "prepare_account_registration" || call.command === "begin_password_sign_in",
+    ),
+  ).toBe(false);
 });
 
 it("stages a file opened by the OS for native review without preparing or submitting registration", async () => {
   const f = fixture();
   f.handlers.set("stage_registration_setup", () => ({ origin: preparation.origin, expiresAtMs: "1893456000000" }));
   render(<StrictMode>{view(1)}</StrictMode>);
-  expect(await screen.findByLabelText("Personal server URL")).toHaveProperty("value", preparation.origin);
-  expect(screen.getByLabelText("Personal server URL")).toHaveProperty("readOnly", true);
+  await waitFor(() => expect(screen.getByLabelText("Server URL")).toHaveProperty("value", preparation.origin));
+  expect(screen.getByLabelText("Server URL")).toHaveProperty("readOnly", true);
   expect(screen.getByText(/Setup file expires/)).toBeTruthy();
   expect(f.calls.filter((call) => call.command === "stage_registration_setup")).toEqual([
     { command: "stage_registration_setup", args: { ticket: expect.any(String), operationId: null, activation: 1 } },
@@ -152,9 +193,9 @@ it("prepares only on intent, clears the password, and requires native recovery e
   }));
   const { container } = render(view());
   await userEvent.click(await screen.findByRole("button", { name: "Create account" }));
-  expect(screen.queryByRole("button", { name: "Set up hosted Personal in browser" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Create on airily.io" })).toBeNull();
   expect(f.calls.some((call) => call.command === "prepare_account_registration")).toBe(false);
-  await userEvent.type(screen.getByLabelText("Personal server URL"), preparation.origin);
+  await userEvent.type(screen.getByLabelText("Server URL"), preparation.origin);
   await userEvent.type(screen.getByLabelText("Username"), preparation.username);
   await userEvent.type(screen.getByLabelText("Name for this device"), "Work laptop");
   const password = screen.getByLabelText("Account password") as HTMLInputElement;
@@ -235,13 +276,13 @@ it("reviews a setup file, submits the original registration, and continues with 
   const { container } = render(view());
   await userEvent.click(await screen.findByRole("button", { name: "Create account" }));
   const manualOrigin = "https://manual.example.test";
-  await userEvent.type(screen.getByLabelText("Personal server URL"), manualOrigin);
+  await userEvent.type(screen.getByLabelText("Server URL"), manualOrigin);
   await userEvent.click(screen.getByRole("button", { name: "Choose setup file…" }));
-  expect(screen.getByLabelText("Personal server URL")).toHaveProperty("value", manualOrigin);
+  expect(screen.getByLabelText("Server URL")).toHaveProperty("value", manualOrigin);
   expect(screen.queryByText(/Setup file expires/)).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "Choose setup file…" }));
-  expect(await screen.findByLabelText("Personal server URL")).toHaveProperty("value", preparation.origin);
-  expect(screen.getByLabelText("Personal server URL")).toHaveProperty("readOnly", true);
+  expect(await screen.findByLabelText("Server URL")).toHaveProperty("value", preparation.origin);
+  expect(screen.getByLabelText("Server URL")).toHaveProperty("readOnly", true);
   expect(await screen.findByText(/Setup file expires/)).toBeTruthy();
   expect(f.calls.find((call) => call.command === "choose_registration_setup")?.args).toMatchObject({
     operationId: null,
@@ -492,7 +533,7 @@ it("shows the Personal save destination and reloads the open Hosts list on a cur
   await screen.findByText("0 hosts");
   await userEvent.click(screen.getAllByRole("button", { name: "Add host" })[0]!);
   const dialog = await screen.findByRole("dialog", { name: "Add host" });
-  const destination = within(dialog).getByText(`Save to your Personal account at ${account.origin}.`, { exact: false });
+  const destination = within(dialog).getByText(`Save to your account at ${account.origin}.`, { exact: false });
   expect(destination.textContent).toContain("shared SSH credentials");
   expect(within(dialog).getByText("Stored encrypted in your Personal vault.")).toBeTruthy();
   await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
@@ -632,7 +673,7 @@ it("keeps a retained root accessible without requesting registration state or re
 });
 
 async function fillPasswordForm() {
-  await userEvent.type(screen.getByLabelText("Personal server URL"), preparation.origin);
+  await userEvent.type(screen.getByLabelText("Server URL"), preparation.origin);
   await userEvent.type(screen.getByLabelText("Username"), preparation.username);
   await userEvent.type(screen.getByLabelText("Name for this device"), "Second laptop");
   await userEvent.type(screen.getByLabelText("Account password"), "test-password-123456");
@@ -653,7 +694,7 @@ it("signs in only on explicit intent and requires device admission before instal
     generation: "2",
   }));
   render(view());
-  await userEvent.click(await screen.findByRole("button", { name: "Sign in" }));
+  await screen.findByLabelText("Server URL");
   expect(f.calls.some((call) => call.command === "begin_password_sign_in")).toBe(false);
   expect(screen.queryByRole("button", { name: "Choose setup file…" })).toBeNull();
   await fillPasswordForm();
@@ -714,7 +755,7 @@ it("guides an existing catalog account to its saved profile without offering rep
   const f = fixture();
   f.handlers.set("begin_password_sign_in", () => Promise.reject("signInExisting"));
   const { container } = render(view());
-  await userEvent.click(await screen.findByRole("button", { name: "Sign in" }));
+  await screen.findByLabelText("Server URL");
   await fillPasswordForm();
   await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
   expect((await screen.findByRole("alert")).textContent).toContain("Open its saved profile in the selector");

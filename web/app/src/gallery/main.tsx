@@ -22,6 +22,8 @@ import { HostsHome } from "../inventory/home";
 import { ConnectionPalette } from "../inventory/connection-palette";
 import { InventoryContext } from "../inventory/api";
 import type {
+  DesktopUpdateAction,
+  DesktopUpdateStatus,
   Locale,
   Platform,
   SessionEvent,
@@ -110,10 +112,19 @@ function previewChallenge(transportId: string, informational: boolean): SessionE
   };
 }
 
+const updatePreview: DesktopUpdateStatus = {
+  currentVersion: "0.1.0",
+  nextVersion: null,
+  phase: "idle",
+  automatic: false,
+  issue: null,
+};
+
 // The local-data screens call the core; answer them as a core would.
 mockIPC(
   (cmd, args) => {
     const payload = (args ?? {}) as {
+      action?: DesktopUpdateAction;
       passphrase?: string;
       localPassphrase?: string;
       origin?: string;
@@ -129,7 +140,21 @@ mockIPC(
       messages?: { onmessage: (event: SessionEvent | ArrayBuffer) => void };
     };
     if (cmd === "account_profiles_snapshot") return profilePreview;
-    if (cmd === "hosted_personal_available") return false;
+    if (cmd === "desktop_update_status") return { ...updatePreview };
+    if (cmd === "desktop_update" && payload.action) {
+      const action = payload.action;
+      updatePreview.issue = null;
+      if (action.kind === "automatic") updatePreview.automatic = action.enabled;
+      if (action.kind === "check" || (action.kind === "automatic" && action.enabled)) {
+        updatePreview.nextVersion = "0.1.1";
+        updatePreview.phase = updatePreview.automatic ? "ready" : "available";
+      }
+      if (action.kind === "download") updatePreview.phase = "ready";
+      if (action.kind === "install") updatePreview.issue = "inUse";
+      return { ...updatePreview };
+    }
+    if (cmd === "hosted_personal_available" || cmd === "hosted_personal_official") return true;
+    if (cmd === "open_hosted_personal") return Promise.reject("hostedPersonalBrowser");
     if (cmd === "personal_server_status")
       return {
         phase: "not_configured",

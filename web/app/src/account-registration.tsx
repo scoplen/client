@@ -16,19 +16,19 @@ export function AccountRegistration({ setupRequest = 0 }: { setupRequest?: numbe
   const retained = profile?.snapshot.retainedProfile ?? false;
   const commands = useProfileCommands();
   const { t, locale } = useI18n();
-  const [mode, setMode] = useState<"registration" | "signIn">("registration");
+  const [mode, setMode] = useState<"registration" | "signIn">("signIn");
   const [pending, setPending] = useState<RegistrationView | PasswordSignInView | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
-  const [open, setOpen] = useState(false);
   const [reload, setReload] = useState(0);
   const [manualOrigin, setManualOrigin] = useState("");
   const [setup, setSetup] = useState<{ preview: RegistrationSetupView; operationId: string | null } | null>(null);
-  const [hosted, setHosted] = useState(false);
+  const [hosted, setHosted] = useState<"official" | "custom" | null>(null);
   const mounted = useRef(false);
   const ticket = useRef<string | null>(null);
   const form = useRef<HTMLFormElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
   const handledSetup = useRef(0);
   useEffect(() => {
     mounted.current = true;
@@ -48,10 +48,7 @@ export function AccountRegistration({ setupRequest = 0 }: { setupRequest?: numbe
         else {
           const resumed = signIn.data ?? registration.data;
           setPending(resumed);
-          if (resumed) {
-            setMode(signIn.data ? "signIn" : "registration");
-            setOpen(true);
-          }
+          if (resumed) setMode(signIn.data ? "signIn" : "registration");
         }
         setLoading(false);
       })
@@ -68,12 +65,14 @@ export function AccountRegistration({ setupRequest = 0 }: { setupRequest?: numbe
   useEffect(() => {
     if (retained) return;
     let active = true;
-    void applicationCommands.hostedPersonalAvailable().then(
-      (available) => {
-        if (active) setHosted(available);
-      },
-      () => undefined,
-    );
+    void applicationCommands
+      .hostedPersonalAvailable()
+      .then(async (available) => {
+        if (!active || !available) return;
+        const official = await applicationCommands.hostedPersonalOfficial();
+        if (active) setHosted(official ? "official" : "custom");
+      })
+      .catch(() => undefined);
     return () => {
       active = false;
     };
@@ -96,10 +95,7 @@ export function AccountRegistration({ setupRequest = 0 }: { setupRequest?: numbe
         const result = await operation(id);
         if (!mounted.current) return;
         if (result.status === "ok") {
-          if (result.data) {
-            setPending(result.data);
-            setOpen(true);
-          }
+          if (result.data) setPending(result.data);
         } else setFailed(result.error);
       } catch {
         if (mounted.current) setFailed("storage");
@@ -143,12 +139,25 @@ export function AccountRegistration({ setupRequest = 0 }: { setupRequest?: numbe
       return { status: "ok", data: null };
     });
   };
-  const clearSetup = () => {
-    if (!setup) return;
+  const switchMode = (next: "registration" | "signIn") => {
+    form.current?.reset();
+    setManualOrigin("");
+    setFailed(null);
+    setMode(next);
+    heading.current?.focus();
+  };
+  const clearSetup = (backToSignIn = false) => {
+    if (!setup) {
+      if (backToSignIn) switchMode("signIn");
+      return;
+    }
     void run(async () => {
       const result = await commands.clearRegistrationSetup(setup.operationId);
       if (result.status === "error") return result;
-      if (mounted.current) setSetup(null);
+      if (mounted.current) {
+        setSetup(null);
+        if (backToSignIn) switchMode("signIn");
+      }
       return { status: "ok", data: null };
     });
   };
@@ -224,7 +233,6 @@ export function AccountRegistration({ setupRequest = 0 }: { setupRequest?: numbe
         form.current?.reset();
         setMode("registration");
         setSetup({ preview: result.data, operationId });
-        setOpen(true);
       }
       return { status: "ok", data: null };
     });
@@ -244,63 +252,26 @@ export function AccountRegistration({ setupRequest = 0 }: { setupRequest?: numbe
   if (profile?.snapshot.retainedProfile)
     return <p className="mt-4 text-sm text-muted-foreground">{t("accounts.retainedBody")}</p>;
   return (
-    <section className="mt-6" aria-labelledby="registration-title" aria-busy={busy || loading}>
-      <h3 id="registration-title" className="text-sm font-medium">
-        {t("accounts.entryTitle")}
-      </h3>
-      <p className="mt-2 text-sm text-muted-foreground">{t("accounts.entryBody")}</p>
+    <section className="mt-6 max-w-lg" aria-labelledby="registration-title" aria-busy={busy || loading}>
+      <h2 id="registration-title" ref={heading} tabIndex={-1} className="text-base font-medium">
+        {t(mode === "signIn" ? "accounts.signInTitle" : "accounts.createTitle")}
+      </h2>
       {loading ? (
         <p role="status" className="mt-3 text-sm">
           {t("accounts.loading")}
         </p>
       ) : null}
       {failed ? <AccountError code={failed} /> : null}
-      {!open && !loading ? (
-        <div className="mt-4 flex flex-wrap gap-3">
-          <Button
-            onClick={() => {
-              setMode("registration");
-              setOpen(true);
-            }}
-          >
-            {t("accounts.create")}
-          </Button>
-          <Button
-            onClick={() => {
-              setMode("signIn");
-              setOpen(true);
-            }}
-          >
-            {t("accounts.signIn")}
-          </Button>
-          {hosted ? (
-            <Button
-              variant="secondary"
-              disabled={busy}
-              onClick={() =>
-                void run(async () => {
-                  const result = await applicationCommands.openHostedPersonal();
-                  return result.status === "ok" ? { status: "ok", data: null } : result;
-                })
-              }
-            >
-              {t("accounts.hostedPersonal")}
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
-      {open && !pending && !loading ? (
+      {!pending && !loading ? (
         <form
+          key={entrySetup?.origin ?? mode}
           ref={form}
-          className="mt-5 grid max-w-lg gap-4"
+          className="mt-2 grid gap-4"
           onSubmit={(event) => {
             event.preventDefault();
             prepare();
           }}
         >
-          <p className="text-sm font-medium">
-            {t(mode === "signIn" ? "accounts.signInTitle" : "accounts.createTitle")}
-          </p>
           <p className="text-sm text-muted-foreground">
             {t(mode === "signIn" ? "accounts.signInBody" : "accounts.createBody")}
           </p>
@@ -328,31 +299,35 @@ export function AccountRegistration({ setupRequest = 0 }: { setupRequest?: numbe
                   {t(entrySetup ? "accounts.setupReplace" : "accounts.setupChoose")}
                 </Button>
                 {entrySetup ? (
-                  <Button variant="ghost" disabled={busy} onClick={clearSetup}>
+                  <Button variant="ghost" disabled={busy} onClick={() => clearSetup()}>
                     {t("accounts.setupManual")}
                   </Button>
                 ) : null}
               </div>
             </div>
           ) : null}
-          <Field
-            name="username"
-            required
-            minLength={3}
-            maxLength={64}
-            label={t("accounts.username")}
-            hint={t("accounts.usernameHint")}
-            disabled={busy}
-            autoComplete="username"
-          />
-          <Field
-            name="deviceName"
-            required
-            maxLength={128}
-            label={t("accounts.deviceName")}
-            disabled={busy}
-            autoComplete="off"
-          />
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field
+              className="min-w-0"
+              name="username"
+              required
+              minLength={3}
+              maxLength={64}
+              label={t("accounts.username")}
+              hint={mode === "registration" ? t("accounts.usernameHint") : undefined}
+              disabled={busy}
+              autoComplete="username"
+            />
+            <Field
+              className="min-w-0"
+              name="deviceName"
+              required
+              maxLength={128}
+              label={t("accounts.deviceName")}
+              disabled={busy}
+              autoComplete="off"
+            />
+          </div>
           <Field
             name="password"
             type="password"
@@ -360,29 +335,54 @@ export function AccountRegistration({ setupRequest = 0 }: { setupRequest?: numbe
             minLength={15}
             maxLength={256}
             label={t("accounts.password")}
-            hint={t("accounts.passwordHint")}
+            hint={mode === "registration" ? t("accounts.passwordHint") : undefined}
             disabled={busy}
             autoComplete={mode === "signIn" ? "current-password" : "new-password"}
           />
           <div className="flex flex-wrap gap-3">
-            <Button
-              disabled={busy}
-              onClick={() => {
-                clearSetup();
-                form.current?.reset();
-                setManualOrigin("");
-                setOpen(false);
-              }}
-            >
-              {t("accounts.keep")}
-            </Button>
             <Button variant="primary" type="submit" disabled={busy}>
               {t(busy ? "accounts.preparing" : mode === "signIn" ? "accounts.signIn" : "accounts.prepare")}
             </Button>
+            {mode === "registration" ? (
+              <Button disabled={busy} onClick={() => clearSetup(true)}>
+                {t("accounts.backToSignIn")}
+              </Button>
+            ) : null}
           </div>
         </form>
       ) : null}
-      {open && pending ? (
+      {!loading && !pending && mode === "signIn" ? (
+        <div className="mt-5 grid justify-items-start gap-3 border-t border-border pt-4 text-sm">
+          {hosted ? (
+            <>
+              {hosted === "official" ? (
+                <div>
+                  <p>{t("accounts.hostedOffer")}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">{t("accounts.hostedLimit")}</p>
+                </div>
+              ) : null}
+              <Button
+                disabled={busy}
+                onClick={() =>
+                  void run(async () => {
+                    const result = await applicationCommands.openHostedPersonal();
+                    return result.status === "ok" ? { status: "ok", data: null } : result;
+                  })
+                }
+              >
+                {t(hosted === "official" ? "accounts.hostedPersonal" : "accounts.hostedCustom")}
+              </Button>
+            </>
+          ) : null}
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="text-muted-foreground">{t("accounts.existingServer")}</span>
+            <Button variant="ghost" disabled={busy} onClick={() => switchMode("registration")}>
+              {t("accounts.create")}
+            </Button>
+          </div>
+        </div>
+      ) : null}
+      {pending ? (
         <div className="mt-5 max-w-lg">
           <p className="break-all text-sm font-medium">
             {pending.username} · {pending.origin}

@@ -82,16 +82,16 @@ function view(locale: "en" | "zh-Hans" = "en") {
 }
 
 it.each(["en", "zh-Hans"] as const)(
-  "offers real account registration and sign-in without retired controls (%s)",
+  "opens a single sign-in form with optional registration and no account type selection (%s)",
   async (locale) => {
     const f = fixture();
     const { container } = render(view(locale));
-    expect(
-      await screen.findByText(
-        locale === "en" ? /Create an independent account or sign in/ : /在个人服务器上创建独立账号/,
-      ),
-    ).toBeTruthy();
-    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(await screen.findByLabelText(locale === "en" ? "Server URL" : "服务器地址")).toBeTruthy();
+    expect(screen.getByLabelText(locale === "en" ? "Account password" : "账号密码").getAttribute("autocomplete")).toBe(
+      "current-password",
+    );
+    expect(screen.queryByRole("button", { name: /airily\.io/i })).toBeNull();
+    expect(screen.queryByRole("heading", { name: /Teams|团队|Personal account|个人账号/ })).toBeNull();
     expect(await screen.findByRole("button", { name: locale === "en" ? "Create account" : "创建账号" })).toBeTruthy();
     expect(screen.getByRole("button", { name: locale === "en" ? "Sign in" : "登录" })).toBeTruthy();
     expect(f.calls).toEqual([
@@ -104,13 +104,29 @@ it.each(["en", "zh-Hans"] as const)(
   },
 );
 
-it("copies the Personal server URL for signing in on another device", async () => {
+it("describes the free hosted instance and opens setup only on request in Chinese", async () => {
+  const f = fixture();
+  f.handlers.set("hosted_personal_available", () => true);
+  f.handlers.set("hosted_personal_official", () => true);
+  f.handlers.set("open_hosted_personal", () => null);
+  const { container } = render(view("zh-Hans"));
+  const hosted = await screen.findByRole("button", { name: "在 airily.io 上创建" });
+  expect(screen.getByText("还没有账号？你可以免费创建一个 Personal 实例。")).toBeTruthy();
+  expect(screen.getByText(/每位 airily\.io 用户可免费使用一个/)).toBeTruthy();
+  expect(f.matching("open_hosted_personal")).toHaveLength(0);
+  expect(await violations(container)).toEqual([]);
+  hosted.focus();
+  await userEvent.keyboard("{Enter}");
+  expect(f.matching("open_hosted_personal")).toHaveLength(1);
+});
+
+it("copies the server URL for signing in on another device", async () => {
   const user = userEvent.setup();
   const copy = vi.spyOn(navigator.clipboard, "writeText");
   fixture({ ...confirmed, phase: "authenticated" });
   const { container } = render(view());
   const button = await screen.findByRole("button", { name: "Copy server URL" });
-  expect(screen.getByText(/Settings → Personal account → Sign in/)).toBeTruthy();
+  expect(screen.getByText(/Settings → Account → Sign in/)).toBeTruthy();
   button.focus();
   await user.keyboard("{Enter}");
   expect(copy).toHaveBeenCalledExactlyOnceWith(confirmed.origin);
@@ -217,11 +233,14 @@ it("retains confirmed metadata and authenticates only on explicit keyboard inten
   expect(screen.getByText("account")).toBeTruthy();
   expect(screen.getByText("Work laptop")).toBeTruthy();
   expect(f.matching("authenticate_personal_server")).toHaveLength(0);
+  expect(f.matching("pending_team_creation")).toHaveLength(0);
+  expect(screen.queryByRole("heading", { name: "Teams" })).toBeNull();
   const connect = screen.getByRole("button", { name: "Verify sync keys" });
   expect(connect.hasAttribute("disabled")).toBe(true);
   authenticate.focus();
   await userEvent.keyboard("{Enter}");
   await waitFor(() => expect(connect.hasAttribute("disabled")).toBe(false));
+  expect(await screen.findByRole("heading", { name: "Teams" })).toBeTruthy();
   expect(f.matching("authenticate_personal_server")).toHaveLength(1);
   expect(await violations(container)).toEqual([]);
 });
@@ -315,7 +334,7 @@ it("discards an older child status read after a new authentication completes", a
   expect(screen.queryByText(/Account registration and password sign-in are not available/)).toBeNull();
 });
 
-it("reaches Personal account with keyboard tab navigation and one tab stop", async () => {
+it("reaches Account with keyboard tab navigation and one tab stop", async () => {
   fixture();
   const { container } = render(
     <AppearanceProvider>
@@ -329,18 +348,18 @@ it("reaches Personal account with keyboard tab navigation and one tab stop", asy
   const appearance = screen.getByRole("tab", { name: "Appearance" });
   appearance.focus();
   await userEvent.keyboard("{End}");
-  const personal = screen.getByRole("tab", { name: "Personal account" });
-  expect(document.activeElement).toBe(personal);
-  expect(personal.getAttribute("aria-selected")).toBe("true");
+  const account = screen.getByRole("tab", { name: "Account" });
+  expect(document.activeElement).toBe(account);
+  expect(account.getAttribute("aria-selected")).toBe("true");
   expect(await screen.findByRole("button", { name: "Create account" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "Sign in" })).toBeTruthy();
-  expect(screen.getAllByRole("tab").filter((tab) => tab.tabIndex === 0)).toEqual([personal]);
+  expect(screen.getAllByRole("tab").filter((tab) => tab.tabIndex === 0)).toEqual([account]);
   expect(await violations(container)).toEqual([]);
   await userEvent.keyboard("{ArrowRight}");
   expect(document.activeElement).toBe(appearance);
 });
 
-it("reveals Personal settings when a setup file arrives while Settings is already open", async () => {
+it("reveals Account when a setup file arrives while Settings is already open", async () => {
   const f = fixture();
   const origin = "https://personal.example.test";
   f.handlers.set("stage_registration_setup", () => ({ origin, expiresAtMs: "1893456000000" }));
@@ -362,8 +381,8 @@ it("reveals Personal settings when a setup file arrives while Settings is alread
   expect(screen.getByRole("tab", { name: "Appearance", selected: true })).toBeTruthy();
   expect(f.matching("stage_registration_setup")).toHaveLength(0);
   rerender(settings(1));
-  expect(screen.getByRole("tab", { name: "Personal account", selected: true })).toBeTruthy();
-  expect(await screen.findByLabelText("Personal server URL")).toHaveProperty("value", origin);
+  expect(screen.getByRole("tab", { name: "Account", selected: true })).toBeTruthy();
+  await waitFor(() => expect(screen.getByLabelText("Server URL")).toHaveProperty("value", origin));
   expect(f.matching("stage_registration_setup")).toHaveLength(1);
   expect(f.matching("prepare_account_registration")).toHaveLength(0);
 });

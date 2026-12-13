@@ -8,8 +8,10 @@ use serde::Serialize;
 use specta::Type;
 use tauri::Url;
 
+const OFFICIAL_SETUP: &str = "https://on.airily.io/scoplen/create-instance";
+
 fn hosted_personal_url() -> Option<Url> {
-    checked_https_destination(option_env!("SCOPLEN_HOSTED_PERSONAL_URL")?)
+    checked_https_destination(option_env!("SCOPLEN_HOSTED_PERSONAL_URL").unwrap_or(OFFICIAL_SETUP))
 }
 
 fn checked_https_destination(value: &str) -> Option<Url> {
@@ -31,6 +33,13 @@ fn checked_https_destination(value: &str) -> Option<Url> {
 #[specta::specta]
 pub fn hosted_personal_available() -> bool {
     hosted_personal_url().is_some()
+}
+
+/// Only the official signup page may advertise the airily.io free allocation.
+#[tauri::command]
+#[specta::specta]
+pub fn hosted_personal_official() -> bool {
+    hosted_personal_url().is_some_and(|url| url.as_str() == OFFICIAL_SETUP)
 }
 
 /// Open this build's configured destination in the system browser.
@@ -151,6 +160,8 @@ mod tests {
 
     #[test]
     fn hosted_destination_is_a_plain_https_address_with_the_configured_path() {
+        assert_eq!(checked_https_destination(OFFICIAL_SETUP).unwrap().as_str(), OFFICIAL_SETUP);
+        assert!(checked_https_destination("").is_none());
         let destination =
             checked_https_destination("https://hosting.example.test/console/scoplen/personal")
                 .expect("an official build can choose a hosted path");
