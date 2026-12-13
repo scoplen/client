@@ -8,9 +8,9 @@ import { InventoryContext, type InventoryApi, type RouteInput } from "../src/inv
 import { InventoryObjects, type ObjectSection } from "../src/inventory/objects";
 import { violations } from "../../ui/test/axe";
 
-function show(api: InventoryApi, section: ObjectSection = "logins") {
+function show(api: InventoryApi, section: ObjectSection = "logins", locale: "en" | "zh-Hans" = "en") {
   return render(
-    <I18nProvider locale="en">
+    <I18nProvider locale={locale}>
       <InventoryContext.Provider value={api}>
         <InventoryObjects section={section} onBack={() => undefined} />
       </InventoryContext.Provider>
@@ -19,6 +19,99 @@ function show(api: InventoryApi, section: ObjectSection = "logins") {
 }
 
 describe("independent inventory objects", () => {
+  it.each(["en", "zh-Hans"] as const)(
+    "reports unavailable security keys without exposing platform details in %s",
+    async (locale) => {
+      const api = sampleInventory(sampleHosts());
+      const create = vi.spyOn(api, "createCredential").mockResolvedValue({
+        status: "error",
+        error: { kind: "platformCredential", reference: "internal provider details" },
+      });
+      show(api, "keys", locale);
+      const english = locale === "en";
+      await screen.findByText("laptop");
+      await userEvent.click(screen.getByRole("button", { name: english ? "Add key" : "添加密钥" }));
+      const dialog = within(await screen.findByRole("dialog"));
+      await userEvent.type(dialog.getByLabelText(english ? "Public key" : "公钥"), "fixture-public");
+      await selectOption(dialog.getByLabelText(english ? "Kind" : "类型"), english ? "Security key" : "安全密钥");
+      expect(dialog.queryByText(/platform keystore|平台密钥库/)).toBeNull();
+      await userEvent.click(dialog.getByRole("button", { name: english ? "Save changes" : "保存修改" }));
+      expect(create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          kind: "securityKey",
+          secret: null,
+          deviceSecret: null,
+          publicKey: null,
+          provider: {},
+          certificateScope: null,
+        }),
+      );
+      expect((await dialog.findByRole("alert")).textContent).toMatch(
+        english ? /Security keys are unavailable/ : /不支持安全密钥/,
+      );
+      expect(dialog.queryByText(/internal provider details/)).toBeNull();
+      await selectOption(dialog.getByLabelText(english ? "Kind" : "类型"), english ? "Device-bound key" : "设备密钥");
+      expect(dialog.queryByRole("alert")).toBeNull();
+      expect(dialog.getByText(/platform keystore|平台密钥库/)).toBeTruthy();
+    },
+  );
+
+  it("discards incompatible drafts when changing a credential kind or storage", async () => {
+    const api = sampleInventory(sampleHosts());
+    const create = vi.spyOn(api, "createCredential");
+    show(api, "keys");
+    await screen.findByText("laptop");
+    await userEvent.click(screen.getByRole("button", { name: "Add key" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    const kind = dialog.getByLabelText("Kind");
+    await userEvent.type(dialog.getByLabelText("Secret material"), "unused");
+    await selectOption(kind, "Password");
+    expect(dialog.getByLabelText("Secret material")).toHaveProperty("value", "");
+    await userEvent.type(dialog.getByLabelText("Secret material"), "shared");
+    await selectOption(dialog.getByLabelText("Storage"), "This device only");
+    await userEvent.type(dialog.getByLabelText("Device-only material"), "local");
+    await selectOption(dialog.getByLabelText("Storage"), "Shared encrypted material");
+    expect(dialog.getByLabelText("Secret material")).toHaveProperty("value", "");
+    await selectOption(kind, "External provider");
+    await userEvent.type(dialog.getByLabelText("Provider details"), "name=provider");
+    await selectOption(kind, "Certificate");
+    await userEvent.type(dialog.getByLabelText("Organization scope"), "previous");
+    await selectOption(kind, "SSH agent");
+    await userEvent.click(dialog.getByRole("button", { name: "Save changes" }));
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "agent",
+        binding: "none",
+        secret: null,
+        deviceSecret: null,
+        publicKey: null,
+        provider: {},
+        certificateScope: null,
+      }),
+    );
+  });
+
+  it("keeps an unconfirmed credential save closed to retries and clears write-only text", async () => {
+    const api = sampleInventory(sampleHosts());
+    const create = vi.spyOn(api, "createCredential").mockRejectedValue(new Error("private failure"));
+    show(api, "keys");
+    await screen.findByText("laptop");
+    await userEvent.click(screen.getByRole("button", { name: "Add key" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    const secret = dialog.getByLabelText("Secret material");
+    await userEvent.type(secret, "fixture");
+    const save = dialog.getByRole("button", { name: "Save changes" });
+    await userEvent.click(save);
+    expect((await dialog.findByRole("alert")).textContent).toContain("Save could not be confirmed");
+    expect(dialog.queryByText(/private failure/)).toBeNull();
+    expect(secret).toHaveProperty("value", "");
+    expect(save).toHaveProperty("disabled", true);
+    await userEvent.click(save);
+    expect(create).toHaveBeenCalledOnce();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
   it("clears hidden credential fields when changing to secretless Interactive", async () => {
     const api = sampleInventory(sampleHosts());
     const create = vi.spyOn(api, "createCredential");

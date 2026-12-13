@@ -106,7 +106,7 @@ function inventoryOutcome<T>(result: Result<T, IpcFailure>): Outcome<T, Failure>
 }
 
 function inventoryObjectOutcome<T>(result: Result<T, IpcObjectEditError>): Outcome<T, ObjectEditError> {
-  return result.status === "ok" ? result : { status: "error", error: result.error as ObjectEditError };
+  return outcome(result);
 }
 
 /** Creates the desktop adapter used by the real Hosts screen. */

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { Button, Confirm, Dialog, Field, IconButton, Mark, Notice, Select, TextAreaField } from "@scoplen/ui";
 import { Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
-import { useId, useState, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useI18n } from "../i18n";
 import { TerminalProfileSelect } from "../terminal-profiles";
 import {
@@ -673,6 +673,10 @@ function EditorDialog({
   children: ReactNode;
 }) {
   const { t } = useI18n();
+  const alert = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    if (error) alert.current?.scrollIntoView?.({ block: "nearest" });
+  }, [error]);
   return (
     <Dialog
       open
@@ -693,7 +697,7 @@ function EditorDialog({
     >
       <div className="space-y-4">
         {error ? (
-          <p role="alert" className="m-0 text-sm text-attention">
+          <p ref={alert} role="alert" className="m-0 scroll-mt-4 pb-2 text-sm wrap-anywhere text-attention">
             {error}
           </p>
         ) : null}
@@ -937,6 +941,7 @@ function CredentialEditor({
   );
   const [secret, setSecret] = useState("");
   const [deviceSecret, setDeviceSecret] = useState("");
+  const [saveUnknown, setSaveUnknown] = useState(false);
   const [providerText, setProviderText] = useState(() =>
     existing
       ? Object.entries(existing.provider)
@@ -950,6 +955,7 @@ function CredentialEditor({
     value.binding === "shared" || (value.binding === "device" && (value.kind === "password" || value.kind === "key"));
   const allowedBindings = credentialBindings(value.kind);
   const save = async () => {
+    if (busy || saveUnknown) return;
     const provider: Record<string, string> = {};
     for (const line of providerText.split(/\r?\n/)) {
       const index = line.indexOf("=");
@@ -957,21 +963,27 @@ function CredentialEditor({
     }
     setBusy(true);
     setError(null);
-    const result = id
-      ? await api.updateCredential(id, {
-          ...value,
-          secret: value.binding === "shared" ? secret || null : null,
-          deviceSecret: value.binding === "device" && secretAllowed ? deviceSecret || null : null,
-          provider,
-        })
-      : await api.createCredential({
-          ...value,
-          secret: value.binding === "shared" ? secret || null : null,
-          deviceSecret: value.binding === "device" && secretAllowed ? deviceSecret || null : null,
-          provider,
-        });
-    setBusy(false);
+    const input = {
+      ...value,
+      secret: value.binding === "shared" ? secret || null : null,
+      deviceSecret: value.binding === "device" && secretAllowed ? deviceSecret || null : null,
+      publicKey: value.kind === "key" || value.kind === "agent" ? value.publicKey : null,
+      provider,
+    };
+    let result: Outcome<CredentialSummary, ObjectEditError>;
+    try {
+      result = id ? await api.updateCredential(id, input) : await api.createCredential(input);
+    } catch {
+      setSaveUnknown(true);
+      setSecret("");
+      setDeviceSecret("");
+      return;
+    } finally {
+      setBusy(false);
+    }
     if (result.status === "ok") onSaved(id ? t("objects.save") : t("objects.add.key"));
+    else if (value.kind === "securityKey" && result.error.kind === "platformCredential")
+      setError(t("objects.error.securityKeyUnavailable"));
     else setError(objectErrorText(t, result.error));
   };
   return (
@@ -981,33 +993,36 @@ function CredentialEditor({
       }
       description={t("objects.keys.description")}
       busy={busy}
-      error={error}
+      canSave={!saveUnknown}
+      error={saveUnknown ? t("objects.error.credentialUnknown") : error}
       onClose={onClose}
       onSave={() => void save()}
     >
       <Field
         label={t("objects.credential.name")}
         value={value.name ?? ""}
+        disabled={busy || saveUnknown}
         onChange={(event) => setValue((current) => ({ ...current, name: event.target.value || null }))}
       />
       <SelectField
         label={t("objects.credential.kind")}
         value={value.kind}
+        disabled={busy || saveUnknown}
         onChange={(kind) => {
+          if (kind === value.kind) return;
           const nextKind = kind as CredentialKindInput;
           const nextBindings = credentialBindings(nextKind);
-          if (nextKind === "keyboardInteractive") {
-            setSecret("");
-            setDeviceSecret("");
-            setProviderText("");
-          }
+          setError(null);
+          setSecret("");
+          setDeviceSecret("");
+          setProviderText("");
           setValue((current) => ({
             ...current,
             kind: nextKind,
             binding: nextBindings.includes(current.binding) ? current.binding : nextBindings[0]!,
-            ...(nextKind === "keyboardInteractive"
-              ? { secret: null, deviceSecret: null, publicKey: null, provider: {}, certificateScope: null }
-              : {}),
+            publicKey: null,
+            provider: {},
+            certificateScope: null,
           }));
         }}
         options={(
@@ -1026,7 +1041,14 @@ function CredentialEditor({
       <SelectField
         label={t("objects.credential.binding")}
         value={value.binding}
-        onChange={(binding) => setValue((current) => ({ ...current, binding: binding as CredentialBindingInput }))}
+        disabled={busy || saveUnknown}
+        onChange={(binding) => {
+          if (binding === value.binding) return;
+          setSecret("");
+          setDeviceSecret("");
+          setError(null);
+          setValue((current) => ({ ...current, binding: binding as CredentialBindingInput }));
+        }}
         options={allowedBindings.map((binding) => ({
           value: binding,
           label: credentialBindingText(t, binding),
@@ -1039,26 +1061,28 @@ function CredentialEditor({
         <TextAreaField
           label={value.binding === "device" ? t("objects.credential.deviceSecret") : t("objects.credential.secret")}
           hint={
-            id && existing?.hasSecret
+            existing?.hasSecret && value.kind === existing.kind && value.binding === existing.binding
               ? t("objects.credential.secretKeep")
               : value.binding === "device"
                 ? t("objects.credential.deviceSecretHint")
                 : t("objects.credential.secretHint")
           }
           value={value.binding === "device" ? deviceSecret : secret}
+          disabled={busy || saveUnknown}
           onChange={(event) =>
             value.binding === "device" ? setDeviceSecret(event.target.value) : setSecret(event.target.value)
           }
           autoComplete="new-password"
         />
       ) : null}
-      {value.binding === "device" && !secretAllowed ? (
+      {value.binding === "device" && value.kind === "deviceKey" ? (
         <p className="m-0 text-sm text-muted-foreground">{t("objects.credential.deviceKeyHint")}</p>
       ) : null}
       {value.kind === "key" || value.kind === "agent" ? (
         <Field
           label={t("objects.credential.publicKey")}
           value={value.publicKey ?? ""}
+          disabled={busy || saveUnknown}
           onChange={(event) => setValue((current) => ({ ...current, publicKey: event.target.value || null }))}
         />
       ) : null}
@@ -1067,6 +1091,7 @@ function CredentialEditor({
           label={t("objects.credential.provider")}
           hint={t("objects.credential.providerHint")}
           value={providerText}
+          disabled={busy || saveUnknown}
           onChange={(event) => setProviderText(event.target.value)}
         />
       ) : null}
@@ -1074,6 +1099,7 @@ function CredentialEditor({
         <Field
           label={t("objects.credential.certificateScope")}
           value={value.certificateScope ?? ""}
+          disabled={busy || saveUnknown}
           onChange={(event) => setValue((current) => ({ ...current, certificateScope: event.target.value || null }))}
         />
       ) : null}
@@ -1373,6 +1399,8 @@ function objectErrorText(t: Translator, error: ObjectEditError): string {
       return t("tunnels.error.invalidField");
     case "invalidCredentialBinding":
       return t("objects.error.invalidCredentialBinding");
+    case "platformCredential":
+      return t("objects.error.platformCredential");
     case "secretRequired":
       return t("objects.error.secretRequired");
     case "secretNotAllowed":

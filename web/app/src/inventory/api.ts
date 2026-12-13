@@ -239,6 +239,7 @@ export type ObjectEditError =
   | { kind: "inUse" }
   | { kind: "defaultProfile" }
   | { kind: "managedRoute" }
+  | { kind: "platformCredential"; reference: string }
   | { kind: "failed"; reference: string };
 
 export type HostLoginCredential = { kind: "saved"; credential: Id | null } | { kind: "keyboardInteractive" };

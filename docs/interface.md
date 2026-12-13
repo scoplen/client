@@ -70,6 +70,15 @@ preferences and their storage remain unchanged. Account replacement discards the
 directory and panes. Profile settings operations never connect or request remote data.
 Per-profile colors, ligatures, bell and rendered/native acceptance remain incomplete.
 
+In **Hosts → Keys**, changing the credential kind clears unsaved key material,
+provider settings and certificate scope. Changing storage clears write-only
+inputs. The existing stored secret can be kept only for the same kind and storage.
+Hardware security keys remain unavailable in this build. The editor reports
+that condition separately from device keystore failures, without displaying
+platform diagnostics. If a save loses its response, the editor clears write-only
+material and prevents another submission. Close the editor and check Keys before
+attempting another write.
+
 Files opens beside a connected terminal, or below it in a narrow window. Each
 IPC request carries the logical session, exact transport, operation identifier,
 and remote path bytes to Rust. The panel keeps display-safe names and raw path

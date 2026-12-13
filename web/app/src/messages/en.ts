@@ -1255,6 +1255,10 @@ export const en = {
     "Choose a password and enter a valid proxy username. HTTP CONNECT usernames cannot contain a colon.",
   "objects.error.invalidCommand": "Enter a ProxyCommand.",
   "objects.error.invalidCredentialBinding": "That credential kind cannot use this storage option.",
+  "objects.error.securityKeyUnavailable": "Security keys are unavailable in this build. Choose another kind.",
+  "objects.error.platformCredential": "The device key operation failed. Check keystore access and try again.",
+  "objects.error.credentialUnknown":
+    "Save could not be confirmed. Close this dialog and check Keys before saving again.",
   "objects.error.secretRequired": "Enter the secret material for this credential.",
   "objects.error.secretNotAllowed": "This credential kind cannot store secret material here.",
   "objects.error.inUse": "Remove the references before deleting this object.",
