@@ -121,7 +121,7 @@ async fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         store,
         |event| {
             match event {
-                SessionEvent::Ready { transport_id } => {
+                SessionEvent::Ready { transport_id, .. } => {
                     ready_tx.send(transport_id).map_err(|_| "ready receiver closed")?;
                 }
                 SessionEvent::Preparation { event, .. } => match *event {
@@ -343,7 +343,7 @@ async fn portable_generated_roundtrip(
         reopened,
         |event| {
             match event {
-                SessionEvent::Ready { transport_id } => {
+                SessionEvent::Ready { transport_id, .. } => {
                     ready_tx.send(transport_id).map_err(|_| "portable ready receiver closed")?;
                 }
                 SessionEvent::Preparation { event, .. } => match *event {

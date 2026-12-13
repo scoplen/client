@@ -172,7 +172,7 @@ pub(super) async fn terminal_and_files_with_trust(
                     PreparationEvent::Verified { context, .. } => validate(&context),
                     _ => {}
                 },
-                SessionEvent::Ready { transport_id } => {
+                SessionEvent::Ready { transport_id, .. } => {
                     ready_tx.send(transport_id).map_err(|_| "readiness receiver closed")?;
                 }
                 SessionEvent::Failed { error, .. } => return Err(error),

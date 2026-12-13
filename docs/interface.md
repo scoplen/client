@@ -726,7 +726,7 @@ subcommands tracked in roadmap C10.
 
 Session lifecycle commands emit `sessionChanged` after a successful open, close, or
 forget operation so the Recent view reloads without polling. The event carries only
-the session identifier and transition. The connection owner records accepted SSH
+the profile generation, session identifier and transition. The connection owner records accepted SSH
 attempts and their closed or failed outcomes; terminal output and credentials stay
 outside history DTOs. Reconnect in Recent starts the normal Connect flow for the
 current saved Login. Recent's View output opens a saved snapshot offline and read-only, including
@@ -781,7 +781,11 @@ the interface reserves a fresh logical identifier while retaining the terminal.
 
 `sessionConnect` receives one ordered `Channel<SessionEvent | ArrayBuffer>`.
 State events and raw output share the channel so a new attempt's `starting` event
-precedes its output. Each binary frame begins with that attempt's sixteen-byte
+precedes its output. `ready` pairs the current `transportId` with its device-local
+`historyId`. The shell matches this identifier to an open terminal row and rechecks
+the live transport at activation. A new attempt, closing pane or profile change
+invalidates the destination. No pane or transport handle enters session history.
+Each binary frame begins with that attempt's sixteen-byte
 UUID, which is stripped before the terminal receives the bytes. Input and resize
 intents carry the same attempt identifier; stale frames and queued input cannot
 reach a replacement transport. The terminal source stays subscribed across

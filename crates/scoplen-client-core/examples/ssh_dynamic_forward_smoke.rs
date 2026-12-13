@@ -111,7 +111,7 @@ async fn run(args: &[String], directory: &Path) -> Result<()> {
                         )?;
                     }
                 }
-                SessionEvent::Ready { transport_id } => {
+                SessionEvent::Ready { transport_id, .. } => {
                     ready_tx.send(transport_id).map_err(|_| "terminal ready receiver closed")?;
                 }
                 SessionEvent::Failed { error, .. } => return Err(error),

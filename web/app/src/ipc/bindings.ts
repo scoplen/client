@@ -3242,7 +3242,9 @@ event: PreparationEvent } |
 /**  Shell setup completed independently of receiving output. */
 { kind: "ready";
 /**  Only this transport may receive subsequent terminal input. */
-transportId: string } |
+transportId: string;
+/**  The device-local Recent entry for this attempt, used only for navigation. */
+historyId: string } |
 /**  Per-definition tunnel results belonging to the current terminal transport. */
 { kind: "forwards";
 /**  Authenticated transport which supplied these results. */

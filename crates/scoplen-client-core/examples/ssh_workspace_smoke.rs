@@ -231,7 +231,7 @@ impl Pane {
         tokio::time::timeout(Duration::from_secs(30), async {
             while let Some(event) = self.events.recv().await {
                 match event {
-                    SessionEvent::Ready { transport_id } => return Ok(transport_id),
+                    SessionEvent::Ready { transport_id, .. } => return Ok(transport_id),
                     SessionEvent::Preparation { transport_id, event } => match *event {
                         PreparationEvent::Trust { prompt_id, .. } => manager.respond(
                             &self.terminal.session_id,

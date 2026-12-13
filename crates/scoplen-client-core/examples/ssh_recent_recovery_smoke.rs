@@ -112,7 +112,10 @@ async fn shell(directory: &Path, name: &str, profile: &str, store: Arc<Store>) -
                     )?;
                 }
             }
-            SessionEvent::Ready { transport_id } => {
+            SessionEvent::Ready { transport_id, history_id } => {
+                if history.get() != Some(&history_id) || history_id == transport_id {
+                    return Err("shell readiness does not match the Recent entry".into());
+                }
                 // Octal escapes keep the shell's command echo distinct from the actual output marker.
                 let line = format!(
                     "printf '\\122ECENT-{name}\\n'; while [ ! -f /tmp/recent-release ]; do sleep 0.1; done; printf '\\122ETURNED-{name}\\n'; exit\n"

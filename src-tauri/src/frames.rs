@@ -156,6 +156,7 @@ mod tests {
             channel
                 .send(SessionMessage::Event(SessionEvent::Ready {
                     transport_id: transport.to_string(),
+                    history_id: uuid::Uuid::now_v7().to_string(),
                 }))
                 .unwrap();
         }
@@ -175,7 +176,11 @@ mod tests {
             let InvokeResponseBody::Json(ready) = &attempt[2] else {
                 panic!("readiness must remain a state event")
             };
-            assert_eq!(serde_json::from_str::<serde_json::Value>(ready).unwrap()["kind"], "ready");
+            let ready: serde_json::Value = serde_json::from_str(ready).unwrap();
+            assert_eq!(ready["kind"], "ready");
+            assert_eq!(ready["transportId"], starting["transportId"]);
+            let history = uuid::Uuid::parse_str(ready["historyId"].as_str().unwrap()).unwrap();
+            assert_ne!(history, transport);
         }
     }
 }

@@ -251,12 +251,14 @@ async function connect(f: ReturnType<typeof fixture>, index: number, ready = tru
   const transportId = crypto.randomUUID();
   const emit = (event: SessionEvent | ArrayBuffer) => act(() => connection.messages.onmessage(event));
   await emit({ kind: "starting", transportId, automatic: false });
-  if (ready) await emit({ kind: "ready", transportId });
+  const historyId = crypto.randomUUID();
+  if (ready) await emit({ kind: "ready", transportId, historyId });
   return {
     ...connection,
+    historyId,
     transportId,
     emit,
-    ready: () => emit({ kind: "ready", transportId }),
+    ready: () => emit({ kind: "ready", transportId, historyId }),
     output: (text: string) => emit(outputFrame(transportId, text)),
     prepare: (event: PreparationEvent) => emit({ kind: "preparation", transportId, event }),
   };
@@ -790,7 +792,7 @@ it("does not redirect a reviewed pane to its replacement transport and continues
   const send = await selectAllSnippetTargets();
   const replacement = crypto.randomUUID();
   await first.emit({ kind: "starting", transportId: replacement, automatic: true });
-  await first.emit({ kind: "ready", transportId: replacement });
+  await first.emit({ kind: "ready", transportId: replacement, historyId: crypto.randomUUID() });
   await userEvent.click(send);
   await waitFor(() => expect(f.matching("session_input")).toHaveLength(2));
   expect(f.matching("session_input").map((call) => [call.args.sessionId, call.args.transportId])).toEqual([
@@ -819,7 +821,7 @@ it.each(["tab", "source-transport", "source-pane", "dialog-close", "account"] as
     } else if (change === "source-transport") {
       const replacement = crypto.randomUUID();
       await second.emit({ kind: "starting", transportId: replacement, automatic: true });
-      await second.emit({ kind: "ready", transportId: replacement });
+      await second.emit({ kind: "ready", transportId: replacement, historyId: crypto.randomUUID() });
     } else if (change === "dialog-close") {
       await userEvent.click(screen.getByRole("button", { name: "Close snippets" }));
     } else if (change === "source-pane") {

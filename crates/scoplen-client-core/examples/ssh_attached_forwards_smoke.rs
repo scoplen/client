@@ -64,7 +64,7 @@ async fn ready(events: &mut mpsc::UnboundedReceiver<SessionEvent>) -> Result<Str
     tokio::time::timeout(Duration::from_secs(30), async {
         loop {
             match events.recv().await.ok_or("terminal event channel ended")? {
-                SessionEvent::Ready { transport_id } => return Ok(transport_id),
+                SessionEvent::Ready { transport_id, .. } => return Ok(transport_id),
                 SessionEvent::Failed { error, .. } => return Err(error.into()),
                 SessionEvent::Closed => return Err("terminal closed before ready".into()),
                 _ => {}

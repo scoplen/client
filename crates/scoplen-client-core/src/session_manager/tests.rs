@@ -1269,7 +1269,14 @@ async fn interactive_answers_reject_wrong_and_previous_transports_without_consum
                         _ => {}
                     },
                     SessionEvent::Closed => manager.retry("terminal")?,
-                    SessionEvent::Ready { .. } => {
+                    SessionEvent::Ready { transport_id, history_id } => {
+                        assert_eq!(&transport_id, transports.lock().unwrap().last().unwrap());
+                        let recent = inventory.recent_sessions().unwrap();
+                        assert_eq!(recent.len(), 2);
+                        assert_eq!(history_id, recent[0].id);
+                        assert_ne!(history_id, transport_id);
+                        assert!(recent[0].ended_at.is_none());
+                        assert!(recent[1].ended_at.is_some());
                         ready.fetch_add(1, Ordering::SeqCst);
                         manager.close("terminal")?;
                     }

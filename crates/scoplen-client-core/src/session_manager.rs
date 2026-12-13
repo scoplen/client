@@ -82,6 +82,8 @@ pub enum SessionEvent {
     Ready {
         /// Only this transport may receive subsequent terminal input.
         transport_id: String,
+        /// The device-local Recent entry for this attempt, used only for navigation.
+        history_id: String,
     },
     /// Per-definition tunnel results belonging to the current terminal transport.
     Forwards {
@@ -1869,7 +1871,8 @@ impl SessionManager {
                 });
             }
         }
-        history_changed(history.id(), HistoryChange::Opened);
+        let history_id = history.id().to_owned();
+        history_changed(&history_id, HistoryChange::Opened);
         let finish_history = || {
             let outcome = {
                 let sessions = self
@@ -1997,7 +2000,7 @@ impl SessionManager {
                     entry.attached_forwards = Some(lease.state.clone());
                     attachments = Some(lease);
                 }
-                emit(SessionEvent::Ready { transport_id: transport.to_string() })
+                emit(SessionEvent::Ready { transport_id: transport.to_string(), history_id })
                     .map_err(AttemptError::Local)?;
                 let forward_changes = async {
                     let Some(lease) = attachments.as_ref() else {

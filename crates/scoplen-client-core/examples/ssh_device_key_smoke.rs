@@ -205,7 +205,7 @@ fn profile(store: &Store, name: &str) -> Result<Uuid> {
 async fn ready(events: &mut mpsc::UnboundedReceiver<SessionEvent>) -> Result<String> {
     loop {
         match events.recv().await.ok_or("session events ended")? {
-            SessionEvent::Ready { transport_id } => return Ok(transport_id),
+            SessionEvent::Ready { transport_id, .. } => return Ok(transport_id),
             SessionEvent::Failed { error, .. } => return Err(error.into()),
             _ => {}
         }

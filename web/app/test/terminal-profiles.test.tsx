@@ -341,7 +341,7 @@ it("updates target, hidden and read-only panes in place, preserves global colors
       },
     }),
   );
-  await act(() => channel.onmessage({ kind: "ready", transportId }));
+  await act(() => channel.onmessage({ kind: "ready", transportId, historyId: crypto.randomUUID() }));
   await waitFor(() => expect(panes[0]!.profile.fontSize).toBe(16));
   await userEvent.click(screen.getByRole("button", { name: "Change color" }));
   const colors = localStorage.getItem("scoplen.terminal-colors");

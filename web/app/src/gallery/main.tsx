@@ -39,6 +39,7 @@ import { TerminalColorsProvider } from "../terminal-colors";
 import { sampleHosts, sampleInventory } from "./sample-inventory";
 
 const remotePath = (path: string) => Array.from(new TextEncoder().encode(path));
+const comparisonPath = "/etc/gateway/upstream.toml";
 let interactivePreview: { sessionId: string; transportId: string; emit: (event: SessionEvent) => void } | null = null;
 const registrationFixture: RegistrationView = {
   phase: "recoveryRequired",
@@ -124,7 +125,7 @@ mockIPC(
       transportId?: string;
       promptId?: string;
       path?: number[];
-      messages?: { onmessage: (event: SessionEvent) => void };
+      messages?: { onmessage: (event: SessionEvent | ArrayBuffer) => void };
     };
     if (cmd === "account_profiles_snapshot") return profilePreview;
     if (cmd === "hosted_personal_available") return false;
@@ -198,6 +199,18 @@ mockIPC(
     if (cmd === "remove_local_passphrase" || cmd === "start_with_empty_local_data")
       return { state: "open", protection: "keystore" };
     if (cmd === "session_forward_list") return [];
+    if (cmd === "session_transfer_queue")
+      return {
+        sessionId: payload.sessionId,
+        queueId: "gallery-queue",
+        revision: "1",
+        capacity: 16,
+        outstanding: 0,
+        pickerBusy: false,
+        blocksFileOperations: false,
+        items: [],
+        recent: [],
+      };
     if (cmd === "session_connect") {
       const transportId = crypto.randomUUID();
       queueMicrotask(() => {
@@ -205,7 +218,40 @@ mockIPC(
         if (payload.target?.profileId === "gallery-interactive" && payload.messages) {
           interactivePreview = { sessionId: payload.sessionId!, transportId, emit: payload.messages.onmessage };
           payload.messages.onmessage(previewChallenge(transportId, false));
-        } else payload.messages?.onmessage({ kind: "ready", transportId });
+        } else {
+          payload.messages?.onmessage({
+            kind: "preparation",
+            transportId,
+            event: {
+              kind: "progress",
+              phase: "authenticating",
+              context: {
+                terminalProfile: null,
+                source: null,
+                profileId: "gallery-api-01",
+                hostId: "gallery-host-01",
+                login: "ops",
+                host: "api-01",
+                username: "ops",
+                address: "192.0.2.11",
+                port: 22,
+                target: true,
+                position: 1,
+                total: 1,
+              },
+            },
+          });
+          payload.messages?.onmessage({ kind: "ready", transportId, historyId: crypto.randomUUID() });
+          const output = new TextEncoder().encode(
+            `09:42:03  ERROR  GET /v1/catalog 504\r\n${comparisonPath}\r\nops@api-01:~$ `,
+          );
+          const prefix = transportId.replaceAll("-", "");
+          const frame = Uint8Array.from([
+            ...Array.from({ length: 16 }, (_, i) => parseInt(prefix.slice(i * 2, i * 2 + 2), 16)),
+            ...output,
+          ]);
+          payload.messages?.onmessage(frame.buffer);
+        }
       });
       return new Promise(() => undefined);
     }
@@ -214,7 +260,7 @@ mockIPC(
       preview.emit(
         payload.promptId === "gallery-answers"
           ? previewChallenge(preview.transportId, true)
-          : { kind: "ready", transportId: preview.transportId },
+          : { kind: "ready", transportId: preview.transportId, historyId: crypto.randomUUID() },
       );
       return null;
     }
@@ -268,7 +314,10 @@ const screens = {
 type Screen = keyof typeof screens;
 
 function Gallery() {
-  const [screen, setScreen] = useState<Screen>("hosts");
+  const [screen, setScreen] = useState<Screen>(() => {
+    const requested = new URLSearchParams(location.search).get("screen");
+    return requested && Object.hasOwn(screens, requested) ? (requested as Screen) : "hosts";
+  });
   const [locale, setLocale] = useState<Locale>("en");
   const [platform, setPlatform] = useState<Platform>("macos");
   const [status, setStatus] = useState<Status>({ state: "open", protection: "keystore" });

@@ -77,7 +77,7 @@ impl Terminal {
         tokio::time::timeout(Duration::from_secs(30), async {
             while let Some(event) = self.events.recv().await {
                 match event {
-                    SessionEvent::Ready { transport_id } => return Ok(transport_id),
+                    SessionEvent::Ready { transport_id, .. } => return Ok(transport_id),
                     SessionEvent::Preparation { transport_id, event } => match *event {
                         PreparationEvent::Trust { prompt_id, .. } => manager.respond(
                             self.id,
@@ -219,7 +219,7 @@ async fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
                         }
                         PreparationEvent::Progress { .. } | PreparationEvent::Verified { .. } => {}
                     },
-                    SessionEvent::Ready { transport_id } => {
+                    SessionEvent::Ready { transport_id, .. } => {
                         if transport.lock().unwrap().replace(transport_id.clone()).is_some() {
                             return Err("snippet must be sent exactly once".into());
                         }

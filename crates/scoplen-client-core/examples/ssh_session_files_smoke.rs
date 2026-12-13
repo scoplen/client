@@ -83,7 +83,7 @@ async fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
                         )?;
                     }
                 }
-                SessionEvent::Ready { transport_id } => {
+                SessionEvent::Ready { transport_id, .. } => {
                     ready_tx.send(transport_id).map_err(|_| "ready receiver closed")?;
                 }
                 SessionEvent::Failed { error, .. } => return Err(error),

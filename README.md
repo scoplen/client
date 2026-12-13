@@ -733,7 +733,7 @@ was observed. Sessions still running in other windows or processes stay open. An
 unfinished record or one with unavailable ownership information shows **Status unknown**.
 You can view its saved output or start a new connection from the Host.
 Run `pwsh -File scripts/test-ssh-recent-recovery.ps1` from the client root to verify
-the killed owner, surviving shell, fresh reconnect and single-entry removal with
+the history identifier at connection time, killed owner, surviving shell, fresh reconnect and single-entry removal with
 Docker, a disposable local profile and loopback OpenSSH.
 An ended terminal in Recent can be started again through the normal Connect
 entry point using its current saved login. The lookup opens no connection and

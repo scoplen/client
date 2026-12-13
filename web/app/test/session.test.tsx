@@ -141,7 +141,7 @@ async function connect(f: ReturnType<typeof fixture>, index = 0) {
     await act(() => channel.onmessage({ kind: "starting", transportId, automatic }));
     return {
       transportId,
-      ready: () => act(() => channel.onmessage({ kind: "ready", transportId })),
+      ready: () => act(() => channel.onmessage({ kind: "ready", transportId, historyId: crypto.randomUUID() })),
       prepare: (event: PreparationEvent) => act(() => channel.onmessage({ kind: "preparation", transportId, event })),
       output: (text: string) => act(() => channel.onmessage(outputFrame(transportId, text))),
     };
@@ -1425,7 +1425,7 @@ it("keeps the first frame delivered immediately after starting on the same chann
   await act(() => {
     channel.onmessage({ kind: "starting", transportId, automatic: false });
     channel.onmessage(outputFrame(transportId, "first prompt"));
-    channel.onmessage({ kind: "ready", transportId });
+    channel.onmessage({ kind: "ready", transportId, historyId: crypto.randomUUID() });
   });
   const terminal = view.container.querySelector("scoplen-terminal") as ScoplenTerminalElement;
   expect(new TextDecoder().decode(terminal.getOutput())).toBe("first prompt");

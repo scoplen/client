@@ -163,7 +163,7 @@ async fn ready(events: &mut mpsc::UnboundedReceiver<SessionEvent>) -> String {
     tokio::time::timeout(Duration::from_secs(20), async {
         loop {
             match events.recv().await.unwrap() {
-                SessionEvent::Ready { transport_id } => return transport_id,
+                SessionEvent::Ready { transport_id, .. } => return transport_id,
                 SessionEvent::Failed { error, .. } => panic!("terminal failed: {error}"),
                 _ => {}
             }
