@@ -741,6 +741,10 @@ drains its final output, and awaits a final checkpoint before unmounting. Save f
 the view open with a local explanation and explicit Close without saving. Restoring suppresses
 terminal replies, keyboard/paste and broadcast input. Window close and ordinary application
 quit use this same flow before native geometry saving and background shutdown.
+Each close request checks a pane once, even if saving causes its handler to
+be registered again. A pane opened while another saves must also finish its
+checkpoint. A failed request leaves the window open and a retry checks all
+current panes again.
 Explicit discard closes the logical session through unmount cancellation without repeating
 a failed transport drain or checkpoint.
 The window capability includes `allow-close` for requesting that flow and `allow-destroy`

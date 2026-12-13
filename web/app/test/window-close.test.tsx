@@ -78,6 +78,26 @@ it("prevents native close until the final checkpoint succeeds, then requests nor
   expect(allowed).not.toHaveBeenCalled();
 });
 
+it("checks every pane once even when the shell re-registers close handlers during a pending save", async () => {
+  await open();
+  await userEvent.click(screen.getByRole("tab", { name: "Hosts" }));
+  await userEvent.click(screen.getByRole("button", { name: "Start fixture" }));
+  expect(screen.getAllByText("Retained terminal view")).toHaveLength(2);
+  let finish!: (saved: boolean) => void;
+  native.checkpoint.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  await act(() => native.handler?.({ preventDefault: vi.fn() }));
+  await userEvent.click(screen.getByRole("tab", { name: "Hosts" }));
+  expect(native.close).not.toHaveBeenCalled();
+  await act(() => finish(true));
+  await waitFor(() => expect(native.close).toHaveBeenCalledOnce());
+  expect(native.checkpoint).toHaveBeenCalledTimes(2);
+});
+
 it("retains the window after a failed save and rechecks saves on a later native close", async () => {
   await open();
   native.checkpoint.mockResolvedValueOnce(false);
@@ -89,6 +109,28 @@ it("retains the window after a failed save and rechecks saves on a later native 
   await act(() => native.handler?.({ preventDefault: vi.fn() }));
   await waitFor(() => expect(native.close).toHaveBeenCalledOnce());
   expect(native.checkpoint).toHaveBeenCalledTimes(2);
+});
+
+it("keeps the window open when a new pane fails to save during a native close", async () => {
+  await open();
+  let finish!: (saved: boolean) => void;
+  native.checkpoint
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    )
+    .mockResolvedValueOnce(false);
+  await act(() => native.handler?.({ preventDefault: vi.fn() }));
+  await userEvent.click(screen.getByRole("tab", { name: "Hosts" }));
+  await userEvent.click(screen.getByRole("button", { name: "Start fixture" }));
+  await act(() => finish(true));
+  expect(native.checkpoint).toHaveBeenCalledTimes(2);
+  expect(native.close).not.toHaveBeenCalled();
+  await act(() => native.handler?.({ preventDefault: vi.fn() }));
+  await waitFor(() => expect(native.close).toHaveBeenCalledOnce());
+  expect(native.checkpoint).toHaveBeenCalledTimes(4);
 });
 
 it("a failed native close does not bypass checkpoints on the next attempt", async () => {

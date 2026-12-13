@@ -281,7 +281,11 @@ export function Shell({
       if (closingTabs.current) return;
       closingTabs.current = true;
       void (async () => {
+        // Saving can re-render the shell and re-register every pane at the
+        // end of this live Map. Still check new panes opened during a save.
+        const saved = new Set<string>();
         for (const [id, close] of closeControllers.current) {
+          if (saved.has(id)) continue;
           if (!(await close())) {
             if (active) {
               workspace.focusPane(id);
@@ -289,6 +293,8 @@ export function Shell({
             }
             return;
           }
+          if (!active) return;
+          saved.add(id);
         }
         allowWindowClose.current = true;
         // Request normal native close again, preserving geometry and shutdown hooks.
