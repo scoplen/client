@@ -2,10 +2,12 @@
 import { useProfileCommands } from "./account-profiles";
 import {
   Button,
+  Confirm,
   Dialog,
   HostEgg,
   IconButton,
   Mark,
+  TextAreaField,
   shortcutModifier,
   useContextMenu,
   type MarkMood,
@@ -175,8 +177,8 @@ export function SessionTerminal({
   const [state, setState] = useState<SessionState>(savedOutput ? "closed" : "verifying");
   const [offline, setOffline] = useState(!!savedOutput);
   const [restored, setRestored] = useState(!savedOutput);
-  const [clipboardUnavailable, setClipboardUnavailable] = useState(false);
   const [saveError, setSaveError] = useState<"save" | "size" | "restore" | null>(null);
+  const [inputIssue, setInputIssue] = useState<"session.clipboardUnavailable" | "session.inputTooLarge" | null>(null);
   const [closeFailed, setCloseFailed] = useState(false);
   const [closingView, setClosingView] = useState(false);
   const closing = useRef(false);
@@ -362,10 +364,10 @@ export function SessionTerminal({
             return;
           switch (event.kind) {
             case "starting":
-              setClipboardUnavailable(false);
               setHistoryId(null);
               setCloseFailed(false);
               setFreshShell(false);
+              setInputIssue(null);
               beginForwards(event.transportId);
               checkpointTransport.current = event.transportId;
               if (firstTransport.current) firstTransport.current = false;
@@ -569,9 +571,57 @@ export function SessionTerminal({
   );
   const { colors: sharedColors } = useTerminalColors();
   const terminal = useRef<ScoplenTerminalElement>(null);
+  const [linesBelow, setLinesBelow] = useState(0);
+  const [pasteContents, setPasteContents] = useState<{ text: string; tooLarge: boolean } | null>(null);
+  const pasteReview = useRef<((text: string | null) => void) | null>(null);
   const detailsButton = useRef<HTMLButtonElement>(null);
+  const visibleTransport = active && state === "connected" && !closingView ? transportId : null;
+  const [selectionOwner, setSelectionOwner] = useState<string | null>(null);
+  if (selectionOwner !== visibleTransport) {
+    setSelectionOwner(visibleTransport);
+    setPasteContents(null);
+  }
+  useLayoutEffect(
+    () => () => {
+      pasteReview.current?.(null);
+      pasteReview.current = null;
+    },
+    [visibleTransport],
+  );
+  const pasteTooLarge = useCallback((text: string) => {
+    const element = terminal.current;
+    return !element || element.pasteByteLength(text) > element.maxInputBytes;
+  }, []);
+  const reviewPaste = useCallback(
+    (text: string) => {
+      if (
+        !visibleTransport ||
+        visibleTransport !== currentTransport.current ||
+        connectionEnded.current ||
+        closing.current ||
+        pasteReview.current
+      )
+        return null;
+      if (pasteTooLarge(text)) {
+        setInputIssue("session.inputTooLarge");
+        return null;
+      }
+      setInputIssue(null);
+      if (!/[\r\n]/.test(text)) return text;
+      return new Promise<string | null>((resolve) => {
+        pasteReview.current = resolve;
+        setPasteContents({ text, tooLarge: false });
+      });
+    },
+    [visibleTransport, pasteTooLarge],
+  );
+  const finishPasteReview = (text: string | null) => {
+    pasteReview.current?.(text);
+    pasteReview.current = null;
+    setPasteContents(null);
+  };
   const runClipboardAction = (action: "copySelection" | "paste" | "copyAll") => {
-    setClipboardUnavailable(false);
+    setInputIssue(null);
     void terminal.current?.[action]();
   };
   const findInput = useRef<HTMLInputElement>(null);
@@ -1229,15 +1279,15 @@ export function SessionTerminal({
           ) : null}
         </p>
       ) : null}
-      {clipboardUnavailable ? (
+      {inputIssue ? (
         <div className="mx-4 mb-2 flex flex-wrap items-center gap-2">
           <p role="alert" className="m-0 min-w-0 flex-1 text-sm text-attention">
-            {t("session.clipboardUnavailable")}
+            {t(inputIssue)}
           </p>
           <Button
             variant="ghost"
             onClick={() => {
-              setClipboardUnavailable(false);
+              setInputIssue(null);
               returnInputFocus();
             }}
           >
@@ -1344,6 +1394,8 @@ export function SessionTerminal({
                 aria-label={t("session.output")}
                 className={`h-full min-h-0 transition-opacity duration-(--duration-overlay) ${state === "connected" || hasOutput ? "opacity-100" : "opacity-40"}`}
                 profile={terminalProfile}
+                reviewPaste={reviewPaste}
+                onTerminalScrollback={setLinesBelow}
                 onTerminalBell={
                   bellOwner
                     ? () => {
@@ -1358,8 +1410,12 @@ export function SessionTerminal({
                 }}
                 onTerminalError={(terminalError) => {
                   if (!mounted.current) return;
+                  if (terminalError instanceof TerminalBoundsError) {
+                    if (terminalError.kind === "input") setInputIssue("session.inputTooLarge");
+                    return;
+                  }
                   if (terminalError.code === "clipboard") {
-                    setClipboardUnavailable(true);
+                    setInputIssue("session.clipboardUnavailable");
                     return;
                   }
                   if (localEnd.current) return;
@@ -1369,6 +1425,19 @@ export function SessionTerminal({
                   );
                 }}
               />
+              {linesBelow > 0 && hasOutput ? (
+                <Button
+                  variant="secondary"
+                  className="absolute right-4 bottom-1 z-10 h-8 px-2 text-xs shadow-(--scoplen-shadow-popover)"
+                  onClick={() => {
+                    terminal.current?.scrollToBottom();
+                    returnInputFocus();
+                  }}
+                >
+                  <ArrowDown aria-hidden="true" className="size-3.5" />
+                  {t("session.output.latest", { count: linesBelow })}
+                </Button>
+              ) : null}
               {state !== "connected" && !hasOutput ? (
                 <Stage state={state} seed={profileId} label={label} status={status} error={error} context={context} />
               ) : null}
@@ -1395,6 +1464,45 @@ export function SessionTerminal({
           />
         ) : null}
       </div>
+      {pasteContents !== null && visibleTransport ? (
+        <Confirm
+          open
+          title={t("session.paste.title")}
+          body={
+            <>
+              <p className="mt-0 wrap-anywhere">{t("session.paste.target", { connection: identity })}</p>
+              <TextAreaField
+                label={t("session.paste.text")}
+                rows={6}
+                spellCheck={false}
+                value={pasteContents.text}
+                error={pasteContents.tooLarge ? t("session.inputTooLarge") : undefined}
+                onChange={(event) => {
+                  const text = event.target.value;
+                  setPasteContents({ text, tooLarge: pasteTooLarge(text) });
+                }}
+              />
+              <p className="m-0 mt-2 text-xs text-muted-foreground">
+                {t("session.paste.lines", { count: pasteContents.text.split(/\r\n|\r|\n/).length })}
+              </p>
+            </>
+          }
+          confirmLabel={t("menu.paste")}
+          cancelLabel={t("add.cancel")}
+          confirmDisabled={!pasteContents.text || pasteContents.tooLarge}
+          onConfirm={() => {
+            if (pasteTooLarge(pasteContents.text)) {
+              setPasteContents({ ...pasteContents, tooLarge: true });
+              return;
+            }
+            finishPasteReview(pasteContents.text);
+          }}
+          onOpenChange={(open) => {
+            if (!open) finishPasteReview(null);
+          }}
+          finalFocus={returnInputFocus}
+        />
+      ) : null}
       <TrustDialog
         finalFocus={returnInputFocus}
         active={active}

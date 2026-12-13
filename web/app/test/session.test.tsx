@@ -1840,6 +1840,120 @@ it.each(["en", "zh-Hans"] as const)("keeps the shell connected after a denied cl
   expect(f.matching("session_retry_transport")).toHaveLength(0);
 });
 
+it("sends an edited multiline paste only after approval on its original terminal", async () => {
+  const f = fixture();
+  const view = render(sessionView());
+  const c = await connect(f);
+  await c.ready();
+  const terminal = view.container.querySelector<ScoplenTerminalElement>("scoplen-terminal")!;
+  const text = "first\nsecond";
+  terminal.clipboard = { readText: async () => text };
+
+  let paste!: Promise<boolean>;
+  await act(async () => {
+    paste = terminal.paste();
+  });
+  const dialog = await screen.findByRole("alertdialog", { name: en["session.paste.title"] });
+  const editor = within(dialog).getByRole("textbox", { name: en["session.paste.text"] });
+  expect(editor).toHaveProperty("value", text);
+  expect(dialog.textContent).toContain("Silent server");
+  expect(f.matching("session_input")).toHaveLength(0);
+  fireEvent.change(editor, { target: { value: "first\nchanged" } });
+  await userEvent.click(within(dialog).getByRole("button", { name: en["menu.paste"] }));
+  expect(await paste).toBe(true);
+  expect(f.matching("session_input")).toHaveLength(1);
+  expect(f.matching("session_input")[0]?.args).toMatchObject({
+    sessionId: c.sessionId,
+    transportId: c.transportId,
+    data: Array.from(new TextEncoder().encode("first\nchanged")),
+  });
+
+  await act(async () => {
+    paste = terminal.paste();
+  });
+  const repeatedReview = await screen.findByRole("alertdialog", { name: en["session.paste.title"] });
+  expect(document.activeElement).toBe(within(repeatedReview).getByRole("button", { name: en["add.cancel"] }));
+  await userEvent.keyboard("{Escape}");
+  expect(await paste).toBe(false);
+  expect(f.matching("session_input")).toHaveLength(1);
+
+  await act(async () => {
+    paste = terminal.paste();
+  });
+  await screen.findByRole("alertdialog", { name: en["session.paste.title"] });
+  view.rerender(sessionView("en", false));
+  expect(await paste).toBe(false);
+  view.rerender(sessionView());
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(f.matching("session_input")).toHaveLength(1);
+});
+
+it.each(["en", "zh-Hans"] as const)(
+  "keeps oversized multiline edits available for correction in %s",
+  async (locale) => {
+    const messages = locale === "en" ? en : zhHans;
+    const f = fixture();
+    const view = render(sessionView(locale));
+    const c = await connect(f);
+    await c.ready();
+    const terminal = view.container.querySelector<ScoplenTerminalElement>("scoplen-terminal")!;
+    terminal.maxInputBytes = 7;
+    let result!: Promise<boolean>;
+    await act(async () => {
+      result = terminal.paste("a\nb");
+    });
+    const dialog = await screen.findByRole("alertdialog", { name: messages["session.paste.title"] });
+    const editor = within(dialog).getByRole("textbox");
+    const submit = within(dialog).getByRole("button", { name: messages["menu.paste"] });
+    fireEvent.change(editor, { target: { value: "中\n文x" } });
+    expect(within(dialog).getByText(messages["session.inputTooLarge"])).toBeTruthy();
+    expect(editor.getAttribute("aria-invalid")).toBe("true");
+    expect(submit).toHaveProperty("disabled", true);
+    expect(editor).toHaveProperty("value", "中\n文x");
+    fireEvent.change(editor, { target: { value: "" } });
+    expect(submit).toHaveProperty("disabled", true);
+    expect(f.matching("session_input")).toHaveLength(0);
+    fireEvent.change(editor, { target: { value: "中\n文" } });
+    expect(submit).toHaveProperty("disabled", false);
+    expect(within(dialog).queryByText(messages["session.inputTooLarge"])).toBeNull();
+    terminal.maxInputBytes = 6;
+    await userEvent.click(submit);
+    expect(editor).toHaveProperty("value", "中\n文");
+    expect(submit).toHaveProperty("disabled", true);
+    expect(f.matching("session_input")).toHaveLength(0);
+    fireEvent.change(editor, { target: { value: "中\nok" } });
+    await userEvent.click(submit);
+    expect(await result).toBe(true);
+    expect(f.matching("session_input")).toHaveLength(1);
+    expect(f.matching("session_input")[0]?.args).toMatchObject({
+      sessionId: c.sessionId,
+      transportId: c.transportId,
+      data: Array.from(new TextEncoder().encode("中\nok")),
+    });
+    expect(f.matching("session_fail_transport")).toHaveLength(0);
+  },
+);
+
+it("keeps receiving output and accepting input after retained bytes wrap", async () => {
+  const f = fixture();
+  const view = render(sessionView());
+  const connection = await connect(f);
+  await connection.ready();
+  const terminal = view.container.querySelector<ScoplenTerminalElement>("scoplen-terminal")!;
+  terminal.maxOutputBytes = 6;
+  await connection.output("before");
+  await connection.output(" overflow");
+  await connection.output(" tail!");
+  expect(new TextDecoder().decode(terminal.getOutput())).toBe(" tail!");
+  await terminal.send(new TextEncoder().encode("x"));
+  expect(f.matching("session_input")[0]?.args).toMatchObject({
+    transportId: connection.transportId,
+    data: [120],
+  });
+  expect(f.matching("session_fail_transport")).toHaveLength(0);
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
 it.each(["en", "zh-Hans"] as const)(
   "explains input backpressure and waits for explicit reconnect in %s",
   async (locale) => {

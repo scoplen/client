@@ -409,6 +409,12 @@ Set the Host tag `env` to show its value beside the terminal's SSH endpoint.
 Connection details shows the current Login, its authentication method and the
 trust record for each hop.
 
+Scroll up to read earlier output while the remote shell continues. **Latest output**
+shows how many lines are below the viewport and returns to the live end. A multiline
+paste opens an editable review with the destination and line count. Escape cancels
+the paste. The current connection continues when older output falls out of local
+retention or when the terminal rejects an oversized paste.
+
 If the terminal cannot access the clipboard when you choose Copy, Copy all or Paste,
 it displays a message and keeps the current SSH shell open. Check clipboard
 permissions and retry the action. You can also dismiss the message and keep typing.

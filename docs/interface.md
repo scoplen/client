@@ -99,6 +99,13 @@ in either direction when space is limited. It reads the local snapshot only afte
 the user opens it. Escape closes it. **View output** still opens a separate
 read-only pane with searchable scrollback and explicit Reconnect.
 
+Pasting multiple lines opens an editable review for the current SSH destination.
+Paste is unavailable for empty or oversized edits. An edit that exceeds the
+input limit stays in the field with a message. The check includes UTF-8,
+line-ending conversion and any bracketed-paste delimiters requested by the
+remote program. The terminal checks the frame again before sending. Switching
+panes or reconnecting cancels a pending review.
+
 Files opens beside a connected terminal, or below it in a narrow window. Each
 IPC request carries the logical session, exact transport, operation identifier,
 and remote path bytes to Rust. The panel keeps display-safe names and raw path
