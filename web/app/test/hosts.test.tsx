@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { sampleHosts, sampleInventory } from "../src/gallery/sample-inventory";
 import { I18nProvider } from "../src/i18n";
 import { InventoryContext, type InventoryApi } from "../src/inventory/api";
@@ -645,6 +646,58 @@ describe("the host list", () => {
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("Nothing was changed.");
     expect(alert.textContent).toContain("database is locked");
+  });
+
+  it("uses a native edit-menu paste and validates multiline addresses before insertion", async () => {
+    vi.stubGlobal("isTauri", true);
+    // jsdom has no clipboard event constructors or editing commands.
+    vi.stubGlobal(
+      "DataTransfer",
+      class {
+        text = "";
+        setData(_type: string, text: string) {
+          this.text = text;
+        }
+        getData() {
+          return this.text;
+        }
+      },
+    );
+    vi.stubGlobal(
+      "ClipboardEvent",
+      class extends Event {
+        clipboardData: DataTransfer | null | undefined;
+        constructor(type: string, init: ClipboardEventInit) {
+          super(type, init);
+          this.clipboardData = init.clipboardData;
+        }
+      },
+    );
+    const insert = vi.fn();
+    Object.defineProperty(document, "execCommand", { configurable: true, value: insert });
+    const read = vi.fn().mockResolvedValueOnce("example.org\nwhoami").mockResolvedValueOnce("example.org");
+    mockIPC((cmd) => (cmd === "paste_text" ? read() : null));
+    try {
+      const user = userEvent.setup();
+      const browserRead = vi.spyOn(navigator.clipboard, "readText");
+      show(sampleInventory([]));
+      const field = await screen.findByRole("textbox", { name: "SSH address or command" });
+      await user.click(field);
+      fireEvent.contextMenu(field);
+      expect(read).not.toHaveBeenCalled();
+      await user.click(await screen.findByRole("menuitem", { name: /Paste/ }));
+      expect(await screen.findByText(/Paste a single line/)).toBeTruthy();
+      expect(insert).not.toHaveBeenCalled();
+      fireEvent.contextMenu(field);
+      await user.click(await screen.findByRole("menuitem", { name: /Paste/ }));
+      expect(insert).toHaveBeenCalledExactlyOnceWith("insertText", false, "example.org");
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(browserRead).not.toHaveBeenCalled();
+    } finally {
+      Reflect.deleteProperty(document, "execCommand");
+      clearMocks();
+      vi.unstubAllGlobals();
+    }
   });
 
   it("reviews a pasted target before saving and opens only the newly saved login", async () => {

@@ -29,6 +29,7 @@ import { AccountProfilesBoundary } from "../src/account-profiles";
 afterEach(() => {
   cleanup();
   clearMocks();
+  vi.unstubAllGlobals();
 });
 
 function deferred<T>() {
@@ -1843,6 +1844,54 @@ it.each(["trust", "passphrase", "command"])(
     expect(f.connections).toHaveLength(1);
   },
 );
+
+it("reads native text only on Paste and never asks the WebView, including after a failed read", async () => {
+  vi.stubGlobal("isTauri", true);
+  const user = userEvent.setup();
+  const browserRead = vi.spyOn(navigator.clipboard, "readText");
+  const f = fixture();
+  const desktop = (active = true) => (
+    <ContextMenuProvider editLabels={{ cut: "Cut", copy: "Copy", paste: "Paste", selectAll: "Select all" }}>
+      {sessionView("en", active)}
+    </ContextMenuProvider>
+  );
+  const view = render(desktop());
+  const c = await connect(f);
+  await c.ready();
+  const terminal = view.container.querySelector<ScoplenTerminalElement>("scoplen-terminal")!;
+  const paste = async () => {
+    const pending = f.delay("paste_text");
+    const count = f.matching("paste_text").length;
+    fireEvent.contextMenu(terminal);
+    const item = await screen.findByRole("menuitem", { name: "Paste" });
+    expect(f.matching("paste_text")).toHaveLength(count);
+    await user.click(item);
+    expect(f.matching("paste_text")).toHaveLength(count + 1);
+    return pending;
+  };
+  const denied = await paste();
+  await act(async () => denied.reject("clipboardUnavailable"));
+  expect(await screen.findByRole("alert")).toHaveProperty("textContent", en["session.clipboardUnavailable"]);
+  const multiline = await paste();
+  await act(async () => multiline.resolve("first\r\nsecond"));
+  expect(await screen.findByRole("alertdialog", { name: en["session.paste.title"] })).toBeTruthy();
+  expect(f.matching("session_input")).toHaveLength(0);
+  await user.keyboard("{Escape}");
+  const stale = await paste();
+  view.rerender(desktop(false));
+  await act(async () => stale.resolve("stale"));
+  expect(f.matching("session_input")).toHaveLength(0);
+  view.rerender(desktop());
+  const single = await paste();
+  await act(async () => single.resolve("ok"));
+  await waitFor(() => expect(f.matching("session_input")).toHaveLength(1));
+  expect(f.matching("session_input")[0]?.args).toMatchObject({
+    sessionId: c.sessionId,
+    transportId: c.transportId,
+    data: [111, 107],
+  });
+  expect(browserRead).not.toHaveBeenCalled();
+});
 
 it.each(["en", "zh-Hans"] as const)("keeps the shell connected after a denied clipboard read in %s", async (locale) => {
   const messages = locale === "en" ? en : zhHans;

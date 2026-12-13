@@ -51,7 +51,15 @@ const mod = isMac ? "⌘" : "Ctrl+";
  * pointer (or at the focused element, from the keyboard), and it is a real
  * menu: arrow keys, typeahead, Escape, and focus return all work.
  */
-export function ContextMenuProvider({ children, editLabels }: { children: ReactNode; editLabels: EditMenuLabels }) {
+export function ContextMenuProvider({
+  children,
+  editLabels,
+  readClipboardText,
+}: {
+  children: ReactNode;
+  editLabels: EditMenuLabels;
+  readClipboardText?: () => Promise<string>;
+}) {
   const [open, setOpen] = useState<Open | null>(null);
   const labels = useRef(editLabels);
   useEffect(() => {
@@ -78,12 +86,12 @@ export function ContextMenuProvider({ children, editLabels }: { children: ReactN
     const onContextMenu = (event: MouseEvent) => {
       if (event.defaultPrevented) return;
       const field = editableField(event.target);
-      if (field) show(event, editEntries(field, labels.current));
+      if (field) show(event, editEntries(field, labels.current, readClipboardText));
       else event.preventDefault();
     };
     document.addEventListener("contextmenu", onContextMenu);
     return () => document.removeEventListener("contextmenu", onContextMenu);
-  }, [show]);
+  }, [show, readClipboardText]);
 
   const anchor = useMemo(
     () =>
@@ -167,7 +175,27 @@ function editableField(target: EventTarget | null): Editable | null {
   return null;
 }
 
-function editEntries(field: Editable, labels: EditMenuLabels): ContextMenuEntry[] {
+async function pasteInto(field: Editable, readText: () => Promise<string>) {
+  const writable = () => field.isConnected && !field.readOnly && !field.disabled;
+  if (!writable()) return;
+  field.focus();
+  if (document.activeElement !== field) return;
+  const text = await readText();
+  if (!text || !writable() || document.activeElement !== field) return;
+  // Give fields the original text for validation before single-line inputs strip line breaks.
+  const clipboardData = new DataTransfer();
+  clipboardData.setData("text/plain", text);
+  const paste = new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true });
+  if (field.dispatchEvent(paste) && writable() && document.activeElement === field) {
+    document.execCommand("insertText", false, text);
+  }
+}
+
+function editEntries(
+  field: Editable,
+  labels: EditMenuLabels,
+  readText = () => navigator.clipboard.readText(),
+): ContextMenuEntry[] {
   const selected = (field.selectionEnd ?? 0) > (field.selectionStart ?? 0);
   const writable = !field.readOnly && !field.disabled;
   // A password's characters are never copied out of the field.
@@ -183,15 +211,7 @@ function editEntries(field: Editable, labels: EditMenuLabels): ContextMenuEntry[
       label: labels.paste,
       shortcut: `${mod}V`,
       disabled: !writable,
-      onSelect: () => {
-        void navigator.clipboard
-          ?.readText()
-          .then((text) => {
-            field.focus();
-            document.execCommand("insertText", false, text);
-          })
-          .catch(() => undefined);
-      },
+      onSelect: () => void pasteInto(field, readText).catch(() => undefined),
     },
     "separator",
     {

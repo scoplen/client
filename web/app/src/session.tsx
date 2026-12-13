@@ -24,6 +24,7 @@ import { Channel } from "@tauri-apps/api/core";
 import { Terminal, type TerminalSink, type TerminalSource } from "@scoplen/terminal/react";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "./i18n";
+import { useDesktopClipboard } from "./menus";
 import {
   type SessionEvent,
   type PreparationEvent,
@@ -174,6 +175,7 @@ export function SessionTerminal({
     [targetKind, profileId, origin, accountId, organizationId, deviceId, hostId, remoteUser],
   );
   const commands = useProfileCommands();
+  const clipboard = useDesktopClipboard();
   const profiles = useTerminalProfiles();
   const directoryReady = !profiles || profiles.directory !== null;
   const appearanceReady = directoryReady || !!profiles?.issue;
@@ -1482,6 +1484,7 @@ export function SessionTerminal({
                 aria-label={t("session.output")}
                 className={`h-full min-h-0 transition-opacity duration-(--duration-overlay) ${state === "connected" || hasOutput ? "opacity-100" : "opacity-40"}`}
                 profile={terminalProfile}
+                clipboard={clipboard}
                 reviewPaste={reviewPaste}
                 onTerminalScrollback={setLinesBelow}
                 onTerminalBell={

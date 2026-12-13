@@ -786,6 +786,22 @@ A permission error fails the tests; an unavailable symlink fixture is not passin
 An ordinary-file test also checks that replacing the path after admission does not
 redirect reads from the retained handle. Unix additionally checks FIFO rejection.
 
+## Desktop context-menu paste
+
+The terminal and edit menus use `paste_text` only on explicit Paste. The native
+command checks the foreground main window before and after reading plain text.
+It also works at unlock, before a profile exists. The IPC limit is 1 MiB of UTF-8.
+The terminal separately checks the framed input size, transport and multiline
+approval. Edit fields can cancel the paste before the browser strips line breaks.
+Do not retry a rejected native read with the WebView clipboard API.
+
+The following checks use synthetic text and leave the system clipboard untouched.
+
+```text
+cargo test -p scoplen-client-app --lib commands::tests::paste
+pnpm --dir web/app exec vitest run test/session.test.tsx test/hosts.test.tsx -t "native text only|native edit-menu"
+```
+
 ## Remote text preview checks
 
 ```text

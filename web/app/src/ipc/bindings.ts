@@ -12,6 +12,8 @@ export function makeCommands(__TAURI_INVOKE: typeof import("@tauri-apps/api/core
 	appInfo: () => __TAURI_INVOKE<AppInfo>("app_info"),
 	/**  Called by the frontend once its first screen has rendered. */
 	shellReady: () => __TAURI_INVOKE<void>("shell_ready"),
+	/**  Read plain text for a Paste action in the foreground main window, including at unlock. */
+	pasteText: () => typedError<string, string>(__TAURI_INVOKE("paste_text")),
 	/**  Open the catalog locally and subscribe to its captured-profile events. */
 	accountProfilesSnapshot: () => typedError<ProfileSnapshot, string>(__TAURI_INVOKE("account_profiles_snapshot")),
 	/**  Read and reverify pending registration locally without network activity. */

@@ -57,6 +57,7 @@ pub fn ipc() -> Builder<tauri::Wry> {
         .commands(collect_commands![
             commands::app_info,
             commands::shell_ready,
+            commands::paste_text,
             account_registration::account_profiles_snapshot,
             account_registration::registration_status,
             account_registration::choose_registration_setup,

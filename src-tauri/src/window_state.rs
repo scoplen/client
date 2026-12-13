@@ -7,7 +7,7 @@ use scoplen_client_core::store::Store;
 use serde::{Deserialize, Serialize};
 use tauri::{LogicalPosition, LogicalSize, Manager as _, WebviewWindow};
 
-const MAIN: &str = "main";
+pub(crate) const MAIN: &str = "main";
 
 /// A window's size and position in logical pixels.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]

@@ -443,9 +443,11 @@ paste opens an editable review with the destination and line count. Escape cance
 the paste. The current connection continues when older output falls out of local
 retention or when the terminal rejects an oversized paste.
 
-If the terminal cannot access the clipboard when you choose Copy, Copy all or Paste,
-it displays a message and keeps the current SSH shell open. Check clipboard
-permissions and retry the action. You can also dismiss the message and keep typing.
+In the desktop terminal and text fields, choosing **Paste** from the context menu
+reads plain text through the operating system without a WebView clipboard prompt.
+Opening the menu alone reads nothing. Keyboard paste uses the normal paste event.
+If the terminal cannot access the clipboard, it displays a message and keeps the
+current SSH shell open. Retry the action or dismiss the message and keep typing.
 
 Choose Find in a terminal's header to search that pane's retained output, including
 read-only output opened from Recent. Find matches exact, case-sensitive text. Use
