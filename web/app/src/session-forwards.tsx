@@ -5,7 +5,7 @@ import { useProfileCommands } from "./account-profiles";
 import { useI18n } from "./i18n";
 import type { ForwardIssue, SessionForwardSnapshot } from "./ipc/bindings";
 import { RemoteEndpoints, RemoteScope } from "./remote-tunnel-details";
-import { ForwardsContext, tunnelIssueKey, type ForwardController } from "./use-forwards";
+import { ForwardsContext, forwardAwaitingTraffic, tunnelIssueKey, type ForwardController } from "./use-forwards";
 
 export function useSessionForwards(sessionId: string) {
   const commands = useProfileCommands();
@@ -148,6 +148,9 @@ export function SessionForwards({
                   <RemoteEndpoints {...run.configuration} />
                   <RemoteScope address={run.configuration.bindAddress} />
                 </>
+              ) : null}
+              {run && !entry.stopped && forwardAwaitingTraffic(run) ? (
+                <p className="my-1 text-muted-foreground">{t("tunnels.reachabilityPending")}</p>
               ) : null}
               {issue && (!entry.stopped || issue === "shutdownFailed") ? (
                 <p className="mt-1 mb-0 break-words text-attention">

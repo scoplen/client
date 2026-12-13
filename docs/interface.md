@@ -173,7 +173,9 @@ handle and sends no network traffic.
 
 A Local or Personal Login's selected Local TCP, Remote TCP and Dynamic SOCKS tunnels attach automatically
 when its terminal is ready. They use that terminal's authenticated target connection and Jump
-chain, without another Login selection or authentication. A Jump Login's own selections do not
+chain, without another Login selection or authentication. A Personal Login can attach a definition
+saved on this device within the same account profile. The definition remains device-local until
+explicitly selected for Personal sync. A Jump Login's own selections do not
 start. Unix-socket attachments remain unsupported; missing definitions,
 listener refusals and capacity failures remain per-entry results without closing the terminal
 or successful tunnels.

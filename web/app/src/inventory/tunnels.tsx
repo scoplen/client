@@ -12,7 +12,13 @@ import type {
 } from "../ipc/bindings";
 import { endpoint, isLoopback, RemoteEndpoints, RemoteScope } from "../remote-tunnel-details";
 import { InteractiveDialog, PassphraseDialog, TrustDialog } from "../preparation-dialogs";
-import { ForwardOwnersContext, ForwardsContext, isLiveForward, tunnelIssueKey } from "../use-forwards";
+import {
+  ForwardOwnersContext,
+  ForwardsContext,
+  forwardAwaitingTraffic,
+  isLiveForward,
+  tunnelIssueKey,
+} from "../use-forwards";
 import {
   useInventory,
   type AccessProfileSummary,
@@ -187,6 +193,9 @@ export function TunnelsHome() {
                     </p>
                   )}
                   {configuration.kind === "remote" ? <RemoteScope address={configuration.bindAddress} /> : null}
+                  {forwardAwaitingTraffic(run) ? (
+                    <p className="mt-1 mb-0 text-xs text-muted-foreground">{t("tunnels.reachabilityPending")}</p>
+                  ) : null}
                   {configuration.kind === "dynamic" ? (
                     <>
                       <p className="mt-1 mb-0 text-xs text-muted-foreground">{t("tunnels.dynamicBody")}</p>

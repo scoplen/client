@@ -1810,6 +1810,7 @@ export const en = {
     "Other devices may reach this listening port. Use 127.0.0.1 or ::1 to keep access on this device.",
   "tunnels.phase.preparing": "Preparing",
   "tunnels.phase.listening": "Listening",
+  "tunnels.reachabilityPending": "Target reachability has yet to be verified by traffic.",
   "tunnels.phase.stopping": "Stopping",
   "tunnels.phase.stopped": "Stopped",
   "tunnels.phase.failed": "Failed",

@@ -46,6 +46,15 @@ export function isLiveForward(snapshot: ForwardSnapshot): boolean {
   return snapshot.phase === "preparing" || snapshot.phase === "listening" || snapshot.phase === "stopping";
 }
 
+export function forwardAwaitingTraffic(snapshot: ForwardSnapshot): boolean {
+  return (
+    snapshot.phase === "listening" &&
+    snapshot.configuration.kind !== "dynamic" &&
+    snapshot.uploadedBytes === "0" &&
+    snapshot.downloadedBytes === "0"
+  );
+}
+
 function merge(current: ForwardSnapshot[], next: ForwardSnapshot): ForwardSnapshot[] {
   const previous = current.find((run) => run.runId === next.runId);
   if (previous && BigInt(previous.revision) >= BigInt(next.revision)) return current;

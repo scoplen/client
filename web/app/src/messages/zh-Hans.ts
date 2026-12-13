@@ -1564,6 +1564,7 @@ export const zhHans: Messages = {
   "tunnels.nonLoopback": "其他设备可能访问此监听端口。如需仅允许本机访问，请使用 127.0.0.1 或 ::1。",
   "tunnels.phase.preparing": "准备中",
   "tunnels.phase.listening": "监听中",
+  "tunnels.reachabilityPending": "目标连通性仍需通过实际流量验证。",
   "tunnels.phase.stopping": "停止中",
   "tunnels.phase.stopped": "已停止",
   "tunnels.phase.failed": "失败",
