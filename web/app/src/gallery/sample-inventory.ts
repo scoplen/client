@@ -202,7 +202,9 @@ function login(
 }
 
 function host(
-  partial: Omit<HostDetails, "username" | "loginCount" | "route" | "restored"> & { restored?: boolean },
+  partial: Omit<HostDetails, "username" | "loginCount" | "route" | "connectionLogins" | "loginMatch" | "restored"> & {
+    restored?: boolean;
+  },
 ): HostDetails {
   const primary = partial.logins.find((l) => l.isDefault) ?? partial.logins[0];
   return {
@@ -211,6 +213,16 @@ function host(
     username: primary?.username ?? null,
     loginCount: partial.logins.length,
     route: primary?.route ?? { kind: "direct" },
+    connectionLogins: [...partial.logins]
+      .sort((a, b) => Number(b === primary) - Number(a === primary))
+      .map((login) => ({
+        id: login.id,
+        name: login.name,
+        username: login.username,
+        routeId: routeIdForLabel(login.route),
+        route: login.route,
+      })),
+    loginMatch: false,
   };
 }
 
@@ -500,11 +512,20 @@ export function sampleInventory(
     });
 
   const matches = (h: HostDetails, query: string) => {
-    if (!query) return true;
+    if (!query) return h;
     const q = query.toLowerCase();
-    return [h.name, h.address, h.username ?? "", ...Object.entries(h.tags).map(([k, v]) => `${k}:${v}`)].some((field) =>
-      field.toLowerCase().includes(q),
+    const logins = h.connectionLogins.filter((login) =>
+      (q.includes("@")
+        ? [`${login.username}@${h.name}:${h.port}`, `${login.username}@${h.address}:${h.port}`]
+        : [login.name ?? "", login.username]
+      ).some((field) => field.toLowerCase().includes(q)),
     );
+    if (logins.length) return { ...h, connectionLogins: logins, loginMatch: true };
+    return [h.name, h.address, ...Object.entries(h.tags).map(([k, v]) => `${k}:${v}`)].some((field) =>
+      field.toLowerCase().includes(q),
+    )
+      ? h
+      : null;
   };
   const inSource = (h: HostDetails, source: HostSource) =>
     source.kind === "all" ||
@@ -582,10 +603,17 @@ export function sampleInventory(
         : wait(
             ok(
               hosts
-                .filter((h) => inSource(h, source) && matches(h, query))
+                .filter((h) => inSource(h, source))
+                .flatMap((h) => matches(h, query) ?? [])
                 .sort((a, b) => Number(b.favorite) - Number(a.favorite) || a.name.localeCompare(b.name)),
             ),
           ),
+    parseQuickConnect: (text) => {
+      const entry = /^(?:ssh\s+(?:-p\s+(\d+)\s+)?)?(?:([\w.-]+)@)?([\w.-]+)$/.exec(text.trim());
+      if (!entry) return wait({ status: "error" as const, error: "invalidAddress" as const });
+      const [, port, username, address] = entry;
+      return wait(ok({ address: address!, username: username ?? null, port: port ? Number(port) : null }));
+    },
     savedOutput: () => wait({ status: "error" as const, error: "unavailable" as const }),
     recentSessions: () =>
       options.failRecentSessions
@@ -949,6 +977,9 @@ export function sampleInventory(
       if (!current) return wait(objectEditFailure("access profile not found"));
       if (current.isDefault) return wait({ status: "error" as const, error: { kind: "defaultProfile" as const } });
       profiles = profiles.filter((profile) => profile.id !== id);
+      hosts = hosts.map((entry) =>
+        entry.id === current.host ? host({ ...entry, logins: entry.logins.filter((login) => login.id !== id) }) : entry,
+      );
       changed();
       return wait(ok(null));
     },

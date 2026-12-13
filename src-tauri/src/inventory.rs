@@ -12,8 +12,9 @@ use scoplen_client_core::inventory::{
     ForwardSummary, GroupError, GroupInput, GroupSummary, HostDetails, HostSource, HostSummary,
     Inventory, NewHost, ObjectEditError, OpenSshExportChoice, OpenSshExportError,
     OpenSshExportPreview, OpenSshExportResult, OpenSshImportChoice, OpenSshImportError,
-    OpenSshImportPreview, OpenSshImportResult, RecentSession, RecentSessionKind,
-    RecentSessionOutcome, ReconnectTarget, RouteInput, RouteSummary, SessionError,
+    OpenSshImportPreview, OpenSshImportResult, QuickConnectError, QuickConnectTarget,
+    RecentSession, RecentSessionKind, RecentSessionOutcome, ReconnectTarget, RouteInput,
+    RouteSummary, SessionError, parse_quick_connect,
 };
 use tauri_specta::Event as _;
 
@@ -125,6 +126,16 @@ pub async fn inventory_hosts(
 ) -> Result<Vec<HostSummary>, Failure> {
     let inventory = facade(&local, &state)?;
     blocking(move || inventory.hosts(source, query)).await
+}
+
+/// Interpret literal quick connection fields without opening or saving a connection.
+#[tauri::command]
+#[specta::specta]
+pub fn inventory_parse_quick_connect(
+    _local: LocalDataState,
+    text: String,
+) -> Result<QuickConnectTarget, QuickConnectError> {
+    parse_quick_connect(&text)
 }
 
 /// Lists the newest live entries in the device-local Recent session history.

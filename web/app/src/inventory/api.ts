@@ -6,7 +6,15 @@
 // returned as typed. Nothing here carries a secret back to the interface.
 
 import { createContext, useContext } from "react";
-import type { Locale, SavedTerminalOutput, SavedOutputError, SessionTarget } from "../ipc/bindings";
+import type {
+  HostConnectionLogin,
+  Locale,
+  QuickConnectError,
+  QuickConnectTarget,
+  SavedTerminalOutput,
+  SavedOutputError,
+  SessionTarget,
+} from "../ipc/bindings";
 
 export type Id = string;
 
@@ -44,6 +52,8 @@ export interface HostSummary {
   loginCount: number;
   /** How the default login connects. */
   route: RouteLabel;
+  connectionLogins: HostConnectionLogin[];
+  loginMatch: boolean;
   favorite: boolean;
   tags: Record<string, string>;
   groups: Id[];
@@ -577,6 +587,7 @@ export interface InventoryApi {
   groups(): Promise<Outcome<GroupSummary[], Failure>>;
   /** Hosts from `source` matching `query` (name, address, username, tags), favorites first, then by name. */
   hosts(source: HostSource, query: string): Promise<Outcome<HostSummary[], Failure>>;
+  parseQuickConnect(text: string): Promise<Outcome<QuickConnectTarget, QuickConnectError>>;
   /** The newest live device-local sessions, newest first. */
   recentSessions(): Promise<Outcome<RecentSession[], Failure>>;
   savedOutput(id: Id): Promise<Outcome<SavedTerminalOutput, SavedOutputError>>;

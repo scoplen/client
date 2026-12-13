@@ -276,6 +276,8 @@ export function makeCommands(__TAURI_INVOKE: typeof import("@tauri-apps/api/core
 	inventoryGroups: () => typedError<GroupSummary[], Failure>(__TAURI_INVOKE("inventory_groups")),
 	/**  Lists hosts from a source, filtered by the optional query. */
 	inventoryHosts: (source: HostSource, query: string) => typedError<HostSummary[], Failure>(__TAURI_INVOKE("inventory_hosts", { source, query })),
+	/**  Interpret literal quick connection fields without opening or saving a connection. */
+	inventoryParseQuickConnect: (text: string) => typedError<QuickConnectTarget, QuickConnectError>(__TAURI_INVOKE("inventory_parse_quick_connect", { text })),
 	/**  Lists the newest live entries in the device-local Recent session history. */
 	inventoryRecentSessions: () => typedError<RecentSession[], Failure>(__TAURI_INVOKE("inventory_recent_sessions")),
 	/**  Records that a real connection owner opened a device-local session. */
@@ -1324,6 +1326,20 @@ export type GroupSummary = {
 	hostCount: number,
 };
 
+/**  The exact saved identity behind a search result. */
+export type HostConnectionLogin = {
+	/**  Access profile identifier. */
+	id: string,
+	/**  Optional user-supplied Login label. */
+	name: string | null,
+	/**  Remote username. */
+	username: string,
+	/**  Route identifier, or none for a direct connection. */
+	routeId: string | null,
+	/**  Display name and kind of the route. */
+	route: RouteLabel,
+};
+
 /**  Details shown beside the host list. */
 export type HostDetails = {
 	/**  Plain-text notes. */
@@ -1391,6 +1407,10 @@ export type HostSummary = {
 	loginCount: number,
 	/**  How its default login connects. */
 	route: RouteLabel,
+	/**  The eligible logins for this row, with the default first when eligible. */
+	connectionLogins: HostConnectionLogin[],
+	/**  The query matched specific logins, so no other login may be suggested. */
+	loginMatch: boolean,
 	/**  Whether it is a favorite. */
 	favorite: boolean,
 	/**  User tags. */
@@ -2550,6 +2570,19 @@ export type Protection =
 "keystoreAndPassphrase" |
 /**  A local passphrase alone, on a platform without a keystore. */
 "passphraseOnly";
+
+/**  Why the quick connection entry could not be parsed. */
+export type QuickConnectError = "invalidAddress" | "invalidUsername" | "invalidPort" | "unsupportedOption" | "extraArguments" | "invalidText";
+
+/**  Literal fields that can populate the existing Add Host form. */
+export type QuickConnectTarget = {
+	/**  DNS name or IP literal. */
+	address: string,
+	/**  Remote user, if supplied. */
+	username: string | null,
+	/**  An explicitly supplied SSH port. */
+	port: number | null,
+};
 
 /**
  *  A redacted entry in the device-local Recent session history.

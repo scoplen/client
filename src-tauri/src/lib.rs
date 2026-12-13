@@ -147,6 +147,7 @@ pub fn ipc() -> Builder<tauri::Wry> {
             inventory::inventory_areas,
             inventory::inventory_groups,
             inventory::inventory_hosts,
+            inventory::inventory_parse_quick_connect,
             inventory::inventory_recent_sessions,
             inventory::session_open,
             inventory::session_close,

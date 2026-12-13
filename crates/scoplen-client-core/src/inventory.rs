@@ -32,6 +32,7 @@ use crate::store::{LocalWrite, NewObject, Store, StoreError};
 use crate::terminal_output::{SavedOutputError, TerminalSnapshot};
 
 mod openssh;
+mod quick_connect;
 pub use openssh::{
     OpenSshExportAuthentication, OpenSshExportChoice, OpenSshExportEntry, OpenSshExportError,
     OpenSshExportPreview, OpenSshExportResult, OpenSshExportSkipReason, OpenSshExportSkipped,
@@ -41,6 +42,7 @@ pub use openssh::{
     OpenSshImportPreview, OpenSshImportResult, OpenSshImportRoute, OpenSshSkipReason,
     OpenSshSkippedHost, OpenSshUnsupportedDirective, generated_open_ssh_include_line,
 };
+pub use quick_connect::{QuickConnectError, QuickConnectTarget, parse_quick_connect};
 
 const UNDO_LIFETIME: Duration = Duration::from_secs(5 * 60);
 const MAX_PRIVATE_KEY_BYTES: u64 = 1024 * 1024;
@@ -165,6 +167,10 @@ pub struct HostSummary {
     pub login_count: u32,
     /// How its default login connects.
     pub route: RouteLabel,
+    /// The eligible logins for this row, with the default first when eligible.
+    pub connection_logins: Vec<HostConnectionLogin>,
+    /// The query matched specific logins, so no other login may be suggested.
+    pub login_match: bool,
     /// Whether it is a favorite.
     pub favorite: bool,
     /// User tags.
@@ -173,6 +179,22 @@ pub struct HostSummary {
     pub groups: Vec<String>,
     /// Whether a later write resurrected it after deletion.
     pub restored: bool,
+}
+
+/// The exact saved identity behind a search result.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct HostConnectionLogin {
+    /// Access profile identifier.
+    pub id: String,
+    /// Optional user-supplied Login label.
+    pub name: Option<String>,
+    /// Remote username.
+    pub username: String,
+    /// Route identifier, or none for a direct connection.
+    pub route_id: Option<String>,
+    /// Display name and kind of the route.
+    pub route: RouteLabel,
 }
 
 /// Details shown beside the host list.
@@ -1987,7 +2009,15 @@ impl Inventory {
         let hosts = self.host_records()?;
         let profiles = self.profiles()?;
         let routes = self.routes()?;
-        let recent = self.recent_hosts(&profiles)?;
+        let recent = if matches!(source, HostSource::Recent) {
+            self.recent_hosts(&profiles)?
+        } else {
+            BTreeSet::new()
+        };
+        let mut profiles_by_host = HashMap::<Uuid, Vec<&AccessProfile>>::new();
+        for profile in &profiles {
+            profiles_by_host.entry(profile.host).or_default().push(profile);
+        }
         let query = query.trim().to_lowercase();
         let group = match &source {
             HostSource::Group { id } => {
@@ -2005,24 +2035,30 @@ impl Inventory {
                 (HostSource::Group { .. }, Some(group)) => host.groups.contains(&group),
                 (HostSource::Group { .. }, None) => false,
             })
-            .filter(|host| {
+            .filter_map(|host| {
+                let profiles = profiles_by_host.get(&host.meta.id).map_or(&[][..], Vec::as_slice);
                 if query.is_empty() {
-                    return true;
+                    return Some(summary(&host, profiles, &routes, &[]));
                 }
-                let profile_text = profiles
+                let name = host.name.to_lowercase();
+                let address = host.address.to_lowercase();
+                let matches = profiles
                     .iter()
-                    .filter(|profile| profile.host == host.meta.id)
-                    .map(|profile| profile.username.to_lowercase())
-                    .collect::<Vec<_>>()
-                    .join(" ");
-                host.name.to_lowercase().contains(&query)
-                    || host.address.to_lowercase().contains(&query)
-                    || profile_text.contains(&query)
+                    .copied()
+                    .filter(|profile| login_matches(profile, &query, &name, &address, host.port))
+                    .collect::<Vec<_>>();
+                (!matches.is_empty()
+                    || name.contains(&query)
+                    || address.contains(&query)
                     || host.tags.iter().any(|(key, value)| {
-                        key.to_lowercase().contains(&query) || value.to_lowercase().contains(&query)
-                    })
+                        let key = key.to_lowercase();
+                        let value = value.to_lowercase();
+                        key.contains(&query)
+                            || value.contains(&query)
+                            || format!("{key}:{value}").contains(&query)
+                    }))
+                .then(|| summary(&host, profiles, &routes, &matches))
             })
-            .map(|host| summary(&host, &profiles, &routes))
             .collect::<Vec<_>>();
         summaries.sort_by(|left, right| {
             right.favorite.cmp(&left.favorite).then_with(|| left.name.cmp(&right.name))
@@ -2345,10 +2381,11 @@ impl Inventory {
         let profiles = self.profiles()?;
         let routes = self.routes()?;
         let credentials = self.credentials()?;
-        let summary = summary(&host, &profiles, &routes);
+        let profiles =
+            profiles.iter().filter(|profile| profile.host == host_uuid).collect::<Vec<_>>();
+        let summary = summary(&host, &profiles, &routes, &[]);
         let mut logins = profiles
             .iter()
-            .filter(|profile| profile.host == host_uuid)
             .map(|profile| LoginSummary {
                 id: id(profile.meta.id),
                 name: profile.name.clone(),
@@ -3175,21 +3212,70 @@ fn forward_summary(forward: &Forward, profiles: &[AccessProfile]) -> ForwardSumm
     }
 }
 
-fn summary(host: &Host, profiles: &[AccessProfile], routes: &[Route]) -> HostSummary {
-    let host_profiles =
-        profiles.iter().filter(|profile| profile.host == host.meta.id).collect::<Vec<_>>();
+fn login_matches(
+    profile: &AccessProfile,
+    query: &str,
+    name: &str,
+    address: &str,
+    port: u16,
+) -> bool {
+    let username = profile.username.to_lowercase();
+    if let Some((user, endpoint)) = query.split_once('@') {
+        let (host, specified_port) = match endpoint.rsplit_once(':') {
+            Some((host, number)) if !host.contains(':') || host.ends_with(']') => {
+                (host, Some(number))
+            }
+            _ => (endpoint, None),
+        };
+        let host = host.trim_start_matches('[').trim_end_matches(']');
+        return (user.is_empty() || username == user)
+            && (name.contains(host) || address.contains(host))
+            && specified_port.is_none_or(|number| number.parse::<u16>() == Ok(port));
+    }
+    username.contains(query)
+        || profile.name.as_ref().is_some_and(|name| name.to_lowercase().contains(query))
+}
+
+fn summary(
+    host: &Host,
+    profiles: &[&AccessProfile],
+    routes: &[Route],
+    matches: &[&AccessProfile],
+) -> HostSummary {
     let default = host
         .default_profile
-        .and_then(|id| host_profiles.iter().find(|profile| profile.meta.id == id).copied())
-        .or_else(|| host_profiles.first().copied());
+        .and_then(|id| profiles.iter().find(|profile| profile.meta.id == id).copied())
+        .or_else(|| profiles.first().copied());
+    let candidates = if matches.is_empty() { profiles } else { matches };
+    let mut connection_logins = candidates
+        .iter()
+        .map(|profile| HostConnectionLogin {
+            id: id(profile.meta.id),
+            name: profile.name.clone(),
+            username: profile.username.clone(),
+            route_id: match profile.route {
+                RouteChoice::Direct => None,
+                RouteChoice::Route(route) => Some(id(route)),
+            },
+            route: route_label(profile, routes),
+        })
+        .collect::<Vec<_>>();
+    if let Some(default) = default {
+        let default_id = id(default.meta.id);
+        if let Some(position) = connection_logins.iter().position(|login| login.id == default_id) {
+            connection_logins[..=position].rotate_right(1);
+        }
+    }
     HostSummary {
         id: id(host.meta.id),
         name: host.name.clone(),
         address: host.address.clone(),
         port: host.port,
         username: default.map(|profile| profile.username.clone()),
-        login_count: host_profiles.len() as u32,
+        login_count: profiles.len() as u32,
         route: default.map_or(RouteLabel::Direct, |profile| route_label(profile, routes)),
+        connection_logins,
+        login_match: !matches.is_empty(),
         favorite: host.favorite,
         tags: host.tags.clone(),
         groups: host.groups.iter().copied().map(id).collect(),
@@ -3537,6 +3623,52 @@ mod tests {
             1
         );
         assert_eq!(inventory.store.list(scoplen_model::ObjectType::CREDENTIAL).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn host_search_projects_matching_logins_before_the_default() {
+        let inventory = inventory();
+        let host = inventory
+            .add_host(NewHost {
+                name: Some("部署主机".into()),
+                address: "api.example".into(),
+                port: Some(2222),
+                username: "root".into(),
+                sign_in: SignIn::KeyboardInteractive,
+            })
+            .unwrap();
+        let create = |name: &str, username: &str| {
+            inventory
+                .create_access_profile(AccessProfileInput {
+                    host: host.summary.id.clone(),
+                    name: Some(name.into()),
+                    username: username.into(),
+                    credential: None,
+                    route: None,
+                    terminal_profile: None,
+                    startup_command: None,
+                    forwards: vec![],
+                    default_profile: false,
+                    agent_forwarding: false,
+                })
+                .unwrap()
+        };
+        let deploy = create("Deployment", "deploy");
+        let automation = create("Deploy backup", "backup");
+        let search = |query: &str| inventory.hosts(HostSource::All, query.into()).unwrap();
+        let ordinary = search("部署");
+        assert!(!ordinary[0].login_match);
+        assert_eq!(ordinary[0].connection_logins[0].username, "root");
+        let exact = search("deploy@api.example:2222");
+        assert!(exact[0].login_match);
+        assert_eq!(exact[0].connection_logins.len(), 1);
+        assert_eq!(exact[0].connection_logins[0].id, deploy.id);
+        assert!(search("deploy@api.example:22").is_empty());
+        let filtered = search("deploy");
+        assert_eq!(filtered[0].connection_logins.len(), 2);
+        assert!(filtered[0].connection_logins.iter().all(|candidate| candidate.username != "root"));
+        inventory.delete_access_profile(deploy.id).unwrap();
+        assert_eq!(search("deploy")[0].connection_logins[0].id, automation.id);
     }
 
     fn generated_host(address: &str) -> NewHost {

@@ -118,6 +118,7 @@ export function createInventoryApi(commands = applicationCommands, profileGenera
       inventoryOutcome(
         (await commands.inventoryHosts(source as IpcHostSource, query)) as Result<IpcHostSummary[], IpcFailure>,
       ),
+    parseQuickConnect: async (text) => outcome(await commands.inventoryParseQuickConnect(text)),
     savedOutput: async (id) => outcome(await commands.sessionSavedOutput(id)),
     recentSessions: async () =>
       inventoryOutcome((await commands.inventoryRecentSessions()) as Result<IpcRecentSession[], IpcFailure>) as Outcome<

@@ -11,7 +11,7 @@ export type Loaded<T> = { state: "loading" } | { state: "ready"; data: T } | { s
  */
 export function useLoad<T>(load: () => Promise<Outcome<T, Failure>>, key: string): Loaded<T> {
   const api = useInventory();
-  const [result, setResult] = useState<Loaded<T>>({ state: "loading" });
+  const [result, setResult] = useState<{ key: string; api: typeof api; value: Loaded<T> }>();
   const [revision, setRevision] = useState(0);
   const latest = useRef(load);
   useEffect(() => {
@@ -25,14 +25,17 @@ export function useLoad<T>(load: () => Promise<Outcome<T, Failure>>, key: string
     latest.current().then(
       (outcome) => {
         if (!current) return;
-        setResult(
-          outcome.status === "ok"
-            ? { state: "ready", data: outcome.data }
-            : { state: "failed", reference: outcome.error.reference },
-        );
+        setResult({
+          key,
+          api,
+          value:
+            outcome.status === "ok"
+              ? { state: "ready", data: outcome.data }
+              : { state: "failed", reference: outcome.error.reference },
+        });
       },
       (error: unknown) => {
-        if (current) setResult({ state: "failed", reference: String(error) });
+        if (current) setResult({ key, api, value: { state: "failed", reference: String(error) } });
       },
     );
     return () => {
@@ -40,5 +43,6 @@ export function useLoad<T>(load: () => Promise<Outcome<T, Failure>>, key: string
     };
   }, [key, revision, api]);
 
-  return result;
+  // Never leave the previous query's targets actionable during this request.
+  return result?.key === key && result.api === api ? result.value : { state: "loading" };
 }
