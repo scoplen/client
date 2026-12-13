@@ -118,6 +118,29 @@ fn cli_opening_reproduction_second_store_invalidates_existing_team_views() {
 }
 
 #[test]
+fn sync_time_migration_preserves_existing_progress_without_inventing_a_success() {
+    let mut conn = Connection::open_in_memory().unwrap();
+    for migration in &MIGRATIONS[..31] {
+        conn.execute_batch(migration).unwrap();
+    }
+    conn.execute(
+        "INSERT INTO personal_sync_progress(vault, cursor, acknowledged) VALUES(zeroblob(16), ?1, ?2)",
+        params![u64::MAX.to_be_bytes().as_slice(), 42_u64.to_be_bytes().as_slice()],
+    )
+    .unwrap();
+    conn.pragma_update(None, "user_version", 31).unwrap();
+    migrate(&mut conn).unwrap();
+    let row: (Vec<u8>, Vec<u8>, Option<i64>) = conn
+        .query_row(
+            "SELECT cursor, acknowledged, last_success_ms FROM personal_sync_progress",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(row, (u64::MAX.to_be_bytes().to_vec(), 42_u64.to_be_bytes().to_vec(), None));
+}
+
+#[test]
 fn registration_dispatch_migration_retains_legacy_prepared_unknown_and_committed_material() {
     for phase in 0..=2 {
         let dir = tempfile::tempdir().unwrap();

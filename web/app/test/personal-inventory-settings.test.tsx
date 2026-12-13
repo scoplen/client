@@ -38,6 +38,7 @@ function fixture({
     backups: backups ? [host] : [],
     recovery: [],
     pending: 0,
+    lastSuccessMs: null,
     appliedCursor: "9007199254740993",
     acknowledgedCursor: "9007199254740992",
   };
@@ -90,10 +91,27 @@ function fixture({
   };
 }
 
+it("shows the last confirmed time in the device locale and keeps cursors in diagnostics", async () => {
+  const f = fixture({ locale: "zh-Hans" });
+  const time = Date.UTC(2026, 11, 14, 8, 5);
+  f.set({ ...f.status(), lastSuccessMs: String(time) });
+  const { container } = render(f.view());
+  await screen.findByText("上次同步成功");
+  expect(container.querySelector("time")?.dateTime).toBe(new Date(time).toISOString());
+  expect(container.querySelector("time")?.textContent).toBe(
+    new Intl.DateTimeFormat("zh-Hans", { dateStyle: "medium", timeStyle: "short" }).format(time),
+  );
+  expect(container.querySelector("details")?.open).toBe(false);
+  await userEvent.click(screen.getByText("同步诊断"));
+  expect(container.querySelector("details")?.open).toBe(true);
+});
+
 it("reads progress locally and requires exact selection, a review, and explicit shared-secret consent", async () => {
   const f = fixture();
   const { container } = render(f.view());
-  expect(await screen.findByText("9007199254740993")).toBeTruthy();
+  expect(await screen.findByText("No sync time recorded yet")).toBeTruthy();
+  await userEvent.click(screen.getByText("Sync diagnostics"));
+  expect(screen.getByText("9007199254740993")).toBeTruthy();
   expect(screen.getByText("9007199254740992")).toBeTruthy();
   expect(f.calls.map((call) => call.command)).toEqual(["personal_inventory_status"]);
   await userEvent.click(screen.getByRole("checkbox", { name: /Shared key/ }));

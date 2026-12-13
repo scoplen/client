@@ -40,7 +40,7 @@ impl PersonalServer {
         }
         progress.applied_cursor = snapshot.cursor;
         progress.downloaded += snapshot.objects.len() as u64;
-        self.ack_inventory(store, context, progress).await?;
+        self.ack_inventory(store, context, progress, true).await?;
         Ok(snapshot.date)
     }
 

@@ -76,6 +76,25 @@ fn adoption_is_explicit_atomic_and_never_replaces_original_copies() {
 }
 
 #[test]
+fn only_a_complete_current_ack_with_an_empty_queue_marks_success() {
+    let (_dir, store, vault) = local();
+    store.adopt_personal_objects(vault, &[]).unwrap();
+    let stamp = || store.personal_inventory_snapshot(vault).unwrap().last_success_ms;
+    assert_eq!(stamp(), None);
+    store.save_personal_acknowledgement(vault, 0, false).unwrap();
+    assert_eq!(stamp(), None);
+    store.save_personal_acknowledgement(vault, 0, true).unwrap();
+    assert!(stamp().is_some());
+    let original = host(&store, "offline");
+    store.adopt_personal_objects(vault, &[original.id]).unwrap();
+    store.conn().execute("UPDATE personal_sync_progress SET last_success_ms=1", []).unwrap();
+    store.save_personal_acknowledgement(vault, 0, true).unwrap();
+    assert_eq!(stamp(), Some(1));
+    assert!(store.save_personal_acknowledgement(vault, 1, true).is_err());
+    assert_eq!(stamp(), Some(1));
+}
+
+#[test]
 fn a_page_merges_offline_edits_and_advances_hlc_and_cursor_atomically() {
     let (_dir, store, vault) = local();
     let original = host(&store, "first");

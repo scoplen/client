@@ -379,6 +379,8 @@ Show counts, destination and exclusions. Dependency selection invalidates
 prior secret consent. Host trust is opt-in for each fingerprint. A completed
 copy means the encrypted local commit succeeded. Only the sync engine can
 confirm remote delivery. Keep the copy action available under Account.
+Show the last confirmed sync time and pending count first. Keep the vault
+identifier and protocol positions inside the collapsed sync diagnostics.
 
 Settings → Account reads saved public status without network access.
 Local opens the same sign-in form for individuals and team members. The

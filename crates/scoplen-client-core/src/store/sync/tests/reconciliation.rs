@@ -11,7 +11,7 @@ fn apply(store: &Store, vault: Uuid, objects: &[Object]) {
         .map(|(i, object)| RemoteObject { object: object.clone(), seq: i as u64 + 1 })
         .collect::<Vec<_>>();
     store.apply_personal_page(vault, 0, objects.len() as u64, &objects).unwrap();
-    store.save_personal_acknowledgement(vault, objects.len() as u64).unwrap();
+    store.save_personal_acknowledgement(vault, objects.len() as u64, true).unwrap();
 }
 
 #[test]

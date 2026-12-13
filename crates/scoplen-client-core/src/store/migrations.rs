@@ -1019,4 +1019,9 @@ pub(crate) const MIGRATIONS: &[&str] = &[
         OR NEW.dispatch_generation!=OLD.dispatch_generation+1)
     BEGIN SELECT RAISE(ABORT,'Registration setup can change only with a new dispatch'); END;
     "#,
+    // 32: local observation of the last complete, confirmed sync. Older rows have no evidence.
+    r#"
+    ALTER TABLE personal_sync_progress ADD COLUMN last_success_ms INTEGER
+        CHECK (last_success_ms IS NULL OR last_success_ms BETWEEN 1 AND 8640000000000000);
+    "#,
 ];

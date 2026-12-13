@@ -2383,6 +2383,8 @@ export type PersonalInventoryStatus = {
 	recovery: PersonalInventoryRecoveryCopy[],
 	/**  Number of dirty objects, including deletions. */
 	pending: number,
+	/**  Local time of the last complete, acknowledged sync in Unix milliseconds. */
+	lastSuccessMs: string | null,
 	/**  Applied sequence as decimal text, avoiding JavaScript integer truncation. */
 	appliedCursor: string,
 	/**  Confirmed acknowledgement as decimal text. */

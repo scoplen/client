@@ -633,6 +633,10 @@ Unknown object types and fields retain their K-1 representation.
 Only after the page is durable does the client acknowledge its applied cursor. A larger server
 ack maximum cannot move either local cursor. An uncertain acknowledgement retains the applied
 cursor and earlier confirmed ack; the next cycle rechecks the feed before acknowledging.
+Local migration 32 adds a nullable per-vault success time. Record the device
+clock at a verified final acknowledgement only when the cursor is current
+and the outbox is empty in that transaction. Preserve the previous time on
+partial pages, failed requests and local edits. No earlier sync time is inferred.
 The complete response budget is 9 MiB, individual envelopes at most 1 MiB, change pages at most
 eight objects, and writes at most eight objects / 4 MiB further limited by session announcements.
 Each cycle bounds pages, batches and conflict retries. `more` reports a safe continuation point.

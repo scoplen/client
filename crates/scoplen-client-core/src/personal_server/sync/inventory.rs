@@ -309,7 +309,7 @@ impl PersonalServer {
             }
             progress.applied_cursor = page.next_cursor;
             progress.downloaded += objects.len() as u64;
-            self.ack_inventory(store, context, progress).await?;
+            self.ack_inventory(store, context, progress, !page.more).await?;
             if !page.more {
                 // A Date is needed only when a queued object is about to be written.
                 return Ok(Some(response.date.unwrap_or((UNIX_EPOCH, Instant::now()))));
@@ -323,6 +323,7 @@ impl PersonalServer {
         store: &Store,
         context: &SyncContext,
         progress: &mut PersonalInventoryProgress,
+        final_page: bool,
     ) -> Result<(), PersonalSyncError> {
         // Acknowledging a larger value reported by the server never advances our cursor.
         let request = SyncAckRequest { cursor: progress.applied_cursor };
@@ -355,7 +356,11 @@ impl PersonalServer {
             .map_err(|_| PersonalSyncError::AcknowledgementUnknown)?;
         let _active = context.active()?;
         store
-            .save_personal_acknowledgement(context.identity.personal_vault_id, request.cursor)
+            .save_personal_acknowledgement(
+                context.identity.personal_vault_id,
+                request.cursor,
+                final_page,
+            )
             .map_err(|_| PersonalSyncError::AcknowledgementUnknown)?;
         progress.acknowledged_cursor = store
             .personal_acknowledged_cursor(context.identity.personal_vault_id)

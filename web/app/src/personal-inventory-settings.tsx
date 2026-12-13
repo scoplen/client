@@ -30,7 +30,7 @@ export function PersonalInventorySettings({
   onBusyChange: (busy: boolean) => void;
 }) {
   const commands = useProfileCommands();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [status, setStatus] = useState<PersonalInventoryStatus | null>(null);
   const [failed, setFailed] = useState<PersonalInventoryError | null>(null);
   const [busy, setBusy] = useState(false);
@@ -174,16 +174,33 @@ export function PersonalInventorySettings({
       {status ? (
         <>
           <dl className="mt-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
+            <dt className="text-muted-foreground">{t("settings.personal.inventory.lastSync")}</dt>
+            <dd className="m-0 break-words">
+              {status.lastSuccessMs ? (
+                <time dateTime={new Date(Number(status.lastSuccessMs)).toISOString()}>
+                  {new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(
+                    Number(status.lastSuccessMs),
+                  )}
+                </time>
+              ) : (
+                t("settings.personal.inventory.notRecorded")
+              )}
+            </dd>
             <dt className="text-muted-foreground">{t("settings.personal.inventory.pending")}</dt>
             <dd className="m-0">{status.pending}</dd>
-            <dt className="text-muted-foreground">{t("settings.personal.inventory.applied")}</dt>
-            <dd className="m-0 break-all">{status.appliedCursor}</dd>
-            <dt className="text-muted-foreground">{t("settings.personal.inventory.acknowledged")}</dt>
-            <dd className="m-0 break-all">{status.acknowledgedCursor}</dd>
           </dl>
-          <p className="mt-2 break-all text-xs text-muted-foreground">
-            {t("settings.personal.inventory.vault", { id: status.vaultId })}
-          </p>
+          <details className="mt-3 text-xs text-muted-foreground">
+            <summary className="cursor-pointer hover:text-foreground">
+              {t("settings.personal.inventory.diagnostics")}
+            </summary>
+            <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5">
+              <dt>{t("settings.personal.inventory.applied")}</dt>
+              <dd className="m-0 break-all">{status.appliedCursor}</dd>
+              <dt>{t("settings.personal.inventory.acknowledged")}</dt>
+              <dd className="m-0 break-all">{status.acknowledgedCursor}</dd>
+            </dl>
+            <p className="mt-2 break-all">{t("settings.personal.inventory.vault", { id: status.vaultId })}</p>
+          </details>
           <div className="mt-4 flex flex-wrap gap-3">
             <Button variant="primary" disabled={blocked || !authenticated} onClick={() => sync(null)}>
               {t("settings.personal.inventory.sync")}

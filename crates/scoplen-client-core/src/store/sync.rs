@@ -30,6 +30,7 @@ pub(crate) struct InventorySnapshot {
     pub pending: u32,
     pub applied: u64,
     pub acknowledged: u64,
+    pub last_success_ms: Option<i64>,
 }
 
 impl Store {
@@ -146,14 +147,16 @@ impl Store {
             .collect::<Result<Vec<_>, _>>()?;
         let progress = conn
             .query_row(
-                "SELECT cursor, acknowledged FROM personal_sync_progress WHERE vault = ?1",
+                "SELECT cursor, acknowledged, last_success_ms FROM personal_sync_progress WHERE vault = ?1",
                 params![vault.as_bytes().as_slice()],
-                |row| Ok((row.get::<_, Vec<u8>>(0)?, row.get::<_, Vec<u8>>(1)?)),
+                |row| Ok((row.get::<_, Vec<u8>>(0)?, row.get::<_, Vec<u8>>(1)?, row.get(2)?)),
             )
             .optional()?;
-        let (applied, acknowledged) = match progress {
-            Some((applied, acknowledged)) => (sequence(&applied)?, sequence(&acknowledged)?),
-            None => (0, 0),
+        let (applied, acknowledged, last_success_ms) = match progress {
+            Some((applied, acknowledged, time)) => {
+                (sequence(&applied)?, sequence(&acknowledged)?, time)
+            }
+            None => (0, 0, None),
         };
         Ok(InventorySnapshot {
             pending: objects.iter().filter(|(_, _, dirty)| *dirty).count() as u32,
@@ -162,6 +165,7 @@ impl Store {
             recovery: reconciliation::read_recovery_copies(&conn, vault)?,
             applied,
             acknowledged,
+            last_success_ms,
         })
     }
 
@@ -197,6 +201,7 @@ impl Store {
         &self,
         vault: Uuid,
         requested: u64,
+        final_page: bool,
     ) -> Result<(), StoreError> {
         let mut conn = self.conn();
         conn.pragma_update(None, "synchronous", "FULL")?;
@@ -204,9 +209,23 @@ impl Store {
         if cursor(&tx, vault)? < requested {
             return Err(StoreError::SyncChanged);
         }
+        // Intermediate pages, stale replies and a concurrent local edit cannot establish
+        // a fully synchronized checkpoint. A bad device clock must not lose a valid ack.
+        let now = scoplen_model::system_time_millis()
+            .ok()
+            .and_then(|ms| i64::try_from(ms).ok())
+            .filter(|ms| (1..=8_640_000_000_000_000).contains(ms));
         tx.execute(
-            "UPDATE personal_sync_progress SET acknowledged = max(acknowledged, ?2) WHERE vault = ?1",
-            params![vault.as_bytes().as_slice(), requested.to_be_bytes().as_slice()],
+            "UPDATE personal_sync_progress SET acknowledged = max(acknowledged, ?2),
+             last_success_ms = CASE WHEN ?3 AND cursor = ?2 AND ?4 IS NOT NULL
+                 AND NOT EXISTS (SELECT 1 FROM personal_sync_objects WHERE vault = ?1 AND dirty = 1)
+                 THEN ?4 ELSE last_success_ms END WHERE vault = ?1",
+            params![
+                vault.as_bytes().as_slice(),
+                requested.to_be_bytes().as_slice(),
+                final_page,
+                now
+            ],
         )?;
         tx.commit()?;
         Ok(())

@@ -86,6 +86,8 @@ pub struct PersonalInventoryStatus {
     pub recovery: Vec<PersonalInventoryRecoveryCopy>,
     /// Number of dirty objects, including deletions.
     pub pending: u32,
+    /// Local time of the last complete, acknowledged sync in Unix milliseconds.
+    pub last_success_ms: Option<String>,
     /// Applied sequence as decimal text, avoiding JavaScript integer truncation.
     pub applied_cursor: String,
     /// Confirmed acknowledgement as decimal text.
@@ -254,6 +256,7 @@ impl PersonalInventorySettings {
                 })
                 .collect(),
             pending: snapshot.pending,
+            last_success_ms: snapshot.last_success_ms.map(|ms| ms.to_string()),
             applied_cursor: snapshot.applied.to_string(),
             acknowledged_cursor: snapshot.acknowledged.to_string(),
         })

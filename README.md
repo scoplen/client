@@ -944,6 +944,8 @@ device pairing have been retired. An unfinished old setup is preserved as retain
    authorize selected encrypted secrets or keep the data local. You can
    return to **Settings → Account → Sync data from Local…** later. Only the
    account copy syncs. Offline changes wait for the server.
+   Settings shows the last successful sync on this device and the number of
+   pending changes. Older profiles show no recorded time until the next full sync.
 5. Repeat the browser connection on the second computer and sign in to the
    same workspace. Check that a saved host appears and that renaming it
    updates the first computer after it reconnects.

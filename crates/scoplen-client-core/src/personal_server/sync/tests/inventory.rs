@@ -401,6 +401,7 @@ async fn settings_facade_reviews_exact_ids_redacts_secrets_and_restores_offline(
     assert_eq!(status.backups.len(), 4);
     assert_eq!(status.applied_cursor, "11");
     assert_eq!(status.acknowledged_cursor, "11");
+    assert!(status.last_success_ms.is_some());
     assert!(status.objects.iter().all(|object| object.personal));
     store
         .write(LocalWrite {
