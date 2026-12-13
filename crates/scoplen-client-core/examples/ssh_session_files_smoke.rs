@@ -145,6 +145,30 @@ async fn exercise_comparison(
     first: &str,
     second: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    let preview = manager
+        .preview_file("left", first, &Uuid::now_v7().to_string(), b"./project/config.toml".to_vec())
+        .await
+        .map_err(|issue| format!("Home preview failed: {issue:?}"))?;
+    let resolved = preview.comparison_path.ok_or("Home path was not resolved")?;
+    assert!(resolved.starts_with(b"/") && resolved.ends_with(b"/project/config.toml"));
+    let bookends = manager
+        .compare_files(
+            store,
+            FileComparisonPeer { session_id: "left".into(), transport_id: first.into() },
+            FileComparisonPeer { session_id: "right".into(), transport_id: second.into() },
+            &Uuid::now_v7().to_string(),
+            resolved,
+        )
+        .await
+        .map_err(|issue| format!("Home comparison failed: {issue:?}"))?;
+    assert_eq!(bookends.differences, 2);
+    assert_eq!(
+        bookends.blocks.iter().filter(|b| b.changed).map(|b| b.left_start).collect::<Vec<_>>(),
+        [1, 500]
+    );
+    println!(
+        "Home preview resolved on the source. Changes at lines 1 and 500 verified on the same absolute path."
+    );
     let compare = |name: &str| {
         let guess = |session_id: &str, transport: &str| FileComparisonPeer {
             session_id: session_id.into(),

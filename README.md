@@ -1438,7 +1438,9 @@ fresh successful connection after failures.
 runner and checks the complete saved-key path through the real Microsoft agent,
 using a disposable loopback Rust SSH protocol peer. That peer does not establish
 Windows OpenSSH-server interoperability. Each fixture cleans up its own resources.
-`scripts/test-ssh-session-files.ps1` runs a connected terminal and Files operations
+`scripts/test-ssh-session-files.ps1` first compares files on two disposable
+OpenSSH servers. Run it with `-CompareOnly` to stop after those checks.
+The full script then runs a connected terminal and Files operations
 against a disposable OpenSSH server. It checks directory browsing, binary
 transfer progress and finalization, including a failed local save after all bytes
 arrive, on the same authenticated connection, plus folder creation, file rename

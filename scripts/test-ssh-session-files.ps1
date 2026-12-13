@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
+param([switch]$CompareOnly)
+
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 $scratchRoot = [System.IO.Path]::GetFullPath([System.IO.Path]::GetTempPath()).TrimEnd('\', '/')
@@ -10,36 +12,18 @@ $completed = $false
 function Check-LastExit([string]$description) {
     if ($LASTEXITCODE -ne 0) { throw "$description failed (exit $LASTEXITCODE)" }
 }
-function Test-OwnedContainer {
-    $owner = & docker inspect --format '{{ index .Config.Labels "com.scoplen.session-files-check" }}' $container 2>$null
+function Test-OwnedContainer([string]$name) {
+    $owner = & docker inspect --format '{{ index .Config.Labels "com.scoplen.session-files-check" }}' $name 2>$null
     if ($LASTEXITCODE -ne 0) { return $false }
     if ($owner -ne $runId) { throw 'Refusing to change a container with another fixture owner' }
     return $true
 }
-try {
-    New-Item -ItemType Directory -Path $scratch | Out-Null
-    if (-not $IsWindows) {
-        [IO.File]::SetUnixFileMode($scratch, [IO.UnixFileMode]::UserRead -bor [IO.UnixFileMode]::UserWrite -bor [IO.UnixFileMode]::UserExecute)
-    }
-    Write-Output "Private OpenSSH fixture: $scratch"
-    $password = 'disposable-fixture-' + [guid]::NewGuid().ToString('N')
-    $passwordFile = Join-Path $scratch 'password'
-    Set-Content -LiteralPath $passwordFile -Value $password -NoNewline -Encoding utf8
-    & cargo build --locked -p scoplen-client-core --example ssh_session_files_smoke *> (Join-Path $scratch 'build.log')
-    if ($LASTEXITCODE -ne 0) {
-        Get-Content -LiteralPath (Join-Path $scratch 'build.log') -Tail 35
-        throw 'build file-session fixture failed'
-    }
-    $suffix = if ($IsWindows) { '.exe' } else { '' }
-    $metadata = & cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json
-    Check-LastExit 'read managed Cargo target directory'
-    $targetRoot = $metadata.target_directory
-    $smoke = Join-Path $targetRoot "debug/examples/ssh_session_files_smoke$suffix"
-    & docker run -d --name $container --label "com.scoplen.session-files-check=$runId" -p '127.0.0.1::2222' `
+function Start-OpenSshFixture([string]$name) {
+    & docker run -d --name $name --label "com.scoplen.session-files-check=$runId" -p '127.0.0.1::2222' `
         -e 'USER_NAME=smoke' -e "USER_PASSWORD=$password" -e 'PASSWORD_ACCESS=true' `
         'linuxserver/openssh-server@sha256:46f115de7c251558297e7e87566fc3fc08544b63e55502b5cf294454db5d29d1' | Out-Null
     Check-LastExit 'start isolated OpenSSH fixture'
-    $binding = & docker port $container '2222/tcp'
+    $binding = & docker port $name '2222/tcp'
     Check-LastExit 'read OpenSSH port'
     if ($binding -notmatch '^127\.0\.0\.1:(\d+)$') { throw "Unexpected OpenSSH binding: $binding" }
     $port = [int]$Matches[1]
@@ -61,6 +45,68 @@ try {
         Start-Sleep -Milliseconds 500
     }
     if (-not $ready) { throw 'OpenSSH fixture did not become ready' }
+    return $port
+}
+try {
+    New-Item -ItemType Directory -Path $scratch | Out-Null
+    if (-not $IsWindows) {
+        [IO.File]::SetUnixFileMode($scratch, [IO.UnixFileMode]::UserRead -bor [IO.UnixFileMode]::UserWrite -bor [IO.UnixFileMode]::UserExecute)
+    }
+    Write-Output "Private OpenSSH fixture: $scratch"
+    $password = 'disposable-fixture-' + [guid]::NewGuid().ToString('N')
+    $passwordFile = Join-Path $scratch 'password'
+    Set-Content -LiteralPath $passwordFile -Value $password -NoNewline -Encoding utf8
+    & cargo build --locked -p scoplen-client-core --example ssh_session_files_smoke *> (Join-Path $scratch 'build.log')
+    if ($LASTEXITCODE -ne 0) {
+        Get-Content -LiteralPath (Join-Path $scratch 'build.log') -Tail 35
+        throw 'build file-session fixture failed'
+    }
+    $suffix = if ($IsWindows) { '.exe' } else { '' }
+    $metadata = & cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json
+    Check-LastExit 'read managed Cargo target directory'
+    $targetRoot = $metadata.target_directory
+    $smoke = Join-Path $targetRoot "debug/examples/ssh_session_files_smoke$suffix"
+    $port = Start-OpenSshFixture $container
+    $peer = "$container-peer"
+    try {
+        $peerPort = Start-OpenSshFixture $peer
+        if ($port -eq $peerPort) { throw 'Two distinct OpenSSH ports are required' }
+        $seed = @'
+set -eu
+umask 022
+home=$(getent passwd smoke | cut -d: -f6)
+test -n "$home"
+mkdir -p "$home/project"
+awk -v marker="$1" 'BEGIN {for(i=1;i<=500;i++) print (i==1 || i==500) ? "value=" marker : "line=" i}' > "$home/project/config.toml"
+printf 'retries = 1\ntimeout_ms = %s\n[pool]\n' "$1" > /tmp/scoplen-comparison-changed
+: > /tmp/scoplen-comparison-empty
+if test "$1" = 250; then
+    : > /tmp/scoplen-comparison-missing
+else
+    test ! -e /tmp/scoplen-comparison-missing
+fi
+'@
+        & docker exec $container sh -c $seed seed 250
+        Check-LastExit 'prepare left comparison files'
+        & docker exec $peer sh -c $seed seed 2500
+        Check-LastExit 'prepare right comparison files'
+        & $smoke '127.0.0.1' $port $passwordFile '--compare' $peerPort 2>&1 | Tee-Object -FilePath (Join-Path $scratch 'compare.log')
+        Check-LastExit 'real two-host OpenSSH file comparison'
+    } catch {
+        if (Test-OwnedContainer $peer) {
+            & docker logs $peer *> (Join-Path $scratch 'peer.log')
+        }
+        throw
+    } finally {
+        if (Test-OwnedContainer $peer) {
+            & docker rm -f -v $peer 2>$null | Out-Null
+            Check-LastExit 'remove owned comparison peer'
+        }
+    }
+    if ($CompareOnly) {
+        $completed = $true
+        return
+    }
     $captureSftp = @'
 set -eu
 test -x /usr/lib/ssh/sftp-server
@@ -177,7 +223,7 @@ done
     Write-Output $withheld
     $completed = $true
 } catch {
-    if (Test-OwnedContainer) {
+    if (Test-OwnedContainer $container) {
         & docker logs $container *> (Join-Path $scratch 'container.log')
         & docker exec $container cat /tmp/scoplen-files-sftp.log *> (Join-Path $scratch 'sftp.log')
         & docker exec $container cat /tmp/scoplen-sync-withheld *> (Join-Path $scratch 'mkdir-acknowledgement.log')
@@ -188,7 +234,7 @@ done
     throw
 } finally {
     if ($completed) {
-        if (Test-OwnedContainer) {
+        if (Test-OwnedContainer $container) {
             & docker rm -f -v $container 2>$null | Out-Null
             Check-LastExit 'remove owned successful OpenSSH fixture'
         }
@@ -199,6 +245,10 @@ done
             }
             Remove-Item -LiteralPath $resolvedScratch -Recurse -Force
         }
-        Write-Output 'OpenSSH Files acceptance passed; owned successful fixture removed'
+        if ($CompareOnly) {
+            Write-Output 'Two-host OpenSSH file comparison passed; owned fixtures removed'
+        } else {
+            Write-Output 'OpenSSH Files acceptance passed; owned fixtures removed'
+        }
     }
 }

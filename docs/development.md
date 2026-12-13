@@ -846,11 +846,21 @@ files, inode identity, or physical-platform UI acceptance.
 
 ## Two-host file comparison checks
 
+Run `pwsh -NoProfile -File scripts/test-ssh-session-files.ps1 -CompareOnly`
+to run the comparison checks with two disposable OpenSSH containers. The ordinary
+Files CI job includes these checks. Each terminal uses the login revision returned
+by inventory. The source preview resolves `./project/config.toml` over SFTP and
+both transports read that absolute path. Lines 1 and 500 must both appear as
+changes. No additional connection is needed for the preview or comparison.
+
 Run `cargo test --locked -p scoplen-client-core --lib file_compare` for alignment,
 current-profile admission and complete-read checks. The OpenSSH example also accepts
 `--compare <second-port>` after its ordinary host, port and password-file arguments.
 Use two separate disposable servers for the same test hostname on different loopback
 ports. Both servers need the `smoke` account and `/tmp/scoplen-comparison-empty`.
+For manual setup, create a readable 500-line `project/config.toml` under the
+source login's Home and at that same absolute path on the peer. Make just the
+first and last lines different, with distinct numbered lines in between.
 Put `retries = 1`, `timeout_ms = 250` (2500 on the second server), and `[pool]` on
 successive lines of `/tmp/scoplen-comparison-changed`, each with a newline. Create
 `/tmp/scoplen-comparison-missing` on the first server only. The example connects
