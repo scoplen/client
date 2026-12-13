@@ -88,7 +88,9 @@ close a caller-owned sink on disconnect; call `closeSink()` or
 scrollback. `copySelection`, `copyAll`, and `paste` use the browser clipboard
 by default or an injected `terminal.clipboard` implementation. Clipboard
 permission or availability failures emit a `TerminalError` with code
-`clipboard` and return `false`.
+`clipboard` and return `false`. A late copy error still returns `false`
+but does not display an error in a replacement session.
+
 
 With the renderer available, `paste()` uses xterm's active bracketed-paste mode
 and normalizes line endings before sending one bounded input frame. The input
@@ -96,8 +98,19 @@ byte limit includes any bracketed-paste delimiters. Its promise waits for the
 primary sink write and returns `false` if that write fails or its queue is full;
 the existing input error is reported once.
 
-A clipboard read belongs to the renderer lifecycle, input sink assignment, and
-broadcast targets that requested it. Replacing or removing either sink, changing
+`pasteByteLength(text)` measures the current UTF-8 input frame without reading
+the clipboard or sending anything. A host can compare it to `maxInputBytes`
+while editing and again on approval, since the remote program can toggle
+bracketed paste. The actual write still enforces the byte limit. Empty text
+from the clipboard or the review returns `false` and sends no delimiters.
+
+A host can set `reviewPaste` for browser paste events and `paste()`. Return the
+reviewed text to send, or `null` to cancel. Replacing the callback or the
+clipboard provider invalidates pending reads and reviews, even if the original
+object is later reinstated.
+
+A clipboard read belongs to its renderer, source subscription, input sink and
+broadcast targets. Replacing the source or either sink, changing
 broadcast mode, disconnecting, disposing, entering read-only mode, or restoring
 offline output invalidates a pending read. Late text and errors are discarded
 without affecting a newer connection. Assigning the same sinks or broadcast mode

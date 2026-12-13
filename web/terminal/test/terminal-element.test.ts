@@ -92,6 +92,72 @@ describe("ScoplenTerminalElement", () => {
     expect(cancellations).toBe(2);
   });
 
+  it.each(["source", "policy", "clipboard"])("discards a clipboard response after a %s round trip", async (change) => {
+    const sink = vi.fn();
+    const source = { subscribe: vi.fn() };
+    const element = mount({ sink, source });
+    const clipboard = { readText: async () => "old" };
+    const review = vi.fn((text: string) => text);
+    element.clipboard = clipboard;
+    element.reviewPaste = review;
+    const pending = element.paste();
+    if (change === "source") {
+      element.source = null;
+      element.source = source;
+    } else if (change === "policy") {
+      element.reviewPaste = null;
+      element.reviewPaste = review;
+    } else {
+      element.clipboard = null;
+      element.clipboard = clipboard;
+    }
+    expect(await pending).toBe(false);
+    expect(review).not.toHaveBeenCalled();
+    expect(sink).not.toHaveBeenCalled();
+    const current = element.paste();
+    element.reviewPaste = review;
+    element.clipboard = clipboard;
+    expect(await current).toBe(true);
+    expect(sink).toHaveBeenCalledOnce();
+  });
+
+  it("discards a pending review after switching away and back to the same review policy", async () => {
+    const sink = vi.fn();
+    const element = mount({ sink });
+    const review = async (text: string) => text;
+    element.reviewPaste = review;
+    const pending = element.paste("old");
+    element.reviewPaste = null;
+    element.reviewPaste = review;
+    expect(await pending).toBe(false);
+    expect(sink).not.toHaveBeenCalled();
+  });
+
+  it.each(["source", "sink", "clipboard", "disconnect"])(
+    "ignores late copy errors after a %s change",
+    async (change) => {
+      const element = mount();
+      const errors = vi.fn();
+      element.addEventListener("terminal-error", errors);
+      const clipboard = { writeText: async () => Promise.reject(new Error("access denied")) };
+      element.clipboard = clipboard;
+      const old = element.copyAll();
+      if (change === "source") element.source = { subscribe: vi.fn() };
+      if (change === "sink") element.sink = vi.fn<(bytes: TerminalBytes) => void>();
+      if (change === "clipboard") {
+        element.clipboard = null;
+        element.clipboard = clipboard;
+      }
+      if (change === "disconnect") element.remove();
+      expect(await old).toBe(false);
+      expect(errors).not.toHaveBeenCalled();
+      if (change !== "disconnect") {
+        expect(await element.copyAll()).toBe(false);
+        expect(errors).toHaveBeenCalledOnce();
+      }
+    },
+  );
+
   it("serializes sink writes and rejects input when the pending bound is full", async () => {
     const writes: number[][] = [];
     const resolvers: Array<() => void> = [];

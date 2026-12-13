@@ -32,6 +32,8 @@ export { DEFAULT_MAX_OUTPUT_BYTES };
 export const DEFAULT_MAX_INPUT_BYTES = 64 * 1024;
 export const DEFAULT_MAX_PENDING_WRITES = 32;
 
+type PasteReview = (text: string) => string | null | Promise<string | null>;
+
 const APPLICATION_KEYPAD = new Map([
   ["NumpadEnter", "M"],
   ["NumpadMultiply", "j"],
@@ -184,6 +186,7 @@ export class ScoplenTerminalElement extends HTMLElementBase {
   private _sink: TerminalSink | null = null;
   private _broadcastSink: TerminalSink | null = null;
   private _clipboard: TerminalClipboard | null = null;
+  private _reviewPaste: PasteReview | null = null;
   private _profile: TerminalProfile = profileWithDefaults({});
   private _maxOutputBytes = DEFAULT_MAX_OUTPUT_BYTES;
   private _maxInputBytes = DEFAULT_MAX_INPUT_BYTES;
@@ -212,6 +215,9 @@ export class ScoplenTerminalElement extends HTMLElementBase {
   private pasteWrite: { promise: Promise<void> } | null = null;
   private pendingWrites = 0;
   private lifecycleGeneration = 0;
+  private sourceGeneration = 0;
+  private clipboardGeneration = 0;
+  private reviewGeneration = 0;
   private sinkGeneration = 0;
   private broadcastGeneration = 0;
   private connected = false;
@@ -332,6 +338,8 @@ export class ScoplenTerminalElement extends HTMLElementBase {
 
   set source(source: TerminalSource | null) {
     if (this.restoring && source) throw new TerminalError("snapshot", "wait for restoration before attaching a source");
+    if (!source && !this._source) return;
+    this.sourceGeneration += 1;
     this._source = source;
     if (this.connected) {
       this.attachSource();
@@ -368,7 +376,20 @@ export class ScoplenTerminalElement extends HTMLElementBase {
   }
 
   set clipboard(value: TerminalClipboard | null) {
+    if (this._clipboard === value) return;
+    this.clipboardGeneration += 1;
     this._clipboard = value;
+  }
+
+  /** An optional host policy shared by clipboard and native paste events. */
+  get reviewPaste() {
+    return this._reviewPaste;
+  }
+
+  set reviewPaste(value: PasteReview | null) {
+    if (this._reviewPaste === value) return;
+    this.reviewGeneration += 1;
+    this._reviewPaste = value;
   }
 
   get profile(): TerminalProfile {
@@ -427,6 +448,7 @@ export class ScoplenTerminalElement extends HTMLElementBase {
     this.tabIndex = 0;
     if (!this.listenersAttached) {
       this.addEventListener("keydown", this.onKeyDown);
+      this.addEventListener("paste", this.onPaste, true);
       this.addEventListener("compositionstart", this.onCompositionStart);
       this.addEventListener("compositionupdate", this.onCompositionUpdate);
       this.addEventListener("compositionend", this.onCompositionEnd);
@@ -609,11 +631,24 @@ export class ScoplenTerminalElement extends HTMLElementBase {
     return this.writeClipboard(new TextDecoder().decode(this.outputBytes));
   }
 
-  async paste(): Promise<boolean> {
+  /** UTF-8 frame size for a paste in the current mode, without sending input. */
+  pasteByteLength(text: string): number {
+    if (!text) return 0;
+    if (!this.terminal) return toBinary(text).byteLength;
+    // CRLF becomes one byte. The two bracketed-paste delimiters are six bytes each.
+    const bytes = toBinary(text.replaceAll("\r\n", "\r")).byteLength;
+    return this.terminal.modes.bracketedPasteMode ? bytes + 12 : bytes;
+  }
+
+  async paste(textFromEvent?: string): Promise<boolean> {
     const generation = this.lifecycleGeneration;
+    const source = this.sourceGeneration;
+    const provider = this.clipboardGeneration;
+    const policy = this.reviewGeneration;
     const sinkGeneration = this.sinkGeneration;
     const broadcastGeneration = this.broadcastGeneration;
     const terminal = this.terminal;
+    const review = this.reviewPaste;
     const isInputCurrent = () =>
       this.connected &&
       generation === this.lifecycleGeneration &&
@@ -621,17 +656,30 @@ export class ScoplenTerminalElement extends HTMLElementBase {
       terminal === this.terminal &&
       !this._readOnly &&
       !this.restoring;
-    const isCurrent = () => isInputCurrent() && broadcastGeneration === this.broadcastGeneration;
+    const isCurrent = () =>
+      isInputCurrent() &&
+      source === this.sourceGeneration &&
+      broadcastGeneration === this.broadcastGeneration &&
+      provider === this.clipboardGeneration &&
+      policy === this.reviewGeneration;
     if (!isCurrent()) return false;
     const clipboard = this._clipboard ?? (typeof navigator !== "undefined" ? navigator.clipboard : undefined);
-    if (!clipboard?.readText) {
-      this.reportError(new TerminalError("clipboard", "clipboard read is unavailable"));
-      return false;
-    }
     let dispatched = false;
     try {
-      const text = await clipboard.readText();
-      if (!isCurrent()) return false;
+      let text = textFromEvent;
+      if (text === undefined) {
+        if (!clipboard?.readText) {
+          this.reportError(new TerminalError("clipboard", "clipboard read is unavailable"));
+          return false;
+        }
+        text = await clipboard.readText();
+      }
+      if (!isCurrent() || !text) return false;
+      if (review) {
+        const reviewed = await review(text);
+        if (!reviewed || !isCurrent()) return false;
+        text = reviewed;
+      }
       if (terminal) {
         // xterm emits paste input synchronously; retain its bounded sink result for this call.
         const write = { promise: Promise.resolve() };
@@ -973,6 +1021,10 @@ export class ScoplenTerminalElement extends HTMLElementBase {
   }
 
   private async writeClipboard(text: string): Promise<boolean> {
+    const lifecycle = this.lifecycleGeneration;
+    const source = this.sourceGeneration;
+    const sink = this.sinkGeneration;
+    const provider = this.clipboardGeneration;
     const clipboard = this._clipboard ?? (typeof navigator !== "undefined" ? navigator.clipboard : undefined);
     if (!clipboard?.writeText) {
       this.reportError(new TerminalError("clipboard", "clipboard write is unavailable"));
@@ -982,7 +1034,13 @@ export class ScoplenTerminalElement extends HTMLElementBase {
       await clipboard.writeText(text);
       return true;
     } catch (error) {
-      this.reportError(new TerminalError("clipboard", String(error)));
+      if (
+        lifecycle === this.lifecycleGeneration &&
+        source === this.sourceGeneration &&
+        sink === this.sinkGeneration &&
+        provider === this.clipboardGeneration
+      )
+        this.reportError(new TerminalError("clipboard", String(error)));
       return false;
     }
   }
@@ -1040,6 +1098,14 @@ export class ScoplenTerminalElement extends HTMLElementBase {
     if (event.type === "keydown") terminal.input(prefix + suffix, true);
     return true;
   }
+
+  private readonly onPaste = (event: ClipboardEvent): void => {
+    if (!this.reviewPaste) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const text = event.clipboardData?.getData("text/plain");
+    if (text) void this.paste(text);
+  };
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
     if (cameFromXtermHelper(event) || (this.terminal && event.target !== this)) {

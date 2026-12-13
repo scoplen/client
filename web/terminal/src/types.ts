@@ -91,12 +91,14 @@ export class TerminalError extends Error {
 }
 
 export class TerminalBoundsError extends TerminalError {
+  readonly kind: "input" | "output";
   readonly limit: number;
   readonly actual: number;
 
   constructor(kind: "input" | "output", limit: number, actual: number) {
     super("bounds", `${kind} chunk exceeds the configured ${kind} byte limit`);
     this.name = "TerminalBoundsError";
+    this.kind = kind;
     this.limit = limit;
     this.actual = actual;
   }

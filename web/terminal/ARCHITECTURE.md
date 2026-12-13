@@ -87,11 +87,16 @@ emulator and does not claim full-screen program compatibility.
   used only as a capability fallback.
 - **Clipboard:** read/write operations are injected or use `navigator.clipboard`.
   Permission errors return `false` and emit a typed `clipboard` error.
-  Pending paste reads retain their renderer lifecycle, input-sink assignment and
-  broadcast generation; stale results and errors are discarded. xterm's public
+  Pending paste reads retain their renderer lifecycle, source subscription,
+  clipboard provider, review policy, input-sink assignment and broadcast
+  generation. The element discards stale results and errors even after the
+  original provider or review callback is assigned again. xterm's public
   paste operation supplies line-ending normalization and bracketed-paste framing
   through the existing bounded input queue. The paste promise retains that
   write's result instead of claiming success before the primary sink accepts it.
+  The size query counts a CRLF pair as one byte and adds twelve bytes when
+  bracketed paste is active. The fallback measures the unmodified UTF-8 text.
+  Empty input skips the review and write. An emptied review cancels the write.
 - **IME:** composition events outside xterm.js' helper textarea pass through a
   DOM-free `TerminalImeCompositionBridge`. Candidate updates are discarded;
   only non-empty `compositionend` data reaches the sink. Cancellation, blur,

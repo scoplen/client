@@ -120,6 +120,35 @@ describe("terminal experience adapter", () => {
     expect(element.getAttribute("aria-label")).toBe("Terminal");
   });
 
+  it("intercepts a browser paste once and fences a pending review when its policy changes", async () => {
+    const write = vi.fn();
+    const element = mount({ sink: write });
+    const textarea = element.shadowRoot!.querySelector(".xterm-helper-textarea")!;
+    const dispatchPaste = () => {
+      const event = new Event("paste", { composed: true, bubbles: true, cancelable: true });
+      Object.defineProperty(event, "clipboardData", { value: { getData: () => "one\ntwo" } });
+      textarea.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(true);
+    };
+    let approve!: (text: string) => void;
+    element.reviewPaste = vi.fn(
+      () =>
+        new Promise<string>((resolve) => {
+          approve = resolve;
+        }),
+    );
+    dispatchPaste();
+    expect(element.reviewPaste).toHaveBeenCalledExactlyOnceWith("one\ntwo");
+    expect(write).not.toHaveBeenCalled();
+    element.reviewPaste = () => "reviewed";
+    approve("stale");
+    await flush();
+    expect(write).not.toHaveBeenCalled();
+    dispatchPaste();
+    await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+    expect(new TextDecoder().decode(write.mock.calls[0]![0])).toBe("reviewed");
+  });
+
   it("copies all retained output, pastes through the binary sink, and reports clipboard failures", async () => {
     let emit: ((chunk: TerminalBytes) => void) | undefined;
     const writes: number[][] = [];
@@ -172,6 +201,8 @@ describe("terminal experience adapter", () => {
     element.clipboard = { readText: async () => "first\nsecond\r\n" };
     await element.serialize();
 
+    expect(element.pasteByteLength("first\nsecond\r\n")).toBe(new TextEncoder().encode(expected).byteLength);
+    expect(writes).toEqual([]);
     expect(await element.paste()).toBe(true);
     await flush();
 
@@ -504,6 +535,21 @@ describe("terminal experience adapter", () => {
     expect(input).not.toHaveBeenCalled();
   });
 
+  it("never sends an empty clipboard or empty review, even in bracketed mode", async () => {
+    const sink = vi.fn<(bytes: TerminalBytes) => void>();
+    const element = mount({
+      source: { subscribe: (emit) => emit(new TextEncoder().encode("\x1b[?2004h")) },
+      sink,
+    });
+    await element.serialize();
+    element.clipboard = { readText: async () => "" };
+    expect(element.pasteByteLength("")).toBe(0);
+    expect(await element.paste()).toBe(false);
+    element.reviewPaste = () => "";
+    expect(await element.paste("a\nb")).toBe(false);
+    expect(sink).not.toHaveBeenCalled();
+  });
+
   it("applies the input byte limit to the complete bracketed paste", async () => {
     const sink = vi.fn<(bytes: TerminalBytes) => void>();
     const element = mount({
@@ -516,6 +562,7 @@ describe("terminal experience adapter", () => {
     element.maxInputBytes = 15;
     await element.serialize();
 
+    expect(element.pasteByteLength("\u00e9\u00e9")).toBe(16);
     expect(await element.paste()).toBe(false);
     await flush();
     expect(sink).not.toHaveBeenCalled();
