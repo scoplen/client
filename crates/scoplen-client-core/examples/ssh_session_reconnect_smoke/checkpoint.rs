@@ -74,7 +74,7 @@ pub async fn restart(
     assert_eq!(connections.load(Ordering::SeqCst), 1, "reading the checkpoint does not dial");
 
     let output = RefCell::new(Vec::new());
-    shell(
+    Box::pin(shell(
         store,
         saved.target.target.profile_id(),
         b"printf '\\123COPLEN-EXPLICIT-RECONNECT\\n'; exit\n",
@@ -82,7 +82,7 @@ pub async fn restart(
             output.borrow_mut().extend(bytes);
             Ok(())
         },
-    )
+    ))
     .await?;
     let output = output.into_inner();
     assert!(observed_line(&output, FRESH).is_some());
@@ -125,7 +125,7 @@ pub async fn record(
     })?;
     let output = RefCell::new(Vec::new());
     let written = Cell::new(false);
-    shell(
+    Box::pin(shell(
         store.clone(),
         &host.logins[0].id,
         b"printf '\\123COPLEN-SAVED-BEFORE-EXIT\\n'\n",
@@ -157,7 +157,7 @@ pub async fn record(
             }
             Ok(())
         },
-    )
+    ))
     .await?;
     Err("the writer's session ended before the unsaved marker".into())
 }
@@ -170,25 +170,44 @@ async fn shell(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let manager = SessionManager::default();
     manager.reserve(SESSION, true)?;
-    tokio::time::timeout(Duration::from_secs(20), manager.run(
-        SESSION, profile, None, true, store,
-        |event| {
-            match event {
-                SessionEvent::Preparation { transport_id, event } => {
-                    if let PreparationEvent::Trust { prompt_id, .. } = *event {
-                        manager.respond(SESSION, &transport_id, &prompt_id, PreparationResponse::AcceptHostKey)?;
+    tokio::time::timeout(
+        Duration::from_secs(20),
+        Box::pin(manager.run(
+            SESSION,
+            profile,
+            None,
+            true,
+            store,
+            |event| {
+                match event {
+                    SessionEvent::Preparation { transport_id, event } => {
+                        if let PreparationEvent::Trust { prompt_id, .. } = *event {
+                            manager.respond(
+                                SESSION,
+                                &transport_id,
+                                &prompt_id,
+                                PreparationResponse::AcceptHostKey,
+                            )?;
+                        }
                     }
+                    SessionEvent::Ready { transport_id, .. } => {
+                        manager.input(SESSION, &transport_id, command.to_vec())?
+                    }
+                    SessionEvent::Closed => manager.close(SESSION)?,
+                    SessionEvent::Retrying { .. } => {
+                        return Err(
+                            "the checkpoint fixture requires one transport per shell".into()
+                        );
+                    }
+                    _ => {}
                 }
-                SessionEvent::Ready { transport_id } => manager.input(SESSION, &transport_id, command.to_vec())?,
-                SessionEvent::Closed => manager.close(SESSION)?,
-                SessionEvent::Retrying { .. } => return Err("the checkpoint fixture requires one transport per shell".into()),
-                _ => {}
-            }
-            Ok(())
-        },
-        |id, output| on_output(&manager, &id.to_string(), output),
-        |_, _| {},
-    )).await??;
+                Ok(())
+            },
+            |id, output| on_output(&manager, &id.to_string(), output),
+            |_, _| {},
+        )),
+    )
+    .await??;
     Ok(())
 }
 
