@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import { render, act } from "@testing-library/react";
 import { createRef } from "react";
-import { Terminal } from "../src/react";
-import type { ScoplenTerminalElement } from "../src";
-import type { TerminalBytes, TerminalClipboard, TerminalSink } from "../src";
+import { Terminal } from "@scoplen/terminal/react";
+import type { ScoplenTerminalElement, TerminalBytes, TerminalClipboard, TerminalSink } from "@scoplen/terminal";
 
 afterEach(() => {
   document.body.replaceChildren();
@@ -12,6 +11,61 @@ afterEach(() => {
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 describe("Terminal React binding", () => {
+  it("attaches a callback ref once with the configured transport and preserves it across renders", async () => {
+    const sink = vi.fn<(bytes: TerminalBytes) => void>();
+    const source = { subscribe: vi.fn() };
+    const attach = vi.fn((element: ScoplenTerminalElement | null) => {
+      if (element) void element.paste("once");
+    });
+    const view = render(<Terminal ref={attach} sink={sink} source={source} />);
+    const element = view.container.firstElementChild;
+    expect(attach.mock.calls).toEqual([[element]]);
+    await act(flush);
+    expect(sink.mock.calls.map(([bytes]) => Array.from(bytes))).toEqual([Array.from(new TextEncoder().encode("once"))]);
+    view.rerender(<Terminal ref={attach} sink={sink} source={source} profile={{ scrollback: 16 }} />);
+    expect(attach.mock.calls).toEqual([[element]]);
+    const replacement = vi.fn();
+    view.rerender(<Terminal ref={replacement} sink={sink} source={source} />);
+    expect(attach.mock.calls).toEqual([[element], [null]]);
+    expect(replacement.mock.calls).toEqual([[element]]);
+    view.unmount();
+    expect(replacement.mock.calls).toEqual([[element], [null]]);
+    expect(source.subscribe).toHaveBeenCalledOnce();
+    expect(sink).toHaveBeenCalledOnce();
+  });
+
+  it("runs callback-ref cleanup once when the terminal leaves the view", () => {
+    const cleanup = vi.fn();
+    const attach = vi.fn(() => cleanup);
+    const view = render(<Terminal ref={attach} />);
+    view.rerender(<Terminal ref={attach} readOnly />);
+    expect(cleanup).not.toHaveBeenCalled();
+    view.unmount();
+    expect(cleanup).toHaveBeenCalledOnce();
+    expect(attach).toHaveBeenCalledOnce();
+  });
+
+  it("uses the new sink for a device query emitted synchronously by each subscription", async () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: false, addListener() {}, removeListener() {} }));
+    try {
+      const replies: string[] = [];
+      const renderSession = (name: string) => (
+        <Terminal
+          source={{ subscribe: (emit) => emit(new TextEncoder().encode("\x1b[?15n")) }}
+          sink={(bytes) => {
+            replies.push(name + new TextDecoder().decode(bytes));
+          }}
+        />
+      );
+      const view = render(renderSession("first"));
+      await vi.waitFor(() => expect(replies).toEqual(["first\x1b[?11n"]));
+      view.rerender(renderSession("second"));
+      await vi.waitFor(() => expect(replies).toEqual(["first\x1b[?11n", "second\x1b[?11n"]));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("passes binary source/sink and cleans up its source on unmount", async () => {
     let cancelled = 0;
     let emit: ((bytes: TerminalBytes) => void) | undefined;

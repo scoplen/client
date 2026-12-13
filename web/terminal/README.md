@@ -104,6 +104,20 @@ permission or availability failures emit a `TerminalError` with code
 `clipboard` and return `false`. A late copy error still returns `false`
 but does not display an error in a replacement session.
 
+User selection changes emit `terminal-selection` with the current plain-text
+selection, including the empty string when it clears. The React wrapper offers
+`onTerminalSelection`. A consumer can offer actions on the selection after an
+explicit user gesture.
+
+`terminal-scrollback` reports the number of rendered lines beneath the viewport.
+The React wrapper exposes it as `onTerminalScrollback`. A host can surface this
+count and call `scrollToBottom()` to return to the live end.
+
+`terminal-bell` and the optional React `onTerminalBell` callback report a bell
+recognized by xterm in live output. A BEL byte terminating an OSC string does
+not ring. The event has no payload and fires at most once per second per
+element. Replay, restoration, read-only mode and superseded sources are silent.
+The package emits no sound or input. The host chooses how to display the bell.
 
 With the renderer available, `paste()` uses xterm's active bracketed-paste mode
 and normalizes line endings before sending one bounded input frame. The input
@@ -232,6 +246,11 @@ import { Terminal } from "@scoplen/terminal/react";
 The binding only assigns element properties and subscribes to element events.
 It does not know about Tauri or Scoplen client state, and removes its event
 listeners when the component unmounts.
+
+An object or callback ref receives the configured terminal after the binding
+has assigned the source and sink. Keep callback identity stable across renders.
+React handles ref cleanup on replacement or unmount. Development Strict Mode
+can repeat setup and cleanup, so keep one-time actions in user event handlers.
 
 ## Unicode character widths
 

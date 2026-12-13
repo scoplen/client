@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { forwardRef, useImperativeHandle, useLayoutEffect, useRef, type HTMLAttributes, type Ref } from "react";
+import { forwardRef, useImperativeHandle, useLayoutEffect, useRef, type HTMLAttributes } from "react";
 import {
   DEFAULT_MAX_INPUT_BYTES,
   DEFAULT_MAX_OUTPUT_BYTES,
@@ -22,6 +22,7 @@ export interface TerminalProps extends Omit<HTMLAttributes<ScoplenTerminalElemen
   sink?: TerminalSink | null;
   broadcastSink?: TerminalSink | null;
   clipboard?: TerminalClipboard | null;
+  reviewPaste?: ScoplenTerminalElement["reviewPaste"];
   profile?: TerminalProfile;
   maxOutputBytes?: number;
   maxInputBytes?: number;
@@ -33,16 +34,12 @@ export interface TerminalProps extends Omit<HTMLAttributes<ScoplenTerminalElemen
   onTerminalOutput?: (bytes: TerminalBytes) => void;
   onTerminalError?: (error: TerminalError) => void;
   onTerminalComplete?: () => void;
+  onTerminalSelection?: (text: string) => void;
+  onTerminalScrollback?: (linesBelow: number) => void;
+  /** The live renderer parsed a bell. The host chooses how to present it. */
+  onTerminalBell?: () => void;
   /** The grid changed size; a session passes it on to the remote terminal. */
   onTerminalResize?: (size: TerminalSize) => void;
-}
-
-function assignRef<T>(ref: Ref<T> | undefined, value: T | null): void {
-  if (typeof ref === "function") {
-    ref(value);
-  } else if (ref) {
-    ref.current = value;
-  }
 }
 
 /** React binding for the binary custom element; it contains no IPC or client state. */
@@ -52,6 +49,7 @@ export const Terminal = forwardRef<ScoplenTerminalElement, TerminalProps>(functi
     sink = null,
     broadcastSink = null,
     clipboard = null,
+    reviewPaste = null,
     profile,
     maxOutputBytes = DEFAULT_MAX_OUTPUT_BYTES,
     maxInputBytes = DEFAULT_MAX_INPUT_BYTES,
@@ -63,6 +61,9 @@ export const Terminal = forwardRef<ScoplenTerminalElement, TerminalProps>(functi
     onTerminalOutput,
     onTerminalError,
     onTerminalComplete,
+    onTerminalSelection,
+    onTerminalScrollback,
+    onTerminalBell,
     onTerminalResize,
     children,
     ...attributes
@@ -70,7 +71,6 @@ export const Terminal = forwardRef<ScoplenTerminalElement, TerminalProps>(functi
   forwardedRef,
 ) {
   const elementRef = useRef<ScoplenTerminalElement | null>(null);
-  useImperativeHandle(forwardedRef, () => elementRef.current as ScoplenTerminalElement, []);
 
   useLayoutEffect(() => {
     const element = elementRef.current;
@@ -85,6 +85,9 @@ export const Terminal = forwardRef<ScoplenTerminalElement, TerminalProps>(functi
     const error = (event: Event) => onTerminalError?.((event as CustomEvent<TerminalError>).detail);
     const complete = () => onTerminalComplete?.();
     const resize = (event: Event) => onTerminalResize?.({ ...(event as CustomEvent<TerminalSize>).detail });
+    const selection = (event: Event) => onTerminalSelection?.((event as CustomEvent<string>).detail);
+    const scrollback = (event: Event) => onTerminalScrollback?.((event as CustomEvent<number>).detail);
+    const bell = () => onTerminalBell?.();
     element.addEventListener("terminal-input", input);
     element.addEventListener("terminal-broadcast-input", broadcastInput);
     element.addEventListener("terminal-broadcast-state", broadcastState);
@@ -92,6 +95,9 @@ export const Terminal = forwardRef<ScoplenTerminalElement, TerminalProps>(functi
     element.addEventListener("terminal-error", error);
     element.addEventListener("terminal-complete", complete);
     element.addEventListener("terminal-resize", resize);
+    if (onTerminalSelection) element.addEventListener("terminal-selection", selection);
+    if (onTerminalScrollback) element.addEventListener("terminal-scrollback", scrollback);
+    if (onTerminalBell) element.addEventListener("terminal-bell", bell);
     return () => {
       element.removeEventListener("terminal-input", input);
       element.removeEventListener("terminal-broadcast-input", broadcastInput);
@@ -100,6 +106,9 @@ export const Terminal = forwardRef<ScoplenTerminalElement, TerminalProps>(functi
       element.removeEventListener("terminal-error", error);
       element.removeEventListener("terminal-complete", complete);
       element.removeEventListener("terminal-resize", resize);
+      element.removeEventListener("terminal-selection", selection);
+      element.removeEventListener("terminal-scrollback", scrollback);
+      element.removeEventListener("terminal-bell", bell);
     };
   }, [
     onTerminalInput,
@@ -109,6 +118,9 @@ export const Terminal = forwardRef<ScoplenTerminalElement, TerminalProps>(functi
     onTerminalError,
     onTerminalComplete,
     onTerminalResize,
+    onTerminalSelection,
+    onTerminalScrollback,
+    onTerminalBell,
   ]);
 
   useLayoutEffect(() => {
@@ -117,34 +129,30 @@ export const Terminal = forwardRef<ScoplenTerminalElement, TerminalProps>(functi
     if (!element) {
       return;
     }
-    element.source = source;
-  }, [source]);
-
-  useLayoutEffect(() => {
-    const element = elementRef.current;
-    if (!element) {
-      return;
-    }
     element.sink = sink;
     element.readOnly = readOnly;
     element.broadcastSink = broadcastSink;
     element.clipboard = clipboard;
+    element.reviewPaste = reviewPaste;
     if (profile) {
       element.profile = profile;
     }
     element.maxOutputBytes = maxOutputBytes;
     element.maxInputBytes = maxInputBytes;
     element.maxPendingWrites = maxPendingWrites;
-  }, [sink, broadcastSink, clipboard, profile, maxOutputBytes, maxInputBytes, maxPendingWrites, readOnly]);
+  }, [sink, broadcastSink, clipboard, reviewPaste, profile, maxOutputBytes, maxInputBytes, maxPendingWrites, readOnly]);
+
+  // A subscription can immediately emit a query for the newly assigned sink.
+  useLayoutEffect(() => {
+    const element = elementRef.current;
+    if (element) element.source = source;
+  }, [source]);
+
+  // A callback ref may immediately send input through the configured source and sink.
+  useImperativeHandle(forwardedRef, () => elementRef.current as ScoplenTerminalElement, []);
 
   return (
-    <scoplen-terminal
-      {...attributes}
-      ref={(element: ScoplenTerminalElement | null) => {
-        elementRef.current = element;
-        assignRef(forwardedRef, element);
-      }}
-    >
+    <scoplen-terminal {...attributes} ref={elementRef}>
       {children}
     </scoplen-terminal>
   );
