@@ -173,7 +173,17 @@ SSH, file transfers and tunnels. Pipe one request per line, for example
 {"id":1,"op":"account_profiles_snapshot"}
 {"id":2,"op":"inventory_hosts","args":{"source":{"kind":"all"},"query":""}}
 {"id":3,"op":"subscribe","args":{"events":["store-changed"]}}
+{"id":4,"op":"interface_preferences","args":{"language":"zh-Hans"}}
 ```
+
+Run `sssh workspace run interface_preferences` to see device preferences
+and allowed choices. Supply one of `language`, `theme`, `scheme`,
+`terminalScheme` or `custom` per call. A custom palette takes background,
+foreground, cursor, selection and an array of 16 ANSI colors, all in
+`#rrggbb` notation. The desktop reads them on its next launch. These settings
+belong to the WebView on this device, independently of the selected account.
+For terminal paste send the intended bytes with `session_input`. Reading
+the system clipboard still requires an explicit action in a foreground window.
 
 Use positive request IDs, match each reply by ID and keep the pipe open
 until pending requests complete. A request can include `generation` to reject

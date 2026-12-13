@@ -8,5 +8,9 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   clearScreen: false,
   server: { port: 5192, strictPort: true },
-  build: { target: ["safari16", "edge120"], sourcemap: false },
+  build: {
+    target: ["safari16", "edge120"],
+    sourcemap: false,
+    rollupOptions: { input: ["index.html", "workspace.html"] },
+  },
 });

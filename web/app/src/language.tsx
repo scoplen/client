@@ -7,11 +7,11 @@ export type LanguageChoice = Locale | "system";
 
 export const languageChoices: LanguageChoice[] = ["system", "en", "zh-Hans"];
 
-const storageKey = "scoplen.language";
+export const languageStorageKey = "scoplen.language";
 
-function readChoice(): LanguageChoice {
+export function readChoice(): LanguageChoice {
   try {
-    const stored = localStorage.getItem(storageKey);
+    const stored = localStorage.getItem(languageStorageKey);
     return languageChoices.includes(stored as LanguageChoice) ? (stored as LanguageChoice) : "system";
   } catch {
     return "system";
@@ -34,7 +34,7 @@ export function useLanguageState(): [LanguageChoice, (choice: LanguageChoice) =>
   const setChoice = useCallback((next: LanguageChoice) => {
     setState(next);
     try {
-      localStorage.setItem(storageKey, next);
+      localStorage.setItem(languageStorageKey, next);
     } catch {
       // Without storage the choice lasts until the window closes.
     }

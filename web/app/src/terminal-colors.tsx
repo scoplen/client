@@ -610,11 +610,11 @@ interface Stored {
   custom: TerminalColors | null;
 }
 
-const storageKey = "scoplen.terminal-colors";
+export const terminalStorageKey = "scoplen.terminal-colors";
 
-function readStored(): Stored {
+export function readStored(): Stored {
   try {
-    const stored = JSON.parse(localStorage.getItem(storageKey) ?? "null") as Partial<Stored> | null;
+    const stored = JSON.parse(localStorage.getItem(terminalStorageKey) ?? "null") as Partial<Stored> | null;
     const custom = isColors(stored?.custom) ? stored.custom : null;
     const scheme =
       stored?.scheme === "custom" && custom
@@ -628,7 +628,7 @@ function readStored(): Stored {
   }
 }
 
-function isColors(value: unknown): value is TerminalColors {
+export function isColors(value: unknown): value is TerminalColors {
   const hex = (v: unknown) => typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v);
   const c = value as TerminalColors | null | undefined;
   return (
@@ -667,7 +667,7 @@ export function TerminalColorsProvider({ children }: { children: ReactNode }) {
   const save = useCallback((next: Stored) => {
     setStored(next);
     try {
-      localStorage.setItem(storageKey, JSON.stringify(next));
+      localStorage.setItem(terminalStorageKey, JSON.stringify(next));
     } catch {
       // Without storage the choice lasts until the window closes.
     }

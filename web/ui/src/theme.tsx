@@ -22,7 +22,7 @@ export interface Appearance {
 
 export const defaultAppearance: Appearance = { theme: "paper", scheme: "system" };
 
-const storageKey = "scoplen.appearance";
+export const appearanceStorageKey = "scoplen.appearance";
 
 function systemScheme(): Scheme {
   return typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: dark)").matches
@@ -49,7 +49,7 @@ export function applyAppearance(element: HTMLElement, appearance: Appearance, sy
  */
 export function readAppearance(): Appearance {
   try {
-    const stored = JSON.parse(localStorage.getItem(storageKey) ?? "null") as Partial<Appearance> | null;
+    const stored = JSON.parse(localStorage.getItem(appearanceStorageKey) ?? "null") as Partial<Appearance> | null;
     const theme = themes.some((t) => t.id === stored?.theme) ? (stored!.theme as ThemeId) : defaultAppearance.theme;
     const scheme = ["light", "dark", "system"].includes(stored?.scheme ?? "")
       ? (stored!.scheme as SchemeChoice)
@@ -62,7 +62,7 @@ export function readAppearance(): Appearance {
 
 function writeAppearance(appearance: Appearance) {
   try {
-    localStorage.setItem(storageKey, JSON.stringify(appearance));
+    localStorage.setItem(appearanceStorageKey, JSON.stringify(appearance));
   } catch {
     // Storage can be unavailable; the choice then lasts until the window closes.
   }

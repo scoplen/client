@@ -25,6 +25,7 @@ export { Toolbar, type ToolbarProps } from "./components/toolbar";
 export { SkipLink, VisuallyHidden } from "./components/visually-hidden";
 export {
   AppearanceProvider,
+  appearanceStorageKey,
   applyAppearance,
   applyStoredAppearance,
   defaultAppearance,

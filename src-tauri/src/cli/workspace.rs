@@ -25,6 +25,7 @@ use super::Failure;
 use crate::profile_context::{NativeProfiles, PROFILE_HEADER};
 
 const LIMIT: u64 = 8 * 1024 * 1024;
+const PREFERENCES: &str = "interface_preferences";
 const HELP: &str = r#"Usage:
   sssh workspace list
   sssh workspace describe <operation>
@@ -39,6 +40,7 @@ Each request needs a positive integer id and an op. For example:
   {"id":1,"op":"account_profiles_snapshot"}
   {"id":2,"op":"subscribe","args":{"events":["store-changed"]}}
   {"id":3,"op":"inventory_hosts","args":{"source":{"kind":"all"},"query":""}}
+  {"id":4,"op":"interface_preferences","args":{"language":"zh-Hans"}}
 
 Replies carry id, ok and result or error. An optional generation string pins
 a request to one profile opening. Send background:true to leave a request
@@ -159,10 +161,21 @@ pub(super) fn dispatch(args: VecDeque<OsString>) -> Result<u8, Failure> {
         }
         ["list"] => {
             let registry = registry()?;
-            output(&json!({"operations": registry.commands.keys().collect::<Vec<_>>(),
+            let mut operations: BTreeSet<_> =
+                registry.commands.keys().map(String::as_str).collect();
+            operations.insert(PREFERENCES);
+            output(&json!({"operations": operations,
                 "events":registry.events}))?;
             return Ok(0);
         }
+        ["describe", PREFERENCES] => {
+            output(&json!({"op": PREFERENCES,
+                "description":"Read the desktop preferences and choices, or set one field per call. Custom selects the supplied terminal palette.",
+                "arguments":["language","theme","scheme","terminalScheme","custom"],
+                "signature":"language?: string, theme?: string, scheme?: string, terminalScheme?: string, custom?: { background: string, foreground: string, cursor: string, selection: string, ansi: string[16] }"}))?;
+            return Ok(0);
+        }
+        ["run", PREFERENCES] => Mode::Run(PREFERENCES.to_owned()),
         ["describe" | "run", name] => {
             let command = registry()?.commands.get(*name).ok_or_else(|| {
                 Failure::usage("Unknown workspace operation. Use sssh workspace list.")
@@ -264,6 +277,57 @@ fn respond(id: u32, response: InvokeResponse) -> io::Result<bool> {
     }
 }
 
+fn preferences(app: &AppHandle, request: Request) -> io::Result<bool> {
+    use std::time::{Duration, Instant};
+
+    let id = request.id;
+    let reject = |reason| failure(id, reason).map(|()| false);
+    let args = serde_json::to_vec(&request.args)?;
+    if args.len() > 1024 || !args.is_ascii() || request.generation.is_some() || request.background {
+        return reject("invalidArguments");
+    }
+    let Some(window) = crate::window_state::main_window(app) else {
+        return reject("workspaceUnavailable");
+    };
+    // Only ASCII data in a fixed call. No caller-provided code or storage keys.
+    let script = format!(
+        "typeof window.scoplenPreferences === 'function' ? window.scoplenPreferences(JSON.parse(atob('{}'))) : false",
+        STANDARD.encode(args)
+    );
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let (send, receive) = mpsc::channel();
+        if window
+            .eval_with_callback(&script, move |reply| {
+                let _ = send.send(reply);
+            })
+            .is_err()
+        {
+            return reject("workspaceUnavailable");
+        }
+        let Ok(reply) = receive.recv_timeout(deadline.saturating_duration_since(Instant::now()))
+        else {
+            return reject("outcomeUnknown");
+        };
+        let Ok(value) = serde_json::from_str::<Value>(&reply) else {
+            return reject("invalidResponse");
+        };
+        // The native runtime starts before the private page is ready. Only
+        // retry the explicit not-loaded signal, never an uncertain write.
+        if value == false && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(25));
+            continue;
+        }
+        if let Some(result) = value.get("result") {
+            output(&json!({"id": id, "ok": true, "result":result}))?;
+            return Ok(true);
+        }
+        return reject(
+            value.get("error").and_then(Value::as_str).unwrap_or("workspaceUnavailable"),
+        );
+    }
+}
+
 #[derive(Default)]
 struct Session {
     subscriptions: Vec<tauri::EventId>,
@@ -319,6 +383,9 @@ impl Session {
         }
         if shell && request.op == "subscribe" {
             return self.subscribe(app, registry, request);
+        }
+        if request.op == PREFERENCES {
+            return preferences(app, request);
         }
         let Some(command) = registry.commands.get(&request.op) else {
             failure(id, "unknownOperation")?;
@@ -462,6 +529,7 @@ mod tests {
         let bindings = include_str!("../../../web/app/src/ipc/bindings.ts");
         assert!(registry.commands.contains_key("inventory_hosts"));
         assert!(registry.commands.contains_key("session_connect"));
+        assert!(!registry.commands.contains_key(PREFERENCES));
         assert!(registry.events.contains("profile-changed"));
         assert_eq!(
             registry.commands.len(),
