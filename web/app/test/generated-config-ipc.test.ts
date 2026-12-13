@@ -29,8 +29,8 @@ it("preserves native generated Include reviews, identity choices, receipts and l
   expect(native).toHaveBeenLastCalledWith("generated_open_ssh_preview", { choices });
   expect(await api.generatedOpenSshGenerate(preview.data.id)).toEqual({ status: "ok", data: generated });
   expect(native).toHaveBeenLastCalledWith("generated_open_ssh_generate", { previewId: preview.data.id });
-  expect(await api.generatedOpenSshClear()).toEqual(status);
-  expect(native).toHaveBeenLastCalledWith("generated_open_ssh_clear", {});
+  expect(await api.generatedOpenSshClear(preview.data.id)).toEqual(status);
+  expect(native).toHaveBeenLastCalledWith("generated_open_ssh_clear", { previewId: preview.data.id });
   expect(await api.generatedOpenSshDiscard()).toEqual({ status: "ok", data: null });
   expect(native).toHaveBeenLastCalledWith("generated_open_ssh_discard", {});
 });

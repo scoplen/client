@@ -367,8 +367,8 @@ export function makeCommands(__TAURI_INVOKE: typeof import("@tauri-apps/api/core
 	generatedOpenSshPreview: (choices: OpenSshExportChoice[] | null) => typedError<OpenSshGeneratedPreview, OpenSshGeneratedError>(__TAURI_INVOKE("generated_open_ssh_preview", { choices })),
 	/**  Consume the captured native review and atomically publish its complete generation. */
 	generatedOpenSshGenerate: (previewId: string) => typedError<OpenSshGeneratedResult, OpenSshGeneratedError>(__TAURI_INVOKE("generated_open_ssh_generate", { previewId })),
-	/**  Publish an empty wrapper, then remove only this scope's marked generations. */
-	generatedOpenSshClear: () => typedError<OpenSshGeneratedStatus, OpenSshGeneratedError>(__TAURI_INVOKE("generated_open_ssh_clear")),
+	/**  Clear only the reviewed wrapper and its scope's marked generations. */
+	generatedOpenSshClear: (previewId: string) => typedError<OpenSshGeneratedStatus, OpenSshGeneratedError>(__TAURI_INVOKE("generated_open_ssh_clear", { previewId })),
 	/**  Discard a review off the main thread without deleting generated output. */
 	generatedOpenSshDiscard: () => typedError<null, OpenSshGeneratedError>(__TAURI_INVOKE("generated_open_ssh_discard")),
 	/**  Opens the conventional `~/.ssh/config` import picker. Cancellation returns `null`. */

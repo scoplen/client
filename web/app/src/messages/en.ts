@@ -328,10 +328,10 @@ export const en = {
   "include.error.clear": "The clear result could not be read. Review the configuration before trying again.",
   "include.error.contextChanged":
     "The active profile changed. Close this review and reopen it from the current profile.",
-  "include.error.previewExpired": "This review expired. Refresh the preview before generating.",
+  "include.error.previewExpired": "This review expired. Refresh the preview to continue.",
   "include.error.inventoryChanged": "The inventory changed. Refresh the preview and review the new entries.",
   "include.error.sourceChanged": "A selected key file changed. Refresh the preview and choose the matching file again.",
-  "include.error.targetChanged": "The generated files changed. Refresh the preview before replacing them.",
+  "include.error.targetChanged": "The generated files changed or are in use. Refresh the preview to continue.",
   "include.error.invalidSelection": "A key-file selection is invalid. Refresh the preview and choose it again.",
   "include.error.writeFailed":
     "The configuration could not be written. Check access to the generated folder, then refresh the preview.",

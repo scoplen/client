@@ -1244,7 +1244,10 @@ export function sampleInventory(
       generatedPreview = null;
       return wait(ok({ status: generatedStatus(), hosts, files: hosts ? 3 : 1 }));
     },
-    generatedOpenSshClear: () => {
+    generatedOpenSshClear: (previewId) => {
+      if (generatedPreview?.id !== previewId) {
+        return wait({ status: "error" as const, error: { kind: "previewExpired" as const } });
+      }
       generatedActive = false;
       generatedPreview = null;
       return wait(ok(generatedStatus()));

@@ -34,6 +34,54 @@ fn generate(state: &GeneratedOpenSshState, store: &Arc<Store>) -> OpenSshGenerat
     state.generate(store, "opening", &preview.id).unwrap()
 }
 
+fn clear(
+    state: &GeneratedOpenSshState,
+    store: &Arc<Store>,
+) -> Result<OpenSshGeneratedStatus, Error> {
+    let preview = state.preview(store, "opening".into(), vec![])?;
+    state.clear(store, "opening", &preview.id)
+}
+
+#[test]
+fn clear_requires_its_own_live_review_and_preserves_another_publishers_generation() {
+    let (_directory, store) = fixture();
+    let state = GeneratedOpenSshState::default();
+    password(&store, "Preserved");
+    generate(&state, &store);
+    let scope = Scope::new(&store).unwrap();
+    let preview = state.preview(&store, "opening".into(), vec![]).unwrap();
+    generate(&GeneratedOpenSshState::default(), &store);
+    let active = scope.target().unwrap();
+    assert_eq!(state.clear(&store, "opening", &preview.id), Err(Error::TargetChanged));
+    assert_eq!(state.clear(&store, "opening", &preview.id), Err(Error::PreviewExpired));
+    let preview = state.preview(&store, "opening".into(), vec![]).unwrap();
+    assert_eq!(state.clear(&store, "reopened", &preview.id), Err(Error::ContextChanged));
+    state.preview(&store, "opening".into(), vec![]).unwrap();
+    assert_eq!(state.clear(&store, "opening", &preview.id), Err(Error::PreviewExpired));
+    assert_eq!(scope.target().unwrap(), active);
+    assert_eq!(fs::read_dir(&scope.generations).unwrap().count(), 2);
+    assert!(!clear(&state, &store).unwrap().active);
+    assert_eq!(fs::read_dir(&scope.generations).unwrap().count(), 0);
+}
+
+#[test]
+fn publication_and_clear_refuse_a_busy_scope_without_replacing_or_removing_anything() {
+    let (_directory, store) = fixture();
+    let state = GeneratedOpenSshState::default();
+    password(&store, "Busy");
+    generate(&state, &store);
+    let scope = Scope::new(&store).unwrap();
+    let active = scope.target().unwrap();
+    let lock = scope.publication_lock().unwrap();
+    let preview = state.preview(&store, "opening".into(), vec![]).unwrap();
+    assert_eq!(state.generate(&store, "opening", &preview.id), Err(Error::TargetChanged));
+    assert_eq!(clear(&state, &store), Err(Error::TargetChanged));
+    assert_eq!(scope.target().unwrap(), active);
+    assert_eq!(fs::read_dir(&scope.generations).unwrap().count(), 1);
+    drop(lock);
+    assert!(generate(&state, &store).status.active);
+}
+
 #[test]
 fn publication_retains_complete_generations_and_clear_only_removes_owned_scope_files() {
     let (_directory, store) = fixture();
@@ -71,7 +119,7 @@ fn publication_retains_complete_generations_and_clear_only_removes_owned_scope_f
     let other_scope = scope.base.join("other-scope");
     fs::create_dir(&other_scope).unwrap();
     fs::write(other_scope.join("keep"), "preserve scope").unwrap();
-    let cleared = state.clear(&store).unwrap();
+    let cleared = clear(&state, &store).unwrap();
     assert!(!cleared.active);
     assert_eq!(fs::read(&scope.active).unwrap(), HEADER.as_bytes());
     assert_eq!(fs::read_dir(&scope.generations).unwrap().count(), 1);
@@ -140,7 +188,12 @@ fn prepublication_target_failure_preserves_wrapper_and_sidecars_and_removes_stag
     let expected = Some(HEADER.as_bytes().to_vec());
     assert_eq!(scope.publish(&expected, HEADER.as_bytes()), Err(Error::TargetChanged));
     assert_eq!(fs::read(&scope.active).unwrap(), before);
-    assert_eq!(fs::read_dir(&scope.directory).unwrap().count(), 2);
+    let mut names = fs::read_dir(&scope.directory)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect::<Vec<_>>();
+    names.sort();
+    assert_eq!(names, [".scoplen-publication.lock", "active.conf", "generations"]);
     let generation = fs::read_dir(&scope.generations).unwrap().next().unwrap().unwrap().path();
     assert!(generation.join("config").is_file());
     assert!(generation.join("known_hosts").is_file());
@@ -171,7 +224,7 @@ fn empty_and_last_login_generation_replace_stale_entries_before_clear() {
             .contains("\nHost ")
     );
     assert_eq!(fs::read_dir(&scope.generations).unwrap().count(), 3);
-    assert!(!state.clear(&store).unwrap().active);
+    assert!(!clear(&state, &store).unwrap().active);
     assert_eq!(fs::read_dir(&scope.generations).unwrap().count(), 0);
 }
 
@@ -189,14 +242,14 @@ fn clear_publishes_empty_wrapper_even_when_owned_generation_cleanup_fails() {
     {
         use std::os::windows::fs::OpenOptionsExt as _;
         let _locked = fs::OpenOptions::new().read(true).share_mode(0).open(marker).unwrap();
-        assert!(matches!(state.clear(&store), Err(Error::ClearFailed { .. })));
+        assert!(matches!(clear(&state, &store), Err(Error::ClearFailed { .. })));
         assert_eq!(fs::read(&scope.active).unwrap(), HEADER.as_bytes());
         assert!(generation.join("config").exists());
     }
     #[cfg(not(windows))]
     {
         fs::write(marker, "unknown marker").unwrap();
-        assert!(!state.clear(&store).unwrap().active);
+        assert!(!clear(&state, &store).unwrap().active);
         assert!(generation.join("config").exists());
     }
 }

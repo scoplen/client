@@ -87,6 +87,9 @@ changed key source or target, or failed publication preserves the previous activ
 failed cleanup identifies the retained directory. Generated configuration is an output and is
 never read back into inventory.
 
+If the desktop or helper publishes while you review, refresh the preview before generating
+or clearing. The new review shows the current state and Clear requires confirmation again.
+
 The `spl` console helper provides the same explicit generation without opening the desktop:
 
 ```sh

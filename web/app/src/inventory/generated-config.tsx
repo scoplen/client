@@ -12,6 +12,13 @@ import {
 } from "./api";
 import { OpenSshExportReport } from "./openssh-export";
 
+function sameDestination(status: OpenSshGeneratedStatus, preview: OpenSshGeneratedPreview) {
+  const target = status.destination;
+  const source = preview.destination;
+  if (target.scope === "local") return source.scope === "local";
+  return source.scope === "personal" && source.ownerId === target.ownerId && source.vaultId === target.vaultId;
+}
+
 export function GeneratedConfigSettings() {
   const api = useInventory();
   const { t } = useI18n();
@@ -35,8 +42,9 @@ export function GeneratedConfigSettings() {
         return;
       }
       const preview = await api.generatedOpenSshPreview();
-      if (preview.status === "ok") setInitial({ status: status.data, preview: preview.data });
-      else setError(generatedConfigErrorText(t, preview.error));
+      if (preview.status === "error") setError(generatedConfigErrorText(t, preview.error));
+      else if (!sameDestination(status.data, preview.data)) setError(t("include.error.contextChanged"));
+      else setInitial({ status: status.data, preview: preview.data });
     } catch {
       setError(t("include.error.load"));
     } finally {
@@ -122,12 +130,26 @@ function GeneratedConfigDialog({
 
   const load = async (next: OpenSshExportChoice[]) => {
     setStale(true);
+    const current = await api.generatedOpenSshStatus();
+    if (current.status === "error") {
+      setError(generatedConfigErrorText(t, current.error));
+      return;
+    }
+    if (current.data.includePath !== status.includePath || !sameDestination(current.data, preview)) {
+      setError(t("include.error.contextChanged"));
+      return;
+    }
     let result = await api.generatedOpenSshPreview(next);
     if (result.status === "error" && result.error.kind === "invalidSelection" && next.length > 0) {
       setError(generatedConfigErrorText(t, result.error));
       result = await api.generatedOpenSshPreview();
     }
     if (result.status === "ok") {
+      if (!sameDestination(current.data, result.data)) {
+        setError(t("include.error.contextChanged"));
+        return;
+      }
+      setStatus(current.data);
       setPreview(result.data);
       setChoices(result.data.report.choices);
       setStale(false);
@@ -184,12 +206,12 @@ function GeneratedConfigDialog({
   };
 
   const clear = async () => {
-    if (busy || complete) return;
+    if (busy || stale || complete || !confirmClear) return;
     restoreFocus.current = true;
     setBusy(true);
     setError(null);
     try {
-      const result = await api.generatedOpenSshClear();
+      const result = await api.generatedOpenSshClear(preview.id);
       if (result.status === "ok") setCleared(result.data);
       else {
         setError(generatedConfigErrorText(t, result.error));
@@ -259,7 +281,7 @@ function GeneratedConfigDialog({
               </div>
             ) : null}
             {error ? (
-              <p role="alert" className="m-0 break-all text-attention">
+              <p role="alert" className="m-0 wrap-anywhere text-attention">
                 {error}
               </p>
             ) : null}
@@ -310,7 +332,7 @@ function GeneratedConfigDialog({
             <div className="border-t border-border pt-4">
               <Button
                 variant="secondary"
-                disabled={busy}
+                disabled={busy || stale}
                 onClick={() => {
                   setError(null);
                   setConfirmClear(true);

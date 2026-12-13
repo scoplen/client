@@ -648,7 +648,7 @@ export interface InventoryApi {
     choices?: OpenSshExportChoice[],
   ): Promise<Outcome<OpenSshGeneratedPreview, OpenSshGeneratedError>>;
   generatedOpenSshGenerate(previewId: string): Promise<Outcome<OpenSshGeneratedResult, OpenSshGeneratedError>>;
-  generatedOpenSshClear(): Promise<Outcome<OpenSshGeneratedStatus, OpenSshGeneratedError>>;
+  generatedOpenSshClear(previewId: string): Promise<Outcome<OpenSshGeneratedStatus, OpenSshGeneratedError>>;
   generatedOpenSshDiscard(): Promise<Outcome<null, OpenSshGeneratedError>>;
   /** Calls `listener` after any change to the inventory; returns a function that stops it. */
   onChange(listener: () => void): () => void;

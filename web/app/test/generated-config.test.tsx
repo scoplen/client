@@ -147,6 +147,49 @@ it("requires a fresh preview after a rejected publication and uses the new recei
   await waitFor(() => expect(api.generatedOpenSshGenerate).toHaveBeenLastCalledWith("fresh-native-review"));
 });
 
+it("refreshes active status after the helper generates during an open desktop review", async () => {
+  const api = setup();
+  vi.mocked(api.generatedOpenSshStatus).mockResolvedValueOnce({ status: "ok", data: { ...status, active: false } });
+  const dialog = await open(api);
+  expect(within(dialog).getByRole("button", { name: "Generate configuration" })).toBeTruthy();
+  await userEvent.click(within(dialog).getByRole("button", { name: "Refresh preview" }));
+  expect(await within(dialog).findByRole("button", { name: "Regenerate configuration" })).toBeTruthy();
+  expect(api.generatedOpenSshGenerate).not.toHaveBeenCalled();
+});
+
+it("requires another review and confirmation when Clear loses its original target", async () => {
+  const api = setup();
+  vi.mocked(api.generatedOpenSshClear).mockResolvedValueOnce({ status: "error", error: { kind: "targetChanged" } });
+  const dialog = await open(api);
+  const clear = () => within(dialog).getByRole("button", { name: "Clear generated configuration" });
+  await userEvent.click(clear());
+  await userEvent.click(clear());
+  expect((await within(dialog).findByRole("alert")).textContent).toContain("The generated files changed");
+  expect(api.generatedOpenSshClear).toHaveBeenCalledWith("native-review-id");
+  expect(clear().hasAttribute("disabled")).toBe(true);
+  expect(within(dialog).getByRole("button", { name: "Regenerate configuration" }).hasAttribute("disabled")).toBe(true);
+  vi.mocked(api.generatedOpenSshPreview).mockResolvedValue({ status: "ok", data: preview("refreshed") });
+  await userEvent.click(within(dialog).getByRole("button", { name: "Refresh preview" }));
+  await userEvent.click(clear());
+  expect(api.generatedOpenSshClear).toHaveBeenCalledOnce();
+  await userEvent.click(clear());
+  expect(api.generatedOpenSshClear).toHaveBeenLastCalledWith("refreshed");
+  expect(await within(dialog).findByText(/Generated connection entries cleared/)).toBeTruthy();
+});
+
+it("keeps both actions unavailable if the refreshed target cannot be inspected", async () => {
+  const api = setup();
+  const dialog = await open(api);
+  vi.mocked(api.generatedOpenSshStatus).mockResolvedValue({ status: "error", error: { kind: "contextChanged" } });
+  await userEvent.click(within(dialog).getByRole("button", { name: "Refresh preview" }));
+  expect((await within(dialog).findByRole("alert")).textContent).toContain("The active profile changed");
+  for (const name of ["Regenerate configuration", "Clear generated configuration"]) {
+    expect(within(dialog).getByRole("button", { name }).hasAttribute("disabled")).toBe(true);
+  }
+  expect(api.generatedOpenSshClear).not.toHaveBeenCalled();
+  expect(api.generatedOpenSshGenerate).not.toHaveBeenCalled();
+});
+
 it("allows an empty inventory to replace stale generated entries", async () => {
   const empty = preview();
   empty.report.entries = [];
@@ -207,6 +250,7 @@ it("confirms Clear separately and publishes only the native cleared result", asy
     await screen.findByText("Generated connection entries cleared. The Include file remains valid and empty."),
   ).toBeTruthy();
   expect(api.generatedOpenSshClear).toHaveBeenCalledOnce();
+  expect(api.generatedOpenSshClear).toHaveBeenCalledWith("native-review-id");
   expect(api.generatedOpenSshGenerate).not.toHaveBeenCalled();
 });
 
@@ -263,11 +307,24 @@ it("does not prepare or mutate after a native status error", async () => {
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
-it("uses the localized interface and native Personal destination", async () => {
+it("refuses a Personal review paired with the previous Local Include", async () => {
   const api = setup();
+  vi.mocked(api.generatedOpenSshPreview).mockResolvedValue({
+    status: "ok",
+    data: { ...preview(), destination: { scope: "personal", ownerId: "account", vaultId: "vault" } },
+  });
+  show(api);
+  await userEvent.click(screen.getByRole("button", { name: "Manage OpenSSH config" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("The active profile changed");
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("uses the localized interface and native Personal destination", async () => {
+  const destination = { scope: "personal" as const, ownerId: "account", vaultId: "vault" };
+  const api = setup({ ...preview(), destination });
   vi.mocked(api.generatedOpenSshStatus).mockResolvedValue({
     status: "ok",
-    data: { ...status, active: false, destination: { scope: "personal", ownerId: "account", vaultId: "vault" } },
+    data: { ...status, active: false, destination },
   });
   show(api, "zh-Hans");
   await userEvent.click(screen.getByRole("button", { name: "管理 OpenSSH 配置" }));

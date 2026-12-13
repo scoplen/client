@@ -28,6 +28,33 @@ struct Review {
     preview: OpenSshGeneratedPreview,
 }
 
+impl Review {
+    fn begin_publication(
+        &self,
+        store: &Arc<Store>,
+        opening: &str,
+        preview_id: &str,
+    ) -> Result<(Scope, File), Error> {
+        if self.preview.id != preview_id {
+            return Err(Error::PreviewExpired);
+        }
+        if self.opening != opening
+            || !self.store.upgrade().is_some_and(|owner| Arc::ptr_eq(store, &owner))
+        {
+            return Err(Error::ContextChanged);
+        }
+        let scope = Scope::new(store)?;
+        if scope.destination != self.preview.destination {
+            return Err(Error::ContextChanged);
+        }
+        let lock = scope.publication_lock()?;
+        if scope.target()? != self.target {
+            return Err(Error::TargetChanged);
+        }
+        Ok((scope, lock))
+    }
+}
+
 #[derive(Default)]
 /// Serializes publication and retains one profile-bound, secret-free review in Rust.
 pub struct GeneratedOpenSshState {
@@ -79,6 +106,29 @@ impl Scope {
             }
         }
         Ok(())
+    }
+
+    fn publication_lock(&self) -> Result<File, Error> {
+        self.ensure_directories()?;
+        // Keep one stable lock inode across the helper and desktop. Clear must hold it
+        // until cleanup finishes so it cannot remove a newly published generation.
+        let path = self.directory.join(".scoplen-publication.lock");
+        match fs::symlink_metadata(&path) {
+            Ok(metadata) if metadata.file_type().is_file() => (),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+            _ => return Err(Error::TargetChanged),
+        }
+        let lock = File::options()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(path)
+            .map_err(|_| Error::WriteFailed { directory: None })?;
+        lock.try_lock().map_err(|error| match error {
+            fs::TryLockError::WouldBlock => Error::TargetChanged,
+            fs::TryLockError::Error(_) => Error::WriteFailed { directory: None },
+        })?;
+        Ok(lock)
     }
 
     fn wrapper(&self, generation: uuid::Uuid) -> Result<String, Error> {
@@ -190,23 +240,8 @@ impl GeneratedOpenSshState {
     ) -> Result<OpenSshGeneratedResult, Error> {
         let mut pending = self.review.lock().unwrap_or_else(|error| error.into_inner());
         let review = pending.take().ok_or(Error::PreviewExpired)?;
-        if review.preview.id != preview_id {
-            return Err(Error::PreviewExpired);
-        }
-        if review.opening != opening
-            || !review.store.upgrade().is_some_and(|owner| Arc::ptr_eq(store, &owner))
-        {
-            return Err(Error::ContextChanged);
-        }
-        let scope = Scope::new(store)?;
-        if scope.destination != review.preview.destination {
-            return Err(Error::ContextChanged);
-        }
-        if scope.target()? != review.target {
-            return Err(Error::TargetChanged);
-        }
+        let (scope, _lock) = review.begin_publication(store, opening, preview_id)?;
         let inventory = Inventory::new(store.clone());
-        scope.ensure_directories()?;
         let generation = uuid::Uuid::now_v7();
         let directory = scope.generations.join(generation.to_string());
         let output = inventory.write_generated_open_ssh(&review.preview, &directory)?;
@@ -243,14 +278,17 @@ impl GeneratedOpenSshState {
         result
     }
 
-    fn clear(&self, store: &Arc<Store>) -> Result<OpenSshGeneratedStatus, Error> {
-        let mut review = self.review.lock().unwrap_or_else(|error| error.into_inner());
-        *review = None;
-        let scope = Scope::new(store)?;
-        let target = scope.target()?;
-        scope.ensure_directories()?;
+    fn clear(
+        &self,
+        store: &Arc<Store>,
+        opening: &str,
+        preview_id: &str,
+    ) -> Result<OpenSshGeneratedStatus, Error> {
+        let mut pending = self.review.lock().unwrap_or_else(|error| error.into_inner());
+        let review = pending.take().ok_or(Error::PreviewExpired)?;
+        let (scope, _lock) = review.begin_publication(store, opening, preview_id)?;
         // Publish a valid empty Include before deleting any referenced generation.
-        scope.publish(&target, HEADER.as_bytes())?;
+        scope.publish(&review.target, HEADER.as_bytes())?;
         let retained =
             || Error::ClearFailed { directory: scope.directory.to_string_lossy().into_owned() };
         for entry in fs::read_dir(&scope.generations).map_err(|_| retained())? {
@@ -338,16 +376,20 @@ pub async fn generated_open_ssh_generate(
     .map_err(|_| Error::ContextChanged)?
 }
 
-/// Publish an empty wrapper, then remove only this scope's marked generations.
+/// Clear only the reviewed wrapper and its scope's marked generations.
 #[tauri::command]
 #[specta::specta]
 pub async fn generated_open_ssh_clear(
     local: ProfileRequest,
     state: tauri::State<'_, Arc<GeneratedOpenSshState>>,
+    preview_id: String,
 ) -> Result<OpenSshGeneratedStatus, Error> {
     let state = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        local.with_store(|store| state.clear(store)).unwrap_or(Err(Error::ContextChanged))
+        let opening = local.generation();
+        local
+            .with_store(|store| state.clear(store, &opening, &preview_id))
+            .unwrap_or(Err(Error::ContextChanged))
     })
     .await
     .map_err(|_| Error::ContextChanged)?
