@@ -271,6 +271,54 @@ async function focusPane(button: "Previous pane" | "Next pane", terminal: Scople
   await waitFor(() => expect(document.activeElement).toBe(terminal));
 }
 
+it("lists the restored directory on a ready unfocused pane without taking focus or sending input", async () => {
+  const f = fixture();
+  const directory = { path: [46, 47, 255, 110], label: "./restored" };
+  const first = crypto.randomUUID();
+  const second = crypto.randomUUID();
+  f.handlers.set("workspaces_list", () => [
+    { id: "saved-workspace", name: "Operations", tabCount: 1, forwardCount: 0, issue: null },
+  ]);
+  f.handlers.set("session_list_files", () => ({
+    entries: [{ name: "restored.txt", path: [...directory.path, 47, 110], kind: "file", sizeBytes: 1 }],
+  }));
+  const leaf = (sessionId: string) => ({
+    kind: "terminal",
+    terminal: {
+      sessionId,
+      profileId: "login-first",
+      label: "Operations",
+      files: sessionId === first ? directory : null,
+    },
+  });
+  f.openWith({
+    tabs: [
+      {
+        tree: { kind: "split", direction: "horizontal", first: leaf(first), second: leaf(second) },
+        focusedSessionId: second,
+      },
+    ],
+    active: 0,
+    forwards: [],
+  });
+  const app = shell();
+  await userEvent.click(screen.getByRole("button", { name: "Workspaces" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Open workspace" }));
+  const restored = await connect(f, 0, false);
+  await connect(f, 1);
+  expect(f.matching("session_list_files")).toHaveLength(0);
+  await restored.ready();
+  const [files, focused] = panes(app.container);
+  await within(files!.pane).findByRole("button", { name: "Preview restored.txt" });
+  expect(f.matching("session_list_files").map((call) => call.args)).toEqual([
+    expect.objectContaining({ sessionId: first, transportId: restored.transportId, path: directory.path }),
+  ]);
+  expect(within(focused!.pane).getByRole("button", { name: "Snippets" })).toBeTruthy();
+  expect(document.activeElement).toBe(focused!.terminal);
+  expect(f.matching("session_input")).toHaveLength(0);
+  expect(f.matching("session_connect")).toHaveLength(2);
+});
+
 it.each(["failed", "loading"])(
   "captures inactive Files with its %s opaque directory and restores only explicit panel intent",
   async (listingState) => {
