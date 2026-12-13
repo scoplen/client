@@ -5519,6 +5519,7 @@ name = "scoplen-client-app"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "getrandom 0.3.4",
  "minisign-verify",
  "reqwest",
  "rustls",
@@ -5528,6 +5529,7 @@ dependencies = [
  "scoplen-model",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "specta",
  "specta-typescript",
  "tauri",

@@ -215,9 +215,21 @@ fn review_setup(
     replace: bool,
 ) -> Result<RegistrationSetupView, String> {
     run.check()?;
+    let setup = RegistrationSetup::read(path).map_err(failure)?;
+    review_native_setup(app, context, run, setup, operation_id, replace)
+}
+
+pub(crate) fn review_native_setup(
+    app: &tauri::AppHandle,
+    context: &ProfileRequest,
+    run: &RegistrationRun,
+    setup: RegistrationSetup,
+    operation_id: Option<uuid::Uuid>,
+    replace: bool,
+) -> Result<RegistrationSetupView, String> {
+    run.check()?;
     let local = context.get().map_err(|_| "profileChanged")?;
     let store = context.store().ok_or("profileChanged")?;
-    let setup = RegistrationSetup::read(path).map_err(failure)?;
     app.state::<PersonalServer>()
         .review_registration_setup(&local, &store, operation_id, &setup, replace)
         .map_err(failure)?;
@@ -438,6 +450,23 @@ pub(crate) async fn drain(
         .map_err(|_| "profileUnavailable")?
 }
 
+// After begin_switch no new requests can enter. Drain outstanding commands before
+// inspecting sessions so a racing connection cannot be silently interrupted.
+pub(crate) async fn wait_idle(
+    app: &tauri::AppHandle,
+    profiles: Arc<NativeProfiles>,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || profiles.wait_drained())
+        .await
+        .map_err(|_| "profileUnavailable")??;
+    if !app.state::<crate::ssh::SessionManager>().idle_for_update()
+        || !app.state::<crate::forwards::ForwardManager>().idle_for_update()
+    {
+        return Err("activeWork".into());
+    }
+    Ok(())
+}
+
 /// Close running native work, then explicitly open Local or a ready Account.
 #[tauri::command]
 #[specta::specta]
@@ -478,7 +507,7 @@ pub async fn install_registered_profile(
     let local_passphrase = local_passphrase.map(|value| SecretVec::new(value.into_bytes()));
     let run = profiles.register_operation(ticket.clone())?;
     let switch = profiles.begin_switch(&app, &generation, Some(&ticket))?;
-    drain(&app, profiles.inner().clone()).await?;
+    wait_idle(&app, profiles.inner().clone()).await?;
     run.check()?;
     let lease = switch.catalog.current().map_err(|_| "profileChanged")?;
     app.state::<PersonalServer>()

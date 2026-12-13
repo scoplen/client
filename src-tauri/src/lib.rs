@@ -12,6 +12,7 @@ pub mod file_drop;
 pub mod forwards;
 pub mod frames;
 pub mod generated_open_ssh;
+mod hosted_sync;
 pub mod inventory;
 pub mod local_data;
 pub mod password_change;
@@ -28,6 +29,7 @@ pub mod session_transfers;
 mod smoke;
 pub mod snippets;
 pub mod ssh;
+mod sync_migration;
 pub mod team_access_requests;
 pub mod team_authoring;
 pub mod team_grants;
@@ -69,6 +71,11 @@ pub fn ipc() -> Builder<tauri::Wry> {
             personal_entry::hosted_personal_available,
             personal_entry::hosted_personal_official,
             personal_entry::open_hosted_personal,
+            hosted_sync::start_hosted_sync,
+            hosted_sync::poll_hosted_sync,
+            hosted_sync::cancel_hosted_sync,
+            sync_migration::review_local_sync,
+            sync_migration::apply_local_sync,
             account_registration::clear_registration_setup,
             account_registration::prepare_account_registration,
             account_registration::save_registration_recovery,
@@ -331,6 +338,8 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(personal_entry::RegistrationSetupLaunch::at_startup())
+        .manage(hosted_sync::PendingSync::default())
+        .manage(std::sync::Arc::new(scoplen_client_core::profiles::LocalSyncReviews::default()))
         .manage(smoke)
         .invoke_handler(ipc.invoke_handler())
         .setup(move |app| {

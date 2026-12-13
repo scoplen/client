@@ -38,8 +38,16 @@ impl RegistrationSetup {
         }
         let mut bytes = Zeroizing::new(Vec::with_capacity(limit + 1));
         file.take(limit as u64 + 1).read_to_end(&mut bytes).map_err(invalid)?;
+        Self::from_bytes(&bytes)
+    }
+
+    /// Decode the original setup wire format without a file or a WebView round trip.
+    ///
+    /// # Errors
+    /// Returns an error for an invalid or expired grant.
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, RegistrationError> {
         let setup =
-            HostedPersonalSetupFile::from_json(&bytes).map_err(|_| RegistrationError::SetupFile)?;
+            HostedPersonalSetupFile::from_json(bytes).map_err(|_| RegistrationError::SetupFile)?;
         let expires_at_ms = setup
             .expires_at()
             .ok()

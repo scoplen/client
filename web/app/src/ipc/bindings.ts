@@ -61,6 +61,21 @@ export function makeCommands(__TAURI_INVOKE: typeof import("@tauri-apps/api/core
 	hostedPersonalOfficial: () => __TAURI_INVOKE<boolean>("hosted_personal_official"),
 	/**  Open this build's configured destination in the system browser. */
 	openHostedPersonal: () => typedError<null, string>(__TAURI_INVOKE("open_hosted_personal")),
+	/**  Start a single device-bound approval and return the public comparison code. */
+	startHostedSync: (ticket: string, chinese: boolean) => typedError<string, string>(__TAURI_INVOKE("start_hosted_sync", { ticket, chinese })),
+	/**  Fetch a browser decision once. Never retry uncertain grant delivery in the background. */
+	pollHostedSync: (ticket: string) => typedError<{
+	origin: string,
+	setup: RegistrationSetupView | null,
+	deviceName: string,
+	suggestedName: string,
+} | null, string>(__TAURI_INVOKE("poll_hosted_sync", { ticket })),
+	/**  Drop only this opening's outstanding native verifier. */
+	cancelHostedSync: (ticket: string) => typedError<null, string>(__TAURI_INVOKE("cancel_hosted_sync", { ticket })),
+	/**  Review available Local data without copying it or contacting the server. */
+	reviewLocalSync: () => typedError<LocalSyncReview, PersonalInventoryError>(__TAURI_INVOKE("review_local_sync")),
+	/**  Copy reviewed ids into the active account. Confirm exact trust and secret subsets separately. */
+	applyLocalSync: (token: string, ids: string[], trustIds: string[], secretIds: string[]) => typedError<number, PersonalInventoryError>(__TAURI_INVOKE("apply_local_sync", { token, ids, trustIds, secretIds })),
 	/**  Forget one transient selection; any pending historical registration remains available. */
 	clearRegistrationSetup: (operationId: string | null) => typedError<null, string>(__TAURI_INVOKE("clear_registration_setup", { operationId })),
 	/**  Derive real password material and save an independent pending registration in Rust. */
@@ -1474,6 +1489,13 @@ export type HostSummary = {
 	restored: boolean,
 };
 
+export type HostedWorkspace = {
+	origin: string,
+	setup: RegistrationSetupView | null,
+	deviceName: string,
+	suggestedName: string,
+};
+
 /**  Complete-state effect of confirming an entry. */
 export type ImportAction =
 /**  Allocate a fresh destination UUIDv7. */
@@ -1591,6 +1613,53 @@ export type LocalDataError =
 { kind: "failed";
 /**  A diagnostic reference for support, free of secrets. */
 reference: string };
+
+/**  A non-selectable row. Existing copies are never replaced by this flow. */
+export type LocalSyncIssue =
+/**  An identical receipt-owned copy exists. */
+"alreadyCopied" |
+/**  Unsupported or organization-only data stays local. */
+"unsupported" |
+/**  A required object is missing or cannot be copied. */
+"missingDependency" |
+/**  The SSH trust record could not be validated. */
+"trustReview" |
+/**  An existing receipt or preference prevents a safe copy. */
+"conflict";
+
+/**  Display metadata only. Secret values, templates and key handles stay in Rust. */
+export type LocalSyncItem = {
+	/**  Source identity in the independent Local store. */
+	id: string,
+	/**  Display name, or the host pattern of an SSH trust record. */
+	name: string | null,
+	/**  Human-readable inventory category. */
+	category: PersonalInventoryCategory,
+	/**  A shared credential secret or secret Snippet default would be included. */
+	sharedSecret: boolean,
+	/**  Only the public description can move. Device setup is required. */
+	deviceBound: boolean,
+	/**  A transferable private key. */
+	softwareKey: boolean,
+	/**  Additional rows that must be explicitly included. */
+	requires: string[],
+	/**  A reason this row cannot be copied. */
+	issue: LocalSyncIssue | null,
+	/**  A host-key decision requiring independent, explicit consent. */
+	trust: ImportTrustPreview | null,
+};
+
+/**  Review returned for the current verified Personal Account only. */
+export type LocalSyncReview = {
+	/**  Single-use handle. Neither source data nor hashes leave Rust. */
+	token: string,
+	/**  The exact destination server. */
+	origin: string,
+	/**  The target account on that server. */
+	accountId: string,
+	/**  Live Local data, including rows that need attention. */
+	items: LocalSyncItem[],
+};
 
 /**
  *  A language the interface is written in (`11-client-architecture.md` §4).
