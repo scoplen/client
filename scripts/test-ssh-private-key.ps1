@@ -60,8 +60,9 @@ try {
         Check-LastExit 'build SSH smoke example'
     }
     $suffix = if ($IsWindows) { '.exe' } else { '' }
-    $targetRoot = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path (Get-Location) 'target' }
-    $smoke = Join-Path $targetRoot "debug/examples/ssh_private_key_smoke$suffix"
+    $metadata = & cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json
+    Check-LastExit 'read managed Cargo target directory'
+    $smoke = Join-Path $metadata.target_directory "debug/examples/ssh_private_key_smoke$suffix"
 
     foreach ($entry in $keys) {
         $keyPath = Join-Path $scratch $entry.Name
