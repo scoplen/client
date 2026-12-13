@@ -74,6 +74,10 @@ pub fn restore(window: &WebviewWindow, store: &Store) {
 
 /// Saves the main window's geometry.
 pub fn save(window: &WebviewWindow, store: &Store) {
+    // A CLI update must not checkpoint its hidden WebView over the desktop layout.
+    if !window.is_visible().unwrap_or(false) {
+        return;
+    }
     let Ok(scale) = window.scale_factor() else { return };
     let (Ok(position), Ok(size)) = (window.outer_position(), window.inner_size()) else { return };
     let position = position.to_logical::<f64>(scale);
