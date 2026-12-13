@@ -531,6 +531,11 @@ SFTP connections until the host applies the relevant KRL through `RevokedKeys` o
 withdraws trust. Established connections can continue after either expiry or KRL
 installation. Review managed sessions separately at the Gateway.
 
+An interrupted membership edit requires a fresh read before reuse. Reviewing team
+authority drops previously displayed members, invitations and the member editor.
+Interrupted confirmations cannot resubmit a stale member validator.
+If dissolution was dispatched, check the retained original operation before retrying.
+
 Only currently visible Login rows offer Connect. Their typed Organization `SessionTarget` retains
 canonical origin, Account, Organization and Device; Personal targets are a separate variant.
 Direct, Jump and credential-free proxy paths reuse the native SSH transport. Organization Command

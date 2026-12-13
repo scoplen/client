@@ -14,6 +14,17 @@ import type {
   TeamSummary,
 } from "./ipc/bindings";
 
+function MemberAccessNotice({ dissolve = false }: { dissolve?: boolean }) {
+  const { t } = useI18n();
+  return (
+    <div className="space-y-2 text-sm">
+      <p>{t(dissolve ? "teams.membership.revokeAll" : "teams.membership.revokeMember")}</p>
+      <p>{t("teams.ssh.direct")}</p>
+      <p>{t("teams.ssh.sessions")}</p>
+    </div>
+  );
+}
+
 const roleNames = ["owner", "administrator", "security_auditor", "approver", "member"] as const;
 const roleKeys = {
   owner: "owner",
@@ -22,6 +33,10 @@ const roleKeys = {
   approver: "approver",
   member: "member",
 } as const;
+
+function unknownMutation() {
+  return { status: "error", error: "membershipUnknown" } as const;
+}
 
 function RoleSelection({
   value,
@@ -188,6 +203,10 @@ export function TeamMembership({
   const password = useRef<HTMLInputElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const panel = useRef<HTMLElement>(null);
+  const alert = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (failed && !busy) alert.current?.scrollIntoView?.({ block: "nearest" });
+  }, [failed, busy]);
   const clearPassword = () => {
     if (password.current) password.current.value = "";
     setSecretRevision((value) => value + 1);
@@ -264,11 +283,16 @@ export function TeamMembership({
   const readTeam = () => {
     if (!initialTeamId) return;
     run(async () => {
+      clearPassword();
+      setTeam(null);
+      setEditing(null);
+      setMembers(null);
+      setInvitations(null);
       const current = handle(await commands.teamSettings(initialTeamId));
       if (current) {
         setTeam(current);
         setTeamReviewRequired(false);
-        setEditing(null);
+        if (!current.team.roles.includes("owner")) setRoles((items) => items.filter((role) => role !== "owner"));
       }
     });
   };
@@ -277,6 +301,7 @@ export function TeamMembership({
     const result = await commands.teamInvitations(organization, cursor);
     if (!mounted.current) return false;
     if (result.status === "error") {
+      setInvitations(null);
       setFailed(result.error);
       return ["teamNotFound", "permissionDenied"].includes(result.error);
     }
@@ -290,18 +315,20 @@ export function TeamMembership({
   const listMembers = async (cursor: string | null = null) => {
     if (!team) return;
     const current = handle(await commands.teamMembers(team.team.id, cursor));
+    if (!mounted.current) return;
+    setEditing(null);
     if (current) {
       setMembers((previous) => ({
         ...current,
         items: cursor ? [...(previous?.items ?? []), ...current.items] : current.items,
       }));
-      setEditing(null);
       if (!cursor) setMemberReviewRequired(false);
-    }
+    } else setMembers(null);
   };
   const submit = async (operation: TeamOperationView) => {
     clearPassword();
-    const result = await commands.submitTeamOperation(operation.kind, operation.operationId);
+    const result = await commands.submitTeamOperation(operation.kind, operation.operationId).catch(unknownMutation);
+    if (!mounted.current) return;
     const current = handle(result);
     if (current?.phase === "confirmed") {
       setNotice(true);
@@ -312,6 +339,7 @@ export function TeamMembership({
         if (mounted.current) onMembershipChanged(page ?? undefined);
       } else if (current.kind === "dissolution") {
         setTeam(null);
+        setEditing(null);
         setMembers(null);
         setInvitations(null);
         onMembershipChanged();
@@ -368,25 +396,32 @@ export function TeamMembership({
     clearPassword();
     const captured = confirmation;
     if (captured.kind === "dissolve") {
-      const operation = handle(await commands.prepareTeamDissolution(captured.item.team.id, captured.item.etag));
+      const result = await commands
+        .prepareTeamDissolution(captured.item.team.id, captured.item.etag)
+        .catch(unknownMutation);
+      if (!mounted.current) return;
       setConfirmation(null);
+      setTeamReviewRequired(true);
+      const operation = handle(result);
       if (operation) await submit(operation);
+      else await refreshPending();
       return;
     }
-    const result =
+    const request =
       captured.kind === "revoke"
-        ? await commands.revokeTeamInvitation(captured.item.organizationId, captured.item.id, captured.item.etag)
+        ? commands.revokeTeamInvitation(captured.item.organizationId, captured.item.id, captured.item.etag)
         : captured.kind === "remove"
-          ? await commands.removeTeamMember(captured.item.organizationId, captured.item.id, captured.item.etag)
-          : await commands.removeTeamMember(captured.item.team.id, captured.item.membershipId, captured.item.etag);
+          ? commands.removeTeamMember(captured.item.organizationId, captured.item.id, captured.item.etag)
+          : commands.removeTeamMember(captured.item.team.id, captured.item.membershipId, captured.item.etag);
+    const result = await request.catch(unknownMutation);
     if (!mounted.current) return;
     setConfirmation(null);
+    setEditing(null);
     if (result.status === "error") {
       setFailed(result.error);
       if (captured.kind === "revoke") setInvitationReviewRequired(true);
       else if (captured.kind === "leave") setTeamReviewRequired(true);
       else setMemberReviewRequired(true);
-      setEditing(null);
     } else {
       setNotice(true);
       setInvitations(null);
@@ -445,7 +480,7 @@ export function TeamMembership({
         </p>
       ) : null}
       {failed ? (
-        <p role="alert" className="mt-3 text-sm text-attention">
+        <p ref={alert} role="alert" className="mt-3 scroll-mt-4 text-sm text-attention">
           {t(errorKey)}
         </p>
       ) : null}
@@ -785,13 +820,9 @@ export function TeamMembership({
             clearPassword();
             const captured = editing;
             run(async () => {
-              const result = await commands.updateTeamMember(
-                captured.organizationId,
-                captured.id,
-                captured.etag,
-                editRoles,
-                editStatus,
-              );
+              const result = await commands
+                .updateTeamMember(captured.organizationId, captured.id, captured.etag, editRoles, editStatus)
+                .catch(unknownMutation);
               if (!mounted.current) return;
               setEditing(null);
               if (result.status === "error") {
@@ -833,6 +864,10 @@ export function TeamMembership({
             />
             {t("teams.membership.suspend")}
           </label>
+          {editStatus === "suspended" && editing.status === "active" ? <MemberAccessNotice /> : null}
+          {editStatus === "active" && editing.status === "suspended" ? (
+            <p className="text-sm">{t("teams.membership.restoreBody")}</p>
+          ) : null}
           <div className="flex flex-wrap gap-2">
             <Button type="submit" disabled={locked || memberReviewRequired || !editRoles.length}>
               {t("teams.membership.saveMember")}
@@ -851,13 +886,20 @@ export function TeamMembership({
           }}
           title={t(`teams.membership.${confirmation.kind}`)}
           body={
-            confirmation.kind === "dissolve"
-              ? t("teams.membership.dissolveBody", { name: confirmation.item.team.name })
-              : confirmation.kind === "leave"
-                ? t("teams.membership.leaveBody", { name: confirmation.item.team.name })
-                : confirmation.kind === "remove"
-                  ? t("teams.membership.removeBody", { username: confirmation.item.username })
-                  : t("teams.membership.revokeBody", { username: confirmation.item.recipientUsername })
+            confirmation.kind === "revoke" ? (
+              t("teams.membership.revokeBody", { username: confirmation.item.recipientUsername })
+            ) : (
+              <div className="space-y-3 wrap-anywhere">
+                <p>
+                  {confirmation.kind === "dissolve"
+                    ? t("teams.membership.dissolveBody", { name: confirmation.item.team.name })
+                    : confirmation.kind === "leave"
+                      ? t("teams.membership.leaveBody", { name: confirmation.item.team.name })
+                      : t("teams.membership.removeBody", { username: confirmation.item.username })}
+                </p>
+                <MemberAccessNotice dissolve={confirmation.kind === "dissolve"} />
+              </div>
+            )
           }
           confirmLabel={t(`teams.membership.${confirmation.kind}`)}
           cancelLabel={t("teams.membership.cancel")}

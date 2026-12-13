@@ -247,7 +247,11 @@ it("keeps the captured member validator and blocks another mutation until explic
   await userEvent.click(screen.getByRole("button", { name: "Refresh members" }));
   await userEvent.click(await screen.findByRole("button", { name: "Edit member" }));
   const form = screen.getByRole("form", { name: "Edit member" });
+  expect(form.textContent).not.toContain("KRL");
   await userEvent.click(within(form).getByRole("checkbox", { name: "Suspend team access" }));
+  expect(form.textContent).toContain("withdraws this member’s grants");
+  expect(form.textContent).toContain("RevokedKeys");
+  expect(form.textContent).toContain("Gateway");
   commands.updateTeamMember.mockResolvedValue({ status: "error", error: "membershipConflict" });
   await userEvent.click(within(form).getByRole("button", { name: "Save member roles and access" }));
   await screen.findByRole("alert");
@@ -279,6 +283,7 @@ it("keeps stale invitation actions disabled when only another page is appended",
   await teamReady();
   await userEvent.click(screen.getByRole("button", { name: "Refresh invitations" }));
   await userEvent.click(await screen.findByRole("button", { name: "Revoke invitation" }));
+  expect(screen.getByRole("alertdialog").textContent).not.toContain("KRL");
   await userEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Revoke invitation" }));
   await screen.findByRole("alert");
   expect(commands.revokeTeamInvitation).toHaveBeenCalledExactlyOnceWith(org, invitation, preview.etag);
@@ -293,12 +298,45 @@ it("keeps stale invitation actions disabled when only another page is appended",
   expect(commands.revokeTeamInvitation).toHaveBeenCalledTimes(1);
 });
 
+it.each(["Leave team", "Remove member"])(
+  "explains member revocation before %s and allows cancellation",
+  async (action) => {
+    fixture(org);
+    await teamReady();
+    if (action === "Remove member") await userEvent.click(screen.getByRole("button", { name: "Refresh members" }));
+    await userEvent.click(await screen.findByRole("button", { name: action }));
+    const dialog = screen.getByRole("alertdialog");
+    expect(dialog.textContent).toContain("adds their unexpired certificates to its key revocation list");
+    expect(dialog.textContent).toContain("new SSH or SFTP connections");
+    expect(dialog.textContent).toContain("existing direct SSH connections open");
+    expect(dialog.textContent).toContain("separately at the Gateway");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(commands.removeTeamMember).not.toHaveBeenCalled();
+  },
+);
+
+it("explains that reactivation does not restore grants or revoked certificates", async () => {
+  commands.teamMembers.mockResolvedValue(ok({ items: [{ ...member, status: "suspended" }], nextCursor: null }));
+  fixture(org);
+  await teamReady();
+  await userEvent.click(screen.getByRole("button", { name: "Refresh members" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Edit member" }));
+  const form = screen.getByRole("form", { name: "Edit member" });
+  await userEvent.click(within(form).getByRole("checkbox", { name: "Suspend team access" }));
+  expect(form.textContent).toContain("leaves old grants withdrawn and certificates revoked");
+  expect(form.textContent).not.toContain("KRL");
+  expect(commands.updateTeamMember).not.toHaveBeenCalled();
+});
+
 it("requires destructive confirmation and preserves the reviewed team precondition for dissolution", async () => {
   fixture(org);
   await teamReady();
   await userEvent.click(screen.getByRole("button", { name: "Dissolve team" }));
   const dialog = screen.getByRole("alertdialog");
   expect(within(dialog).getByText(/Personal data and other teams are retained/)).toBeTruthy();
+  expect(dialog.textContent).toContain("revokes all unexpired ones");
+  expect(dialog.textContent).toContain("becomes unavailable for download");
+  expect(dialog.textContent).toContain("Remove trust in this CA on each host");
   expect(commands.prepareTeamDissolution).not.toHaveBeenCalled();
   const dissolution = {
     ...operation,
@@ -331,4 +369,87 @@ it("requires current team review again after changing its own access", async () 
   expect(screen.queryByRole("button", { name: "Edit member" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Invite member" })).toBeNull();
   expect(screen.getByRole("button", { name: "Review current team and permissions" })).toBeTruthy();
+});
+
+it.each(["Remove member", "Leave team", "Revoke invitation", "Dissolve team"])(
+  "closes stale %s review when IPC rejects and prevents immediate repetition",
+  async (action) => {
+    fixture(org);
+    await teamReady();
+    if (action === "Remove member") await userEvent.click(screen.getByRole("button", { name: "Refresh members" }));
+    if (action === "Revoke invitation")
+      await userEvent.click(screen.getByRole("button", { name: "Refresh invitations" }));
+    const command =
+      action === "Revoke invitation"
+        ? commands.revokeTeamInvitation
+        : action === "Dissolve team"
+          ? commands.prepareTeamDissolution
+          : commands.removeTeamMember;
+    command.mockRejectedValueOnce(new Error("internal transport details"));
+    await userEvent.click(await screen.findByRole("button", { name: action }));
+    await userEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: action }));
+    expect((await screen.findByRole("alert")).textContent).toContain("result is unconfirmed");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.getByRole("button", { name: action }).hasAttribute("disabled")).toBe(true);
+    expect(command).toHaveBeenCalledTimes(1);
+    expect(commands.submitTeamOperation).not.toHaveBeenCalled();
+  },
+);
+
+it("recovers a lost dissolution response through its retained operation only", async () => {
+  const dissolution = { ...operation, kind: "dissolution", recipientUsername: null, roles: [], link: null };
+  fixture(org);
+  await teamReady();
+  commands.prepareTeamDissolution.mockResolvedValueOnce(ok(dissolution));
+  commands.pendingTeamOperations.mockResolvedValueOnce(ok([{ ...dissolution, phase: "unknown" }]));
+  commands.submitTeamOperation
+    .mockRejectedValueOnce(new Error("ipc interrupted"))
+    .mockResolvedValueOnce(ok({ ...dissolution, phase: "confirmed" }));
+  await userEvent.click(screen.getByRole("button", { name: "Dissolve team" }));
+  await userEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Dissolve team" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("result is unconfirmed");
+  expect(screen.getByRole("button", { name: "Dissolve team" }).hasAttribute("disabled")).toBe(true);
+  expect(commands.submitTeamOperation).toHaveBeenCalledTimes(1);
+  await userEvent.click(screen.getByRole("button", { name: "Confirm original request" }));
+  expect(commands.prepareTeamDissolution).toHaveBeenCalledExactlyOnceWith(org, team.etag);
+  expect(commands.submitTeamOperation.mock.calls).toEqual([
+    ["dissolution", dissolution.operationId],
+    ["dissolution", dissolution.operationId],
+  ]);
+});
+
+it("closes the suspended member form when IPC rejects and waits for a current review", async () => {
+  fixture(org);
+  await teamReady();
+  await userEvent.click(screen.getByRole("button", { name: "Refresh members" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Edit member" }));
+  const form = screen.getByRole("form", { name: "Edit member" });
+  await userEvent.click(within(form).getByRole("checkbox", { name: "Suspend team access" }));
+  commands.updateTeamMember.mockRejectedValueOnce(new Error("internal transport details"));
+  await userEvent.click(within(form).getByRole("button", { name: "Save member roles and access" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("result is unconfirmed");
+  expect(screen.queryByRole("form", { name: "Edit member" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Edit member" }).hasAttribute("disabled")).toBe(true);
+  expect(commands.updateTeamMember).toHaveBeenCalledTimes(1);
+});
+
+it.each(["member", "denied"])("clears stale administration data after a %s team review", async (status) => {
+  fixture(org);
+  await teamReady();
+  await userEvent.click(screen.getByRole("button", { name: "Refresh invitations" }));
+  await userEvent.click(screen.getByRole("button", { name: "Refresh members" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Edit member" }));
+  commands.teamSettings.mockResolvedValueOnce(
+    status === "member"
+      ? ok({ ...team, team: { ...team.team, roles: ["member"] } })
+      : { status: "error", error: "teamNotFound" },
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Review current team and permissions" }));
+  await ready();
+  expect(screen.queryByText("teammate")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Revoke invitation" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Edit member" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Dissolve team" })).toBeNull();
+  expect(screen.queryByRole("form", { name: "Edit member" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Leave team" }) !== null).toBe(status === "member");
 });

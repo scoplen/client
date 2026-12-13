@@ -1810,8 +1810,12 @@ export const zhHans: Messages = {
   "teams.membership.status.active": "正常",
   "teams.membership.status.suspended": "已暂停",
   "teams.membership.status.removed": "已移除",
-  "teams.membership.dissolveBody":
-    "解散「{name}」？这将撤下团队的托管资产并撤销团队访问。个人数据和其他团队会保留。已安装的主机信任需要另行移除；已有的直连 SSH 会话和证书仍受其实际有效期约束。",
+  "teams.membership.dissolveBody": "解散「{name}」？这将撤下团队的托管资产并撤销团队访问。个人数据和其他团队会保留。",
+  "teams.membership.revokeAll":
+    "团队将停止签发证书并撤销所有未过期的证书。解散后无法再下载团队的密钥撤销列表（KRL）。请在每台主机上移除对此 CA 的信任。",
+  "teams.membership.revokeMember":
+    "团队将撤回该成员的授权，停止为其签发证书，并将其未过期的证书加入团队的密钥撤销列表（KRL）。",
+  "teams.membership.restoreBody": "恢复访问不会恢复原有授权或已撤销的证书。请在该成员重新连接前检查授权。",
   "teams.membership.leaveBody":
     "退出「{name}」并放弃其团队访问？个人数据和其他团队会保留。重新加入需要管理员再次邀请。",
   "teams.membership.removeBody": "将 {username} 移出此团队？重新加入需要新的邀请。其个人账号和其他团队会保留。",

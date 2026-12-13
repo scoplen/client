@@ -2091,7 +2091,13 @@ export const en = {
   "teams.membership.status.suspended": "Suspended",
   "teams.membership.status.removed": "Removed",
   "teams.membership.dissolveBody":
-    "Dissolve “{name}”? This withdraws its managed assets and removes team access. Personal data and other teams are retained. Remove installed host trust separately; existing direct SSH sessions and certificates are subject to their actual validity.",
+    "Dissolve “{name}”? This withdraws its managed assets and removes team access. Personal data and other teams are retained.",
+  "teams.membership.revokeAll":
+    "The team stops issuing certificates and revokes all unexpired ones. Its key revocation list (KRL) becomes unavailable for download. Remove trust in this CA on each host.",
+  "teams.membership.revokeMember":
+    "The team withdraws this member’s grants, stops issuing certificates to them and adds their unexpired certificates to its key revocation list (KRL).",
+  "teams.membership.restoreBody":
+    "Restoring access leaves old grants withdrawn and certificates revoked. Review the member’s grants before they reconnect.",
   "teams.membership.leaveBody":
     "Leave “{name}” and lose its team access? Personal data and other teams are retained. An administrator must invite you again to return.",
   "teams.membership.removeBody":
