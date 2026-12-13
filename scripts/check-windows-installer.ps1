@@ -40,7 +40,7 @@ $temp = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
 $scratch = Join-Path $temp ('scoplen-nsis-acceptance-' + [guid]::NewGuid().ToString('N'))
 $install = Join-Path $scratch 'Scoplen desktop'
 $desktop = Join-Path $install 'scoplen.exe'
-$helper = Join-Path $install 'spl.exe'
+$helper = Join-Path $install 'sssh.exe'
 $uninstaller = Join-Path $install 'uninstall.exe'
 $data = Join-Path $scratch 'Local profile'
 $testEnvironment = @{
@@ -50,6 +50,7 @@ $testEnvironment = @{
     WEBVIEW2_USER_DATA_FOLDER = (Join-Path $scratch 'WebView profile')
 }
 $passed = $false
+$originalPath = [Environment]::GetEnvironmentVariable('Path', 'User')
 
 function Invoke-InstalledCheck([string]$binary, [string]$phase, [string]$arguments) {
     $start = @{
@@ -80,6 +81,28 @@ try {
     Set-Acl -LiteralPath $scratch -AclObject $acl
     $process = Start-Process -FilePath $package -ArgumentList "/S /NS /D=$install" -WindowStyle Hidden -PassThru
     Wait-Success $process 90000 'install'
+    $firstPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+    if (@($firstPath.Split(';') | Where-Object { $_ -ieq $install }).Count -ne 1) {
+        throw 'The initial installation did not register the CLI exactly once'
+    }
+    $process = Start-Process -FilePath $package -ArgumentList "/S /NS /D=$install" -WindowStyle Hidden -PassThru
+    Wait-Success $process 90000 'repair'
+    $currentPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+    if ($currentPath -cne $firstPath) {
+        throw 'Repair must leave the existing user PATH unchanged'
+    }
+    $savedPath = $env:Path
+    try {
+        $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + $currentPath
+        if ((Get-Command sssh -CommandType Application).Source -ine $helper) {
+            throw 'A new terminal did not resolve the installed CLI'
+        }
+        if ((& sssh --version) -notmatch '^sssh ' -or $LASTEXITCODE -ne 0) {
+            throw 'The installed CLI did not start by name'
+        }
+    } finally {
+        $env:Path = $savedPath
+    }
     if (-not (Test-Path -LiteralPath $desktop -PathType Leaf) -or
         -not (Test-Path -LiteralPath $helper -PathType Leaf)) {
         throw 'The installed desktop or helper is missing'
@@ -115,6 +138,9 @@ try {
         if ($location -ine $install) { throw 'Refusing to uninstall an application outside the test directory' }
         $process = Start-Process -FilePath $uninstaller -ArgumentList "/S _?=$install" -WindowStyle Hidden -PassThru
         Wait-Success $process 90000 'uninstall'
+        if ([Environment]::GetEnvironmentVariable('Path', 'User') -cne $originalPath) {
+            throw 'The uninstaller did not restore the original user PATH'
+        }
         if ((Test-Path -LiteralPath $uninstallKey) -or (Test-Path -LiteralPath $association)) {
             throw 'The uninstaller left an active test installation or setup-file handler'
         }
@@ -146,4 +172,4 @@ try {
     }
 }
 
-Write-Output 'NSIS install, setup-file command, Local first launch and restart, installed helper, and uninstall passed.'
+Write-Output 'NSIS install, repair, CLI registration, setup-file command, Local first launch and restart, installed helper, and uninstall passed.'

@@ -66,10 +66,10 @@ pub enum OpenSshExportProfileError {
 fn keychain_action(keychain: MacKeychain) -> &'static str {
     match keychain {
         MacKeychain::Login => {
-            "Run the installed app's Contents/MacOS/spl with --dry-run for this profile, keeping input and output connected to Terminal. If macOS prompts, verify the helper and item before allowing access."
+            "Run the installed app's Contents/MacOS/sssh with --dry-run for this profile, keeping input and output connected to Terminal. If macOS prompts, verify the helper and item before allowing access."
         }
         MacKeychain::DataProtection => {
-            "Use the spl inside the same installed Scoplen app. If access is still denied, generate the config in Settings > Data and ask the distributor to check both executables' Keychain entitlements."
+            "Use the sssh inside the same installed Scoplen app. If access is still denied, generate the config in Settings > Data and ask the distributor to check both executables' Keychain entitlements."
         }
     }
 }

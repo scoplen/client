@@ -2,7 +2,7 @@
 
 //! The Scoplen desktop application.
 
-// Preview installers also ship debug builds. Only the separate spl helper needs a console.
+// Preview installers also ship debug builds. Only the separate sssh helper needs a console.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 fn main() {

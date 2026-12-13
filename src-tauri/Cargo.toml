@@ -18,8 +18,8 @@ name = "scoplen"
 path = "src/main.rs"
 
 [[bin]]
-name = "spl"
-path = "src/bin/spl.rs"
+name = "sssh"
+path = "src/bin/sssh.rs"
 
 [build-dependencies]
 tauri-build.workspace = true
@@ -40,6 +40,7 @@ tauri.workspace = true
 tauri-plugin-dialog.workspace = true
 tauri-specta.workspace = true
 tempfile.workspace = true
+tokio.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 tauri-plugin-single-instance.workspace = true

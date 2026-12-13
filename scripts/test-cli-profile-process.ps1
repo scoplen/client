@@ -14,13 +14,13 @@ function Check-LastExit([string]$description) {
 
 try {
     New-Item -ItemType Directory -Path $scratch | Out-Null
-    & cargo build --locked -p scoplen-client-app --bin spl *> (Join-Path $scratch 'helper-build.log')
+    & cargo build --locked -p scoplen-client-app --bin sssh *> (Join-Path $scratch 'helper-build.log')
     Check-LastExit 'Build actual console helper'
     $metadata = & cargo metadata --locked --no-deps --format-version 1 2> (Join-Path $scratch 'metadata.stderr')
     Check-LastExit 'Read Cargo target metadata'
     $target = ($metadata | ConvertFrom-Json).target_directory
     $suffix = if ($IsWindows) { '.exe' } else { '' }
-    $env:SCOPLEN_CONFIG_GENERATE_HELPER = Join-Path $target "debug/spl$suffix"
+    $env:SCOPLEN_CONFIG_GENERATE_HELPER = Join-Path $target "debug/sssh$suffix"
     if (-not (Test-Path -LiteralPath $env:SCOPLEN_CONFIG_GENERATE_HELPER -PathType Leaf)) {
         throw 'The built console helper is missing'
     }

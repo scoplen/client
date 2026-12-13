@@ -217,11 +217,11 @@ fn assert_no_fixture_secrets(bytes: &[u8]) {
 }
 
 #[tokio::test]
-#[ignore = "run scripts/test-cli-profile-process.ps1 with the actual spl executable"]
+#[ignore = "run scripts/test-cli-profile-process.ps1 with the actual sssh executable"]
 async fn actual_cli_selects_two_installed_personal_profiles_and_local_without_mutating_desktop() {
     let binary = PathBuf::from(
         std::env::var_os("SCOPLEN_CONFIG_GENERATE_HELPER")
-            .expect("provide the actual built spl helper"),
+            .expect("provide the actual built sssh helper"),
     );
     assert!(
         binary.is_absolute() && binary.is_file(),

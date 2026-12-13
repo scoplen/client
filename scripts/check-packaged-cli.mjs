@@ -11,7 +11,7 @@ let passed = false;
 
 function generationFailure(fixtureStderr) {
   if (/^Error: Elapsed\(\(\)\)\r?$/m.test(fixtureStderr)) return "helper-timeout";
-  // publish_generation retains these two streams locally once the packaged spl process exits.
+  // publish_generation retains these two streams locally once the packaged sssh process exits.
   try {
     // The CLI writes its fixed refusal last; preceding platform diagnostics stay private.
     const lastLine = readFileSync(join(scratch, "packaged-helper-helper.stderr"), "utf8")
@@ -140,7 +140,7 @@ Set-Acl -LiteralPath $env:SCOPLEN_CLI_PACKAGE_SCRATCH -AclObject $acl`,
   const suffix = process.platform === "win32" ? ".exe" : "";
   let helper;
   if (process.platform === "darwin") {
-    helper = join(target, "release/bundle/macos/Scoplen.app/Contents/MacOS/spl");
+    helper = join(target, "release/bundle/macos/Scoplen.app/Contents/MacOS/sssh");
   } else {
     const directory = join(target, "release/bundle/nsis");
     const installers = readdirSync(directory).filter((name) => name.endsWith(".exe"));
@@ -148,13 +148,13 @@ Set-Acl -LiteralPath $env:SCOPLEN_CLI_PACKAGE_SCRATCH -AclObject $acl`,
     const extracted = join(scratch, "extracted");
     // The Windows runner image supplies 7zip; extraction does not run the installer.
     run("7z", ["x", "-y", `-o${extracted}`, join(directory, installers[0])], "extract");
-    helper = join(extracted, "spl.exe");
+    helper = join(extracted, "sssh.exe");
   }
   assert(existsSync(helper), "desktop package omitted the console helper");
   const missing = join(scratch, "missing-store");
   const env = { ...process.env, SPL_DATA_DIR: missing };
   assert(run(helper, ["--help"], "help", { env }).includes("config"));
-  assert(run(helper, ["--version"], "version", { env }).trim().startsWith("spl "));
+  assert(run(helper, ["--version"], "version", { env }).trim().startsWith("sssh "));
   assert(!existsSync(missing), "help or version created application data");
 
   run(

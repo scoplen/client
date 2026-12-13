@@ -42,6 +42,8 @@ use crate::store::Store;
 
 mod agent;
 pub(crate) mod agent_forwarding;
+#[cfg(any(windows, target_os = "macos"))]
+pub mod cli;
 pub(crate) mod command_credential;
 pub mod preparation;
 pub(crate) mod proxy_command;

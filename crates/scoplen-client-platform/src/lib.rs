@@ -10,11 +10,14 @@
 
 pub mod browser;
 pub mod clipboard;
+#[cfg(windows)]
+pub mod command_path;
 pub mod credentials;
 pub mod data_directory;
 pub mod file_identity;
 pub mod keystore;
 pub mod ssh_agent;
+pub mod terminal;
 pub mod text_editor;
 
 /// The user's preferred languages as the operating system reports them, most

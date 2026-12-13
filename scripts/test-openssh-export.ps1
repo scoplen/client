@@ -46,12 +46,12 @@ try {
     $suffix = if ($IsWindows) { '.exe' } else { '' }
     $smoke = Join-Path $metadata.target_directory "debug/examples/openssh_export_smoke$suffix"
     if ($CliHelper) {
-        & cargo build --locked -p scoplen-client-app --bin spl *> (Join-Path $scratch 'helper-build.log')
+        & cargo build --locked -p scoplen-client-app --bin sssh *> (Join-Path $scratch 'helper-build.log')
         if ($LASTEXITCODE -ne 0) {
             Get-Content -LiteralPath (Join-Path $scratch 'helper-build.log') -Tail 35
             throw 'build generated-Include helper failed'
         }
-        $env:SCOPLEN_EXPORT_HELPER = Join-Path $metadata.target_directory "debug/spl$suffix"
+        $env:SCOPLEN_EXPORT_HELPER = Join-Path $metadata.target_directory "debug/sssh$suffix"
     } else {
         $env:SCOPLEN_EXPORT_HELPER = $null
     }

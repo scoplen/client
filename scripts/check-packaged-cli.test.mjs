@@ -63,7 +63,7 @@ const cases = [
   {
     name: "identifies a data protection Keychain refusal after a successful writer reopen",
     helperError:
-      "The data protection Keychain could not authorize this helper to read the saved local key. Use the spl inside the same installed Scoplen app. If access is still denied, generate the config in Settings > Data and ask the distributor to check both executables' Keychain entitlements.",
+      "The data protection Keychain could not authorize this helper to read the saved local key. Use the sssh inside the same installed Scoplen app. If access is still denied, generate the config in Settings > Data and ask the distributor to check both executables' Keychain entitlements.",
     category: "protected-keychain-authorization-failed",
     fixtureError: "packaged-helper: writer=reopened",
     writer: "reopened",
@@ -71,7 +71,7 @@ const cases = [
   {
     name: "identifies a login Keychain refusal without echoing unknown writer output",
     helperError:
-      "The login Keychain could not authorize this helper to read the saved local key. Run the installed app's Contents/MacOS/spl with --dry-run for this profile, keeping input and output connected to Terminal. If macOS prompts, verify the helper and item before allowing access.",
+      "The login Keychain could not authorize this helper to read the saved local key. Run the installed app's Contents/MacOS/sssh with --dry-run for this profile, keeping input and output connected to Terminal. If macOS prompts, verify the helper and item before allowing access.",
     category: "login-keychain-authorization-failed",
     fixtureError: "packaged-helper: writer=private detail",
   },
@@ -127,7 +127,7 @@ for (const {
     const failed = timedOut || category !== undefined;
     const root = mkdtempSync(join(tmpdir(), "scoplen-package-runner-test-"));
     const packageRoot = join(root, "package");
-    const helper = join(packageRoot, "release/bundle/macos/Scoplen.app/Contents/MacOS/spl");
+    const helper = join(packageRoot, "release/bundle/macos/Scoplen.app/Contents/MacOS/sssh");
     let scratch;
     let generated = false;
     try {
@@ -157,7 +157,7 @@ for (const {
             }
             if (executable === "cargo" && args[0] === "build") return ok();
             if (executable === helper && args[0] === "--help") return ok("config");
-            if (executable === helper && args[0] === "--version") return ok("spl test");
+            if (executable === helper && args[0] === "--version") return ok("sssh test");
             if (args[0] === "--packaged-helper") {
               assert.equal(args[1], helper);
               assert.equal(args[2], `${join(scratch, "data")}/.`);

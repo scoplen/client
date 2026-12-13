@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Explicit OpenSSH generation and export from an existing device-local profile.
+//! Scoplen's command-line client, using the same saved inventory as the desktop.
 
 use std::{
     collections::VecDeque,
@@ -21,21 +21,33 @@ use zeroize::Zeroizing;
 
 use crate::generated_open_ssh::GeneratedOpenSshState;
 
+#[cfg(any(windows, target_os = "macos"))]
+mod connect;
+
 const IDENTIFIER: &str = "com.scoplen.client";
-const HELP: &str = "Scoplen configuration helper
+const HELP: &str = "Scoplen CLI (sssh)
 
 Usage:
-  spl config generate --list-profiles [--catalog-passphrase-file <path>]
-  spl config generate --profile <local|profile-uuid>
+  sssh                           Choose a saved Login in a terminal
+  sssh host list [options]
+  sssh [connect] [options] [-p port] [user@]host [command ...]
+  sssh -- host [command ...]      Use a name that matches a subcommand
+  sssh config generate --list-profiles [--catalog-passphrase-file <path>]
+  sssh config generate --profile <local|profile-uuid>
     [--identity-file <login-uuid> <path>]...
     [--catalog-passphrase-file <path>] [--passphrase-file <path>]
     [--dry-run | --yes]
-  spl export --profile <local|profile-uuid> --output <new-directory>
+  sssh export --profile <local|profile-uuid> --output <new-directory>
     [--identity-file <login-uuid> <path>]...
     [--catalog-passphrase-file <path>] [--passphrase-file <path>]
     [--dry-run | --yes]
-  spl --help
-  spl --version
+  sssh --help
+  sssh --version
+
+Connections default to Local. Options: --profile <local|profile-uuid>,
+--passphrase-file <path>, --catalog-passphrase-file <path> (Personal).
+Use a saved name, address, [IPv6]:port or Login ID from sssh host list.
+Verify each host key in Scoplen first. Commands run once on the remote shell.
 
 Use an installed device-local profile UUID from --list-profiles.
 Passphrase files contain exact nonempty UTF-8; whitespace and final newlines count.
@@ -96,20 +108,42 @@ impl From<io::Error> for Failure {
     }
 }
 
-/// Run the console helper without starting a desktop application or network runtime.
+/// Run the CLI without starting a desktop application.
 pub fn run() -> ExitCode {
-    let stdin = io::stdin();
-    let stdout = io::stdout();
-    let terminal = stdin.is_terminal() && stdout.is_terminal();
-    let result = parse(std::env::args_os().skip(1).collect())
-        .and_then(|command| execute(command, &mut stdin.lock(), &mut stdout.lock(), terminal));
-    match result {
-        Ok(()) => ExitCode::SUCCESS,
+    match dispatch(std::env::args_os().skip(1).collect()) {
+        Ok(code) => ExitCode::from(code),
         Err(error) => {
             let _ = writeln!(io::stderr().lock(), "{}", error.message);
             ExitCode::from(error.code)
         }
     }
+}
+
+fn dispatch(args: VecDeque<OsString>) -> Result<u8, Failure> {
+    let stdin = io::stdin();
+    let stdout = io::stdout();
+    let terminal = stdin.is_terminal() && stdout.is_terminal();
+    let first = args.front().and_then(|s| s.to_str());
+    #[cfg(windows)]
+    if args.len() == 1 && matches!(first, Some("--install-user-path" | "--remove-user-path")) {
+        scoplen_client_platform::command_path::register(first == Some("--install-user-path"))
+            .map_err(|_| Failure::operation("Could not update the current user's PATH."))?;
+        return Ok(0);
+    }
+    #[cfg(any(windows, target_os = "macos"))]
+    if !matches!(first, Some("config" | "export" | "--help" | "-h" | "--version" | "-V")) {
+        if (args.is_empty() && !terminal)
+            || (matches!(first, Some("connect" | "host"))
+                && args.len() == 2
+                && args[1].to_str().is_some_and(|arg| matches!(arg, "--help" | "-h")))
+        {
+            stdout.lock().write_all(HELP.as_bytes())?;
+            return Ok(0);
+        }
+        return connect::run(args, terminal);
+    }
+    execute(parse(args)?, &mut stdin.lock(), &mut stdout.lock(), terminal)?;
+    Ok(0)
 }
 
 fn parse(mut args: VecDeque<OsString>) -> Result<Command, Failure> {
@@ -127,13 +161,13 @@ fn parse(mut args: VecDeque<OsString>) -> Result<Command, Failure> {
             Some("--help" | "-h") if args.is_empty() => return Ok(Command::Help),
             _ => {
                 return Err(Failure::usage(
-                    "Expected 'spl config generate'. Use --help for usage.",
+                    "Expected 'sssh config generate'. Use --help for usage.",
                 ));
             }
         },
         _ => {
             return Err(Failure::usage(
-                "Expected 'spl config generate' or 'spl export'. Use --help for usage.",
+                "Expected 'sssh config generate' or 'sssh export'. Use --help for usage.",
             ));
         }
     };
@@ -282,7 +316,7 @@ fn execute(
             return Ok(());
         }
         Command::Version => {
-            writeln!(output, "spl {}", env!("CARGO_PKG_VERSION"))?;
+            writeln!(output, "sssh {}", env!("CARGO_PKG_VERSION"))?;
             return Ok(());
         }
         Command::OpenSsh(options) => options,

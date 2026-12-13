@@ -28,7 +28,7 @@ impl Fixture {
         let slot = Some(
             scoplen_client_platform::keystore::LoginKeychainTestFixture::new(
                 directory.path(),
-                Path::new(env!("CARGO_BIN_EXE_spl")),
+                Path::new(env!("CARGO_BIN_EXE_sssh")),
             )
             .unwrap()
             .slot(directory.path()),
@@ -50,7 +50,7 @@ impl Drop for Fixture {
 }
 
 fn helper(directory: &Path, args: &[&std::ffi::OsStr]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_spl"))
+    Command::new(env!("CARGO_BIN_EXE_sssh"))
         .env("SPL_DATA_DIR", directory)
         .args(args)
         .stdin(Stdio::null())
@@ -103,6 +103,38 @@ fn help_version_usage_and_missing_data_never_initialize_a_store() {
         assert_eq!(output.status.code(), Some(1));
     }
     assert!(!missing.exists());
+}
+
+#[test]
+fn saved_targets_require_exact_users_and_ports_and_hide_secrets() {
+    let fixture = Fixture::new();
+    let directory = fixture.directory.path();
+    let inventory = Inventory::new(fixture.data.store().unwrap());
+    for (name, address, port) in
+        [("build", "a.test", 2222), ("test\n\u{1b}[31m", "2001:db8::1", 22)]
+    {
+        inventory
+            .add_host(NewHost {
+                name: Some(name.into()),
+                address: address.into(),
+                port: Some(port),
+                username: "qa".into(),
+                sign_in: SignIn::Password { password: "fixture-omitted-secret".into() },
+            })
+            .unwrap();
+    }
+    let output = run(directory, &["host", "list"]);
+    assert!(output.status.success());
+    let listing = text(&output);
+    assert!(listing.contains("build  qa@a.test:2222  Direct"));
+    assert!(listing.contains(r"test\n\u{1b}[31m  qa@[2001:db8::1]:22  Direct"));
+    assert!(!listing.contains("fixture-omitted-secret"));
+    assert!(!listing.contains('\u{1b}'));
+    for target in ["a.test:22", "other@build", "qa@[2001:db8::1]:2222", "buil"] {
+        let result = run(directory, &[target, "true"]);
+        assert_eq!(result.status.code(), Some(1));
+        assert!(String::from_utf8_lossy(&result.stderr).contains("No matching saved Login"));
+    }
 }
 
 #[test]
@@ -385,8 +417,8 @@ fn a_differently_signed_helper_cannot_export_a_fresh_desktop_store() {
         .unwrap();
 
     let untrusted = tempfile::tempdir().unwrap();
-    let executable = untrusted.path().join("spl");
-    std::fs::copy(env!("CARGO_BIN_EXE_spl"), &executable).unwrap();
+    let executable = untrusted.path().join("sssh");
+    std::fs::copy(env!("CARGO_BIN_EXE_sssh"), &executable).unwrap();
     let signed = Command::new("/usr/bin/codesign")
         .args(["--force", "--sign", "-", "--identifier", "org.example.unapproved-helper"])
         .arg(&executable)

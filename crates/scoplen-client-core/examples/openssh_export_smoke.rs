@@ -270,17 +270,28 @@ async fn run_in_directory(args: &[String], scratch: &Path) -> Result<()> {
             ..Default::default()
         },
     )?;
+    // The server has several host keys. Only pin the negotiated key after
+    // comparing it with the trusted keys imported from the fixture owner.
+    let presented = scoplen_client_core::connection::probe_host_key(
+        &scoplen_client_core::connection::resolve_connection_plan(&store, password_profile)?,
+    )
+    .await?;
     let actual = Repository::<TrustRecord>::new(&store)
         .list()?
         .into_iter()
-        .find(|t| t.host == Some(Uuid::parse_str(&source_host.summary.id).unwrap()))
-        .unwrap();
+        .find(|t| {
+            t.host == Some(Uuid::parse_str(&source_host.summary.id).unwrap())
+                && t.key.as_deref() == Some(&presented.key)
+                && t.fingerprint.as_deref() == Some(&presented.fingerprint)
+        })
+        .ok_or("Negotiated host key did not match the imported fixture keys")?;
     for host in [&password_host, &agent_host, &jump_host] {
         Repository::<TrustRecord>::new(&store).create(TrustRecordChange {
             host: Edit::Set(Uuid::parse_str(&host.summary.id)?),
             key: Edit::Set(actual.key.clone().unwrap()),
             fingerprint: Edit::Set(actual.fingerprint.clone().unwrap()),
             provenance: Some(Provenance::Manual),
+            accepted_by_device: Edit::Set(store.device_id()),
             ..Default::default()
         })?;
     }
@@ -297,6 +308,55 @@ async fn run_in_directory(args: &[String], scratch: &Path) -> Result<()> {
         provenance: Some(Provenance::Manual),
         ..Default::default()
     })?;
+    if let Some(helper) = env::var_os("SCOPLEN_EXPORT_HELPER") {
+        let invoke = |target: &str| {
+            let mut child = tokio::process::Command::new(&helper);
+            child
+                .env("SPL_DATA_DIR", scratch)
+                .args(["connect", "--passphrase-file"])
+                .arg(scratch.join("local-passphrase"))
+                .args([
+                    "-p",
+                    &port.to_string(),
+                    target,
+                    "cat; printf cli-out; printf cli-err >&2; exit 37",
+                ])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .kill_on_drop(true);
+            async move {
+                tokio::time::timeout(Duration::from_secs(30), async {
+                    let mut process = child.spawn()?;
+                    process.stdin.take().unwrap().write_all(b"cli-in:").await?;
+                    process.wait_with_output().await
+                })
+                .await
+            }
+        };
+        let ambiguous = invoke("smoke@127.0.0.1").await??;
+        assert_eq!(ambiguous.status.code(), Some(1));
+        assert!(String::from_utf8_lossy(&ambiguous.stderr).contains("More than one saved Login"));
+        for untrusted in ["No saved trust", "Independent wrong trust"] {
+            let denied = invoke(untrusted).await??;
+            assert_eq!(denied.status.code(), Some(255));
+            assert!(denied.stdout.is_empty());
+            assert!(String::from_utf8_lossy(&denied.stderr).contains("host key"));
+        }
+        for exact in ["smoke@Password fixture", &password_profile.to_string()] {
+            let output = invoke(exact).await??;
+            assert_eq!(
+                output.status.code(),
+                Some(37),
+                "sssh command did not return its exit status"
+            );
+            assert_eq!(output.stdout, b"cli-in:cli-out");
+            assert_eq!(output.stderr, b"cli-err");
+        }
+        eprintln!(
+            "sssh: saved Login, ambiguous route, host-key refusal, stdin, EOF, stdout, stderr and exit status passed"
+        );
+    }
     let preview = inventory.preview_open_ssh_export(vec![])?;
     assert_eq!(preview.entries.len(), 6);
     assert!(preview.skipped.is_empty());

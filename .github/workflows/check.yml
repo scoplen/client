@@ -49,7 +49,7 @@ jobs:
         env:
           SCOPLEN_MACOS_TEST_KEYCHAIN: isolated
         run: cargo test --workspace --all-targets --no-fail-fast
-      - name: Verify Local and two installed Personal profiles through spl
+      - name: Verify Local and two installed Personal profiles through sssh
         env:
           SCOPLEN_MACOS_TEST_KEYCHAIN: isolated
         shell: pwsh
@@ -201,6 +201,9 @@ jobs:
       - name: Build
         id: bundle
         run: ${{ matrix.build }}
+      - name: Package the macOS desktop and terminal command
+        if: runner.os == 'macOS'
+        run: bash scripts/package-macos-cli.sh target/release/bundle/macos/Scoplen.app target/release/bundle/Scoplen.pkg
       - name: Verify the packaged console helper independently
         env:
           SCOPLEN_MACOS_TEST_KEYCHAIN: isolated
