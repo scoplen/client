@@ -56,9 +56,7 @@ mod directory_copy;
 mod directory_sync;
 mod editor;
 mod file_compare;
-pub use file_compare::{
-    ComparedLine, ComparedRow, FileComparison, FileComparisonError, FileComparisonPeer,
-};
+pub use file_compare::{ComparedBlock, FileComparison, FileComparisonError, FileComparisonPeer};
 pub mod file_drop;
 mod forwards;
 mod snippets;

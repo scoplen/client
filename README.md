@@ -420,7 +420,10 @@ To compare it, choose
 connected host in the same Local or Personal profile. The view reads both files over
 their current SSH connections and compares complete UTF-8 content up to 256 KiB per
 host. It shows login, endpoint, and line numbers on both sides, including differing
-line endings. An incomplete read shows which side failed. Closing the comparison,
+line endings. Unchanged spans fold around the changes. Pages contain up to 240 rows.
+Changing pages or selecting **Show only changes** uses the same reads. When the
+alignment limit is reached, inspect the two texts in line order instead.
+An incomplete read shows which side failed. Closing the comparison,
 changing panes or profiles, or losing either transport discards the comparison.
 The file panel shows its authenticated SFTP endpoint. If the file service refuses
 startup or doesn't respond within ten seconds, the terminal stays available and

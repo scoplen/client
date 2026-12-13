@@ -690,7 +690,7 @@ it("compares a terminal selection only after a peer is chosen, then discards a l
   await first.emit({ kind: "closed" });
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Compare with another host" })).toBeNull());
   await act(() =>
-    pending.resolve({ identical: true, differences: 0, omittedRows: 0, alignmentLimited: false, rows: [] }),
+    pending.resolve({ identical: true, differences: 0, omittedRows: 0, alignmentLimited: false, blocks: [] }),
   );
   expect(screen.queryByText("The files are identical.")).toBeNull();
   expect(f.matching("session_cancel_file_operation")).toHaveLength(2);

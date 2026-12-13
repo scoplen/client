@@ -159,8 +159,9 @@ async fn exercise_comparison(
     let change =
         compare("changed").await.map_err(|issue| format!("comparison failed: {issue:?}"))?;
     assert_eq!(change.differences, 1);
-    assert_eq!(change.rows[1].left.as_ref().unwrap().text, "timeout_ms = 250\n");
-    assert_eq!(change.rows[1].right.as_ref().unwrap().text, "timeout_ms = 2500\n");
+    assert!(change.blocks[1].changed);
+    assert_eq!(change.blocks[1].left, "timeout_ms = 250\n");
+    assert_eq!(change.blocks[1].right, "timeout_ms = 2500\n");
     assert!(
         compare("empty")
             .await

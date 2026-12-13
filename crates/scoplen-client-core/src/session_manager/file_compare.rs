@@ -4,7 +4,8 @@ use super::*;
 use serde::Deserialize;
 
 const MAX_ALIGNMENT_CELLS: usize = 1_000_000;
-const MAX_DISPLAY_ROWS: usize = 240;
+const MAX_BLOCK_ROWS: usize = 240;
+const CONTEXT_ROWS: usize = 2;
 
 /// One exact existing terminal transport for a read-only comparison.
 #[allow(missing_docs)]
@@ -15,7 +16,7 @@ pub struct FileComparisonPeer {
     pub transport_id: String,
 }
 
-/// A complete comparison conclusion, with a bounded set of aligned rows for display.
+/// A complete comparison. Only unchanged context is omitted.
 #[allow(missing_docs)]
 #[derive(Debug, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -24,31 +25,32 @@ pub struct FileComparison {
     pub alignment_limited: bool,
     pub omitted_rows: u32,
     pub differences: u32,
-    pub rows: Vec<ComparedRow>,
+    pub blocks: Vec<ComparedBlock>,
 }
 
-/// Two aligned lines. An insertion or deletion has one empty side.
-#[allow(missing_docs)]
-#[derive(Debug, PartialEq, Eq, Serialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct ComparedRow {
-    pub left: Option<ComparedLine>,
-    pub right: Option<ComparedLine>,
-    pub changed: bool,
-}
-
-/// A literal line and its original one-based line number, including the line ending.
+/// Consecutive rows with the same change status, including original line endings.
+/// Start numbers are one-based. A shorter side is blank after its final line.
 #[allow(missing_docs)]
 #[derive(PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
-pub struct ComparedLine {
-    pub number: u32,
-    pub text: String,
+pub struct ComparedBlock {
+    pub left_start: u32,
+    pub right_start: u32,
+    pub left: String,
+    pub right: String,
+    pub count: u32,
+    pub changed: bool,
 }
 
-impl std::fmt::Debug for ComparedLine {
+impl std::fmt::Debug for ComparedBlock {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.debug_struct("ComparedLine").field("number", &self.number).finish_non_exhaustive()
+        formatter
+            .debug_struct("ComparedBlock")
+            .field("left_start", &self.left_start)
+            .field("right_start", &self.right_start)
+            .field("count", &self.count)
+            .field("changed", &self.changed)
+            .finish_non_exhaustive()
     }
 }
 
@@ -162,7 +164,7 @@ fn compare(left: &str, right: &str) -> FileComparison {
         alignment_limited: false,
         omitted_rows: 0,
         differences: 0,
-        rows: Vec::new(),
+        blocks: Vec::new(),
     };
     if result.identical {
         return result;
@@ -178,25 +180,41 @@ fn compare(left: &str, right: &str) -> FileComparison {
         .count();
     let a = &left[prefix..left.len() - suffix];
     let b = &right[prefix..right.len() - suffix];
-    let mut add_row = |first: Option<usize>, second: Option<usize>, changed: bool| {
-        result.differences += u32::from(changed);
-        if result.rows.len() == MAX_DISPLAY_ROWS {
-            result.omitted_rows += 1;
+    // A file can consist of 262,144 newlines. Send text once per contiguous run
+    // in bounded chunks, without allocating or serializing an object per line.
+    let mut add = |i: usize, j: usize, n: usize, m: usize, changed: bool| {
+        for offset in (0..n.max(m)).step_by(MAX_BLOCK_ROWS) {
+            let end = offset + MAX_BLOCK_ROWS;
+            let first = i + offset.min(n);
+            let second = j + offset.min(m);
+            let l = &left[first..i + end.min(n)];
+            let r = &right[second..j + end.min(m)];
+            result.blocks.push(ComparedBlock {
+                left_start: first as u32 + 1,
+                right_start: second as u32 + 1,
+                left: l.concat(),
+                right: r.concat(),
+                count: l.len().max(r.len()) as u32,
+                changed,
+            });
+        }
+    };
+    let (mut next_left, mut next_right) = (0, 0);
+    let mut change = |first: std::ops::Range<usize>, second: std::ops::Range<usize>| {
+        if first.is_empty() && second.is_empty() {
             return;
         }
-        let line = |lines: &[&str], index: usize| ComparedLine {
-            number: index as u32 + 1,
-            text: lines[index].to_owned(),
-        };
-        result.rows.push(ComparedRow {
-            left: first.map(|index| line(&left, index)),
-            right: second.map(|index| line(&right, index)),
-            changed,
-        });
+        let (i, j) = (prefix + first.start, prefix + second.start);
+        let gap = i - next_left;
+        let after = if result.differences == 0 { 0 } else { gap.min(CONTEXT_ROWS) };
+        let before = (gap - after).min(CONTEXT_ROWS);
+        result.omitted_rows += (gap - after - before) as u32;
+        add(next_left, next_right, after, after, false);
+        add(i - before, j - before, before, before, false);
+        add(i, j, first.len(), second.len(), true);
+        result.differences += first.len().max(second.len()) as u32;
+        (next_left, next_right) = (prefix + first.end, prefix + second.end);
     };
-    for i in prefix.saturating_sub(2)..prefix {
-        add_row(Some(i), Some(i), false);
-    }
     let width = b.len() + 1;
     let cells = (a.len() + 1).saturating_mul(width);
     let align = !a.is_empty() && !b.is_empty() && cells <= MAX_ALIGNMENT_CELLS;
@@ -222,8 +240,7 @@ fn compare(left: &str, right: &str) -> FileComparison {
         let (mut i, mut j, mut first, mut second) = (0, 0, 0, 0);
         while i < a.len() && j < b.len() {
             if a_ids[i] == b_ids[j] {
-                add_changed_range(first..i, second..j, prefix, &mut add_row);
-                add_row(Some(prefix + i), Some(prefix + j), false);
+                change(first..i, second..j);
                 i += 1;
                 j += 1;
                 (first, second) = (i, j);
@@ -233,28 +250,16 @@ fn compare(left: &str, right: &str) -> FileComparison {
                 j += 1;
             }
         }
-        add_changed_range(first..a.len(), second..b.len(), prefix, &mut add_row);
+        change(first..a.len(), second..b.len());
     } else {
-        add_changed_range(0..a.len(), 0..b.len(), prefix, &mut add_row);
+        change(0..a.len(), 0..b.len());
     }
-    for i in 0..suffix.min(2) {
-        add_row(Some(prefix + a.len() + i), Some(prefix + b.len() + i), false);
-    }
+    let trailing = left.len() - next_left;
+    let after = trailing.min(CONTEXT_ROWS);
+    add(next_left, next_right, after, after, false);
+    result.omitted_rows += (trailing - after) as u32;
     result.alignment_limited = !a.is_empty() && !b.is_empty() && !align;
     result
-}
-
-fn add_changed_range(
-    a: std::ops::Range<usize>,
-    b: std::ops::Range<usize>,
-    prefix: usize,
-    add: &mut impl FnMut(Option<usize>, Option<usize>, bool),
-) {
-    for offset in 0..a.len().max(b.len()) {
-        let first = (offset < a.len()).then_some(a.start + offset + prefix);
-        let second = (offset < b.len()).then_some(b.start + offset + prefix);
-        add(first, second, true);
-    }
 }
 
 #[cfg(test)]
@@ -433,7 +438,7 @@ mod tests {
             if succeeds {
                 let result = result.unwrap();
                 assert_eq!(result.differences, 1);
-                assert_eq!(result.rows[0].right.as_ref().unwrap().text, "value=2\n");
+                assert_eq!(result.blocks[0].right, "value=2\n");
                 assert!(!format!("{result:?}").contains("value="));
             } else {
                 assert_eq!(
@@ -449,9 +454,60 @@ mod tests {
         assert!(compare("", "").identical);
         let result = compare("one\ntwo\nthree\n", "one\ninsert\ntwo\nthree\r\n");
         assert_eq!(result.differences, 2);
-        assert!(result.rows[1].left.is_none());
-        assert_eq!(result.rows[2].right.as_ref().unwrap().number, 3);
-        assert_eq!(result.rows[3].right.as_ref().unwrap().text, "three\r\n");
+        assert!(result.blocks[1].left.is_empty());
+        assert_eq!(result.blocks[1].right, "insert\n");
+        assert_eq!(result.blocks[2].right_start, 3);
+        assert_eq!(result.blocks[3].right, "three\r\n");
+    }
+
+    #[test]
+    fn folds_only_matching_context_between_first_and_last_changes() {
+        let middle: String = (2..500).map(|n| format!("line {n}\n")).collect();
+        let result = compare(&format!("a\n{middle}b\n"), &format!("x\n{middle}y\n"));
+        assert_eq!(result.differences, 2);
+        assert_eq!(result.omitted_rows, 494);
+        assert!(!result.alignment_limited);
+        let [first, after, before, last] = &result.blocks[..] else {
+            panic!("expected two changes with matching context")
+        };
+        assert!(first.changed && last.changed && !after.changed && !before.changed);
+        assert_eq!((first.left_start, last.right_start), (1, 500));
+        assert_eq!(after.left, "line 2\nline 3\n");
+        assert_eq!(before.right, "line 498\nline 499\n");
+        assert_eq!(last.left, "b\n");
+        assert_eq!(last.right, "y\n");
+    }
+
+    #[test]
+    fn preserves_asymmetric_changes_and_original_line_numbers_across_blocks() {
+        let result = compare(
+            "head\nremoved\ntail\n",
+            &format!("head\n{}last\ntail\n", "added\n".repeat(MAX_BLOCK_ROWS)),
+        );
+        assert_eq!(result.differences, MAX_BLOCK_ROWS as u32 + 1);
+        assert_eq!(result.omitted_rows, 0);
+        assert_eq!(result.blocks[1].count, MAX_BLOCK_ROWS as u32);
+        assert_eq!(result.blocks[1].left, "removed\n");
+        assert_eq!(result.blocks[2].count, 1);
+        assert!(result.blocks[2].left.is_empty());
+        assert_eq!(result.blocks[2].right, "last\n");
+        assert_eq!(result.blocks[2].right_start, MAX_BLOCK_ROWS as u32 + 2);
+        assert_eq!(result.blocks[3].left_start, 3);
+        assert_eq!(result.blocks[3].right_start, MAX_BLOCK_ROWS as u32 + 3);
+    }
+
+    #[test]
+    fn newline_only_and_alternating_changes_keep_the_ipc_payload_compact() {
+        let many = compare("", &"\n".repeat(262_144));
+        assert_eq!(many.differences, 262_144);
+        assert_eq!(many.blocks.len(), 262_144usize.div_ceil(MAX_BLOCK_ROWS));
+        assert_eq!(many.omitted_rows, 0);
+        assert!(serde_json::to_vec(&many).unwrap().len() < 700_000);
+
+        let alternating = compare(&"x\n=\n".repeat(499), &"y\n=\n".repeat(499));
+        assert_eq!(alternating.differences, 499);
+        assert_eq!(alternating.omitted_rows, 0);
+        assert!(serde_json::to_vec(&alternating).unwrap().len() < 120_000);
     }
 
     #[test]
@@ -459,10 +515,11 @@ mod tests {
         let common = "a".repeat(262_143);
         let result = compare(&format!("{common}b"), &format!("{common}c"));
         assert!(!result.identical);
-        assert!(result.rows[0].right.as_ref().unwrap().text.ends_with('c'));
+        assert!(result.blocks[0].right.ends_with('c'));
         let large = compare(&"a\n".repeat(2000), &"b\n".repeat(2000));
         assert!(large.alignment_limited);
-        assert_eq!(large.rows.len(), MAX_DISPLAY_ROWS);
-        assert_eq!(large.omitted_rows, 2000 - MAX_DISPLAY_ROWS as u32);
+        assert_eq!(large.blocks.len(), 2000usize.div_ceil(MAX_BLOCK_ROWS));
+        assert_eq!(large.blocks.iter().map(|block| block.count).sum::<u32>(), 2000);
+        assert_eq!(large.omitted_rows, 0);
     }
 }

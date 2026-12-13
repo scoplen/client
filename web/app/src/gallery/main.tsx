@@ -295,14 +295,17 @@ mockIPC(
         alignmentLimited: false,
         omittedRows: 0,
         differences: 1,
-        rows: [
-          { left: { number: 5, text: "retries = 1\n" }, right: { number: 5, text: "retries = 1\n" }, changed: false },
+        blocks: [
+          { leftStart: 5, rightStart: 5, left: "retries = 1\n", right: "retries = 1\n", count: 1, changed: false },
           {
-            left: { number: 6, text: "timeout_ms = 250\n" },
-            right: { number: 6, text: "timeout_ms = 2500\n" },
+            leftStart: 6,
+            rightStart: 6,
+            left: "timeout_ms = 250\n",
+            right: "timeout_ms = 2500\n",
+            count: 1,
             changed: true,
           },
-          { left: { number: 7, text: "[pool]\n" }, right: { number: 7, text: "[pool]\n" }, changed: false },
+          { leftStart: 7, rightStart: 7, left: "[pool]\n", right: "[pool]\n", count: 1, changed: false },
         ],
       };
     if (cmd === "session_download_file") return false;

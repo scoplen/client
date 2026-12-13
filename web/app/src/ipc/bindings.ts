@@ -840,16 +840,16 @@ export type AuthenticationPrompt = {
 	echo: boolean,
 };
 
-/**  A literal line and its original one-based line number, including the line ending. */
-export type ComparedLine = {
-	number: number,
-	text: string,
-};
-
-/**  Two aligned lines. An insertion or deletion has one empty side. */
-export type ComparedRow = {
-	left: ComparedLine | null,
-	right: ComparedLine | null,
+/**
+ *  Consecutive rows with the same change status, including original line endings.
+ *  Start numbers are one-based. A shorter side is blank after its final line.
+ */
+export type ComparedBlock = {
+	leftStart: number,
+	rightStart: number,
+	left: string,
+	right: string,
+	count: number,
 	changed: boolean,
 };
 
@@ -1056,13 +1056,13 @@ export type Failure =
 /**  A diagnostic reference safe to show for retryable failures. */
 reference: string };
 
-/**  A complete comparison conclusion, with a bounded set of aligned rows for display. */
+/**  A complete comparison. Only unchanged context is omitted. */
 export type FileComparison = {
 	identical: boolean,
 	alignmentLimited: boolean,
 	omittedRows: number,
 	differences: number,
-	rows: ComparedRow[],
+	blocks: ComparedBlock[],
 };
 
 /**  An admission or read failure. No content is disclosed on either side. */
