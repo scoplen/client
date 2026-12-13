@@ -34,6 +34,14 @@ function matches(text: string, query: string) {
   return text.toLowerCase().includes(query.toLowerCase());
 }
 
+function endpointWithPort(query: string) {
+  // An unbracketed IPv6 suffix is part of the address, not an SSH port.
+  const match = /^(?:([^@\s]+)@)?(?:\[([^@[\]\s]+)\]|([^:@[\]\s]+)):(\d+)$/.exec(query);
+  if (!match) return;
+  const [, username, ipv6, host, port] = match;
+  return { address: (ipv6 ?? host)!, username: username ?? null, port: Number(port) };
+}
+
 function exactHosts(hosts: HostSummary[], target: QuickConnectTarget) {
   return hosts.flatMap((host) => {
     if (host.port !== (target.port ?? 22) || host.address.toLowerCase() !== target.address.toLowerCase()) return [];
@@ -76,7 +84,10 @@ export function ConnectionPalette({
   const [revision, setRevision] = useState(0);
   const trimmed = query.trim();
   const command = !reviewed && /^ssh(?:\s|$)/.test(trimmed);
-  const search = reviewed?.target.address ?? trimmed;
+  const endpoint = endpointWithPort(trimmed);
+  const exact = reviewed?.target ?? endpoint;
+  // The inventory's @host:port search includes all usernames on this endpoint.
+  const search = endpoint ? (endpoint.username ? trimmed : `@${trimmed}`) : (reviewed?.target.address ?? trimmed);
   const hosts = useLoad(
     () =>
       command || unsafePaste
@@ -133,14 +144,16 @@ export function ConnectionPalette({
 
   const review = () =>
     void act(async () => {
-      const result = await api.parseQuickConnect(query);
+      const result = await api.parseQuickConnect(
+        endpoint ? `ssh -p ${endpoint.port} ${trimmed.slice(0, trimmed.lastIndexOf(":"))}` : query,
+      );
       if (live.current !== api) return;
       if (result.status === "error") {
         setError(t(`quick.error.${result.error satisfies QuickConnectError}`));
         return;
       }
       const target = result.data;
-      const lookup = await api.hosts({ kind: "all" }, target.address);
+      const lookup = await api.hosts({ kind: "all" }, endpoint ? search : target.address);
       if (live.current !== api) return;
       if (lookup.status === "error") throw new Error("inventory unavailable");
       const candidates = exactHosts(lookup.data, target);
@@ -159,7 +172,7 @@ export function ConnectionPalette({
     }, t("quick.error.unavailable"));
 
   const results = hosts.state === "ready" && !command && !unsafePaste ? hosts.data : [];
-  const matchingHosts = reviewed ? exactHosts(results, reviewed.target) : results;
+  const matchingHosts = exact ? exactHosts(results, exact) : results;
   const matchedLogins = new Map(
     matchingHosts.flatMap((host) => host.connectionLogins.map((login) => [login.id, { host, login }] as const)),
   );
@@ -172,14 +185,14 @@ export function ConnectionPalette({
           const candidate = pane.target.kind === "personal" && matchedLogins.get(pane.target.profileId);
           if (candidate) {
             const { host, login } = candidate;
-            if (!reviewed && !pane.identity) return true;
+            if (!exact && !pane.identity) return true;
             return (
               pane.hostId === host.id &&
               pane.revision === login.revision &&
               pane.identity === sshEndpoint(host.address, host.port, login.username, true)
             );
           }
-          if (reviewed) return false;
+          if (reviewed || endpoint?.username === null) return false;
           if (trimmed.includes("@")) return pane.identity === trimmed;
           return (
             (!pane.hostId || !filteredHosts.has(pane.hostId)) &&
@@ -225,27 +238,26 @@ export function ConnectionPalette({
       run: () => onFocusPane(pane.id, true),
     }));
   const tunnelLabel = t("tunnels.title");
-  const choices = [...returns, ...(reviewed ? saved : saved.slice(0, Math.max(12, 36 - returns.length))), ...files];
+  const choices = [...returns, ...(exact ? saved : saved.slice(0, Math.max(12, 36 - returns.length))), ...files];
   if (
     !reviewed &&
     !unsafePaste &&
     trimmed &&
-    (command || (!trimmed.includes(" ") && !saved.length && !matchingPanes.length))
+    (command || (hosts.state === "ready" && !trimmed.includes(" ") && !saved.length && !matchingPanes.length))
   ) {
     choices.push({ id: "review", action: t("quick.review"), title: trimmed });
   }
   if (!reviewed && !unsafePaste && !command && (!trimmed || matches(tunnelLabel, trimmed))) {
     choices.push({ id: "tunnels", action: tunnelLabel, title: "", run: onTunnels });
   }
-  const exactOpenTerminal =
-    matchingPanes.length === 1 && matchingPanes[0]?.state === "connected" && matchingPanes[0].identity === trimmed;
   const changed =
     reviewed &&
     (reviewed.logins.size !== matchedLogins.size ||
       Array.from(matchedLogins).some(([key, { login }]) => reviewed.logins.get(key) !== login.revision));
   const defaultChoice = () => {
     if (!trimmed || changed || saved.length > 1 || returns.length > 1) return;
-    if (!command && hosts.state !== "ready" && !exactOpenTerminal) return;
+    if (endpoint && (endpoint.port < 1 || endpoint.port > 65535)) return;
+    if (!command && hosts.state !== "ready") return;
     if (returns.length) {
       if (saved.length && !Array.from(matchedLogins.keys()).some((id) => liveLogins.has(id))) return;
       return returns[0];

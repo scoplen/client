@@ -438,7 +438,7 @@ it("reuses the exact search result pane and reserves a new terminal only by expl
   expect(f.connections).toHaveLength(3);
 });
 
-it("uses a unique exact terminal endpoint before saved host search completes", async () => {
+it("waits for possible route matches before defaulting to an exact terminal endpoint", async () => {
   const f = fixture();
   const heldSearch = deferred<object[]>();
   const endpoint = "ops@first.example:2222";
@@ -473,11 +473,14 @@ it("uses a unique exact terminal endpoint before saved host search completes", a
   const field = await screen.findByRole("searchbox", { name: "Search terminals and hosts" });
   fireEvent.change(field, { target: { value: endpoint } });
   const result = await screen.findByRole("button", { name: /Switch to terminal.*first\.example/ });
+  expect(result.getAttribute("aria-current")).toBeNull();
+  await user.keyboard("{Enter}");
+  expect(document.activeElement).toBe(field);
+  await act(() => heldSearch.resolve([]));
   expect(result.getAttribute("aria-current")).toBe("true");
   await user.keyboard("{Enter}");
   await waitFor(() => expect(document.activeElement).toBe(panes(view.container)[0]!.terminal));
   expect(f.connections).toHaveLength(2);
-  await act(() => heldSearch.resolve([]));
 });
 
 function paletteHost(id: string, port: number) {
@@ -500,24 +503,19 @@ function paletteHost(id: string, port: number) {
   };
 }
 
-async function openPaletteFixture(port: number) {
-  const f = fixture();
-  const view = shell();
-  const user = userEvent.setup();
-  await user.click(screen.getByText("Start first"));
-  const first = await connect(f, 0, false);
-  await first.prepare({
+async function preparePalettePane(session: Awaited<ReturnType<typeof connect>>, port: number, address: string) {
+  await session.prepare({
     kind: "progress",
     phase: "authenticating",
     context: {
       source: null,
       terminalProfile: null,
-      profileId: first.profileId,
+      profileId: session.profileId,
       hostId: "host-first",
       host: "first",
       login: "qa",
       username: "qa",
-      address: "a.test",
+      address,
       port,
       position: 1,
       total: 1,
@@ -525,32 +523,47 @@ async function openPaletteFixture(port: number) {
       revision: "first",
     },
   });
-  await first.ready();
+  await session.ready();
+}
+
+async function openPaletteFixture(port: number, address = "a.test") {
+  const f = fixture();
+  const view = shell();
+  const user = userEvent.setup();
+  await user.click(screen.getByText("Start first"));
+  const first = await connect(f, 0, false);
+  await preparePalettePane(first, port, address);
   await user.click(screen.getByRole("tab", { name: "Hosts" }));
   return { f, view, first, user };
 }
 
 it.each([
-  ["ssh -p 22 qa@a.test", 2222, 22, "qa"],
-  ["ssh -p 2222 a.test", 22, 2222, null],
-  ["ssh qa@a.test", 2222, null, "qa"],
-  ["ssh -p 2222 qa@a.test", 22, 2222, "qa"],
-] as const)("keeps the exact reviewed target for %s through focus and input", async (command, open, port, username) => {
-  const { f, view, user } = await openPaletteFixture(open);
-  const wrong = paletteHost("first", open);
-  const wanted = paletteHost("second", port ?? 22);
+  ["a.test:22", 2222, 22, null, "a.test"],
+  ["192.0.2.10:22", 2222, 22, null, "192.0.2.10"],
+  ["[2001:db8::1]:22", 2222, 22, null, "2001:db8::1"],
+  ["a.test:2222", 22, 2222, null, "a.test"],
+  ["ssh -p 22 qa@a.test", 2222, 22, "qa", "a.test"],
+  ["ssh -p 2222 a.test", 22, 2222, null, "a.test"],
+  ["ssh qa@a.test", 2222, null, "qa", "a.test"],
+  ["ssh -p 2222 qa@a.test", 22, 2222, "qa", "a.test"],
+] as const)("keeps the exact target for %s through focus and input", async (command, open, port, username, address) => {
+  const { f, view, user } = await openPaletteFixture(open, address);
+  const wrong = { ...paletteHost("first", open), address, name: command };
+  const wanted = { ...paletteHost("second", port ?? 22), address };
+  const other = { ...paletteHost("third", port ?? 22), address: `not-${address}`, tags: { alias: command } };
+  const review = command.startsWith("ssh ");
   f.handlers.set("inventory_hosts", ({ query }) =>
-    query === "a.test" ? [wrong, wanted] : String(query).includes("@") ? [wanted] : [],
+    query === (review ? address : `@${command}`) ? [wrong, other, wanted] : [],
   );
   f.handlers.set("inventory_host", ({ id }) => (id === wanted.id ? wanted : wrong));
-  f.handlers.set("inventory_parse_quick_connect", () => ({ address: "a.test", port, username }));
+  f.handlers.set("inventory_parse_quick_connect", () => ({ address, port, username }));
   await user.click(screen.getByRole("button", { name: "Find or connect" }));
   const field = await screen.findByRole("searchbox");
   fireEvent.change(field, { target: { value: command } });
-  await user.click(await screen.findByRole("button", { name: /Review connection/ }));
+  if (review) await user.click(await screen.findByRole("button", { name: /Review connection/ }));
   const choice = await screen.findByRole("button", { name: /Connect.*second/ });
   expect(choice.getAttribute("aria-current")).toBe("true");
-  expect(screen.queryByRole("button", { name: /Switch to terminal/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /Switch to terminal|Connect.*third/ })).toBeNull();
   field.focus();
   fireEvent.keyDown(field, { key: "Enter", isComposing: true });
   expect(f.matching("inventory_host")).toHaveLength(0);
@@ -598,29 +611,104 @@ it("ignores a late search and requires a new choice when the reviewed login chan
   expect(f.connections).toHaveLength(1);
 });
 
-it("requires a choice for identical endpoints on different routes and reuses only the selected pane", async () => {
+it.each(["ssh qa@a.test", "a.test:22", "qa@a.test:22"])(
+  "requires a choice for %s on different routes and reuses only the selected pane",
+  async (query) => {
+    const { f, user, first, view } = await openPaletteFixture(22);
+    const direct = paletteHost("first", 22);
+    const jump = paletteHost("second", 22);
+    const login = { ...jump.connectionLogins[0], routeId: "jump", route: { kind: "jump", name: "Bastion" } };
+    f.handlers.set("inventory_hosts", () => [direct, { ...jump, name: direct.name, connectionLogins: [login] }]);
+    f.handlers.set("inventory_parse_quick_connect", () => ({ address: "a.test", port: null, username: "qa" }));
+    await user.click(screen.getByRole("button", { name: "Find or connect" }));
+    const field = await screen.findByRole("searchbox");
+    fireEvent.change(field, { target: { value: query } });
+    if (query.startsWith("ssh ")) await user.click(await screen.findByRole("button", { name: /Review connection/ }));
+    const existing = await screen.findByRole("button", { name: /Switch to terminal.*qa@a.test/ });
+    expect(await screen.findByRole("button", { name: /Connect.*Bastion/ })).toBeTruthy();
+    expect(existing.getAttribute("aria-current")).toBeNull();
+    field.focus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("dialog", { name: "Find or connect" })).toBeTruthy();
+    await user.click(existing);
+    await waitFor(() => expect(document.activeElement).toBe(panes(view.container)[0]!.terminal));
+    await user.keyboard("z");
+    await waitFor(() =>
+      expect(f.matching("session_input").map((call) => call.args.sessionId)).toEqual([first.sessionId]),
+    );
+    expect(f.connections).toHaveLength(1);
+  },
+);
+
+it("does not let an open pane or an older query decide between two usernames", async () => {
   const { f, user, first, view } = await openPaletteFixture(22);
-  const direct = paletteHost("first", 22);
-  const jump = paletteHost("second", 22);
-  const login = { ...jump.connectionLogins[0], routeId: "jump", route: { kind: "jump", name: "Bastion" } };
-  f.handlers.set("inventory_hosts", () => [direct, { ...jump, connectionLogins: [login] }]);
-  f.handlers.set("inventory_parse_quick_connect", () => ({ address: "a.test", port: null, username: "qa" }));
+  const host = paletteHost("first", 22);
+  const other = { ...host.connectionLogins[0]!, id: "login-other", username: "QA" };
+  host.connectionLogins.push(other);
+  const previous = deferred<object[]>();
+  f.handlers.set("inventory_hosts", ({ query }) => (query === "@a.test:2222" ? previous.promise : [host]));
   await user.click(screen.getByRole("button", { name: "Find or connect" }));
   const field = await screen.findByRole("searchbox");
-  fireEvent.change(field, { target: { value: "ssh qa@a.test" } });
-  await user.click(await screen.findByRole("button", { name: /Review connection/ }));
-  const existing = await screen.findByRole("button", { name: /Switch to terminal.*qa@a.test/ });
-  expect(await screen.findByRole("button", { name: /Connect.*Bastion/ })).toBeTruthy();
-  expect(existing.getAttribute("aria-current")).toBeNull();
-  field.focus();
+  fireEvent.change(field, { target: { value: "a.test:2222" } });
   await user.keyboard("{Enter}");
-  expect(screen.getByRole("dialog", { name: "Find or connect" })).toBeTruthy();
-  await user.click(existing);
+  expect(document.activeElement).toBe(field);
+  fireEvent.change(field, { target: { value: "a.test:22" } });
+  const existing = await screen.findByRole("button", { name: /Switch to terminal.*qa@a.test/ });
+  expect(screen.getByRole("button", { name: /Connect.*QA/ })).toBeTruthy();
+  expect(existing.getAttribute("aria-current")).toBeNull();
+  await user.keyboard("{Enter}");
+  expect(document.activeElement).toBe(field);
+  fireEvent.change(field, { target: { value: "qa@a.test:22" } });
+  await act(() => previous.resolve([paletteHost("second", 2222)]));
+  await waitFor(() => expect(screen.queryByRole("button", { name: /Connect.*QA/ })).toBeNull());
+  expect(
+    (await screen.findByRole("button", { name: /Switch to terminal.*qa@a.test/ })).getAttribute("aria-current"),
+  ).toBe("true");
+  await user.keyboard("{Enter}");
   await waitFor(() => expect(document.activeElement).toBe(panes(view.container)[0]!.terminal));
-  await user.keyboard("z");
+  expect(f.connections).toHaveLength(1);
+  await user.keyboard("d");
   await waitFor(() =>
     expect(f.matching("session_input").map((call) => call.args.sessionId)).toEqual([first.sessionId]),
   );
+});
+
+it("requires an explicit choice between two open panes for the same endpoint", async () => {
+  const { f, user, view, first } = await openPaletteFixture(22);
+  await user.click(screen.getByText(`Recent ${first.historyId}`));
+  await user.click(screen.getByRole("button", { name: "Split right" }));
+  const second = await connect(f, 1, false);
+  await preparePalettePane(second, 22, "a.test");
+  f.handlers.set("inventory_hosts", () => [paletteHost("first", 22)]);
+  await user.click(screen.getByRole("button", { name: "Find or connect" }));
+  const field = await screen.findByRole("searchbox");
+  fireEvent.change(field, { target: { value: "a.test:22" } });
+  const choices = await screen.findAllByRole("button", { name: /Switch to terminal/ });
+  expect(choices).toHaveLength(2);
+  for (const choice of choices) expect(choice.getAttribute("aria-current")).toBeNull();
+  await user.keyboard("{Enter}");
+  expect(document.activeElement).toBe(field);
+  await user.click(choices[0]!);
+  await waitFor(() => expect(document.activeElement).toBe(panes(view.container)[0]!.terminal));
+  await user.keyboard("w");
+  await waitFor(() =>
+    expect(f.matching("session_input").map((call) => call.args.sessionId)).toEqual([first.sessionId]),
+  );
+  expect(f.connections).toHaveLength(2);
+});
+
+it("passes an unknown bracketed IPv6 endpoint to the core for review with its port intact", async () => {
+  const { f, user } = await openPaletteFixture(22);
+  f.handlers.set("inventory_hosts", () => []);
+  f.handlers.set("inventory_parse_quick_connect", () => ({ address: "2001:db8::2", port: 2222, username: null }));
+  await user.click(screen.getByRole("button", { name: "Find or connect" }));
+  fireEvent.change(await screen.findByRole("searchbox"), { target: { value: "[2001:db8::2]:2222" } });
+  await user.click(await screen.findByRole("button", { name: /Review connection/ }));
+  expect(f.matching("inventory_parse_quick_connect").map((call) => call.args.text)).toEqual([
+    "ssh -p 2222 [2001:db8::2]",
+  ]);
+  expect(await screen.findByDisplayValue("2001:db8::2")).toBeTruthy();
+  expect(screen.getByDisplayValue("2222")).toBeTruthy();
   expect(f.connections).toHaveLength(1);
 });
 

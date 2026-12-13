@@ -520,7 +520,7 @@ export function sampleInventory(
       const matched = h.connectionLogins.filter((login) =>
         q.includes("@")
           ? [h.name, h.address].some((value) =>
-              [`${login.username}@${value}`, `${login.username}@${value}:${h.port}`].some(
+              [`${login.username}@${value}`, `${login.username}@${value}:${h.port}`, `@${value}:${h.port}`].some(
                 (endpoint) => endpoint.toLowerCase() === q,
               ),
             )
