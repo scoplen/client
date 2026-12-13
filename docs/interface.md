@@ -211,6 +211,11 @@ with an explicit instruction to check the listener before another Start.
 
 ## Remote text preview
 
+Files opens its own SFTP channel on the authenticated terminal transport. Directory
+browsing caps channel startup at ten seconds and reports that phase separately
+from failures while reading the directory. An explicit Retry opens a fresh SFTP
+channel. The Shell and another session's Files remain available.
+
 Each ordinary file has an explicit Preview action beside Download. A transient dialog names
 the file and current connection and shows complete literal read-only UTF-8 text. Empty files
 have their own state. Rust permits at most 262,144 bytes, probes EOF, rechecks the ordinary

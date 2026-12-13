@@ -44,6 +44,7 @@ const READ_CHUNK: u32 = 32 * 1024;
 const WRITE_CHUNK: u32 = 32 * 1024;
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
 const EXCLUSIVE_WRITE_OPEN: u32 = 2 | 8 | 32; // SFTP v3 WRITE | CREAT | EXCL.
+const SFTP_BROWSE_START_TIMEOUT: Duration = Duration::from_secs(10);
 const SFTP_STEP_TIMEOUT: Duration = Duration::from_secs(15);
 const DOWNLOAD_STALL_TIMEOUT: Duration = Duration::from_secs(30);
 const UPLOAD_STALL_TIMEOUT: Duration = Duration::from_secs(30);
@@ -484,6 +485,12 @@ pub enum FileAccessError {
     /// An SFTP step or transfer did not progress by its deadline.
     #[error("the SSH file operation stopped responding; try again")]
     Timeout,
+    /// The SFTP channel did not finish starting before a directory read.
+    #[error("the SSH file service did not respond during startup")]
+    BrowseStartTimeout,
+    /// The SFTP channel or its handshake was refused or failed.
+    #[error("the SSH file service could not start: {0}")]
+    BrowseStart(#[source] SftpChannelError),
     /// A local filesystem step failed.
     #[error("the local file could not be saved: {0}")]
     LocalIo(#[from] std::io::Error),
@@ -1143,11 +1150,12 @@ async fn list_directory_with_policy(
 ) -> Result<RemoteDirectory, FileAccessError> {
     validate_path(&path)?;
     let mut session = tokio::time::timeout(
-        SFTP_STEP_TIMEOUT,
+        SFTP_BROWSE_START_TIMEOUT,
         SftpSession::open(connection.authenticated_connection()?, SFTP_PIPELINE),
     )
     .await
-    .map_err(|_| FileAccessError::Timeout)??;
+    .map_err(|_| FileAccessError::BrowseStartTimeout)?
+    .map_err(FileAccessError::BrowseStart)?;
     let request = session.client_mut().opendir(path.clone())?;
     let handle = match response(&mut session, request).await? {
         SftpPacket::Handle { handle, .. } => handle,
