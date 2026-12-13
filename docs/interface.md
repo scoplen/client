@@ -519,6 +519,18 @@ same Account opening. IPC returns the version as decimal text and the serial cou
 The path, public CA response bytes and revoked serials stay out of the save result.
 The local file is a snapshot. No automatic Host distribution or installation occurs.
 
+The Host grants dialog shows the captured SSH user, Host, membership and Grant before withdrawal.
+If the operation fails or its result is uncertain, the dialog discards the old list and
+validator. Refresh grants loads the current resources for another explicit review.
+Removing a Grant or denying an EvenRel decision alone adds no KRL entry. Suspending,
+removing or leaving a team revokes that member's unexpired team certificates. Restoring
+membership leaves old grants withdrawn and certificates revoked. Dissolution revokes
+all the team's unexpired certificates and closes its KRL download. Remove trust in
+the CA on each host. An unexpired certificate can still establish new direct SSH and
+SFTP connections until the host applies the relevant KRL through `RevokedKeys` or
+withdraws trust. Established connections can continue after either expiry or KRL
+installation. Review managed sessions separately at the Gateway.
+
 Only currently visible Login rows offer Connect. Their typed Organization `SessionTarget` retains
 canonical origin, Account, Organization and Device; Personal targets are a separate variant.
 Direct, Jump and credential-free proxy paths reuse the native SSH transport. Organization Command

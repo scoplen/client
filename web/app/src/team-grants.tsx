@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { Button, Dialog } from "@scoplen/ui";
+import { Button, Confirm, Dialog } from "@scoplen/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useProfileCommands } from "./account-profiles";
 import { useI18n } from "./i18n";
@@ -38,7 +38,11 @@ function Grants({ organizationId, name, onClose }: Props) {
     try {
       await action(current);
     } catch {
-      if (current()) setIssue("storage");
+      if (current()) {
+        setPage(null);
+        setSelected(null);
+        setIssue("storage");
+      }
     } finally {
       if (flight.current === token) flight.current = null;
       if (current()) setBusy(false);
@@ -86,8 +90,12 @@ function Grants({ organizationId, name, onClose }: Props) {
     if (!selected || !page) return;
     const captured = selected;
     void run(async (current) => {
-      const result = await commands.withdrawTeamGrant(organizationId, captured.id, captured.etag);
+      const result = await commands
+        .withdrawTeamGrant(organizationId, captured.id, captured.etag)
+        .catch(() => ({ status: "error", error: "authoringUnknown" }) as const);
       if (!current()) return;
+      setSelected(null);
+      setPage(null);
       if (result.status === "error") {
         setIssue(result.error);
       } else {
@@ -103,9 +111,11 @@ function Grants({ organizationId, name, onClose }: Props) {
         ? "teams.error.authentication"
         : issue === "authoringConflict"
           ? "teams.grants.error.stale"
-          : issue === "authoringUnknown" || issue === "connectionBeforeRequest"
+          : issue === "authoringUnknown"
             ? "teams.grants.error.unknown"
-            : "teams.grants.error.failed";
+            : issue === "connectionBeforeRequest"
+              ? "settings.personal.error.connectionBeforeRequest"
+              : "teams.grants.error.failed";
 
   return (
     <Dialog
@@ -140,7 +150,7 @@ function Grants({ organizationId, name, onClose }: Props) {
             {page.items.map((grant) => (
               <li key={grant.id} className="min-w-0 py-3">
                 <p className="break-all font-mono text-xs select-text">{grant.id}</p>
-                <p className="mt-1 text-sm">
+                <p className="mt-1 text-sm wrap-anywhere">
                   {grant.remoteUser} · {t(`teams.grants.status.${grant.status}`)}
                 </p>
                 <dl className="my-2 flex min-w-0 flex-col gap-2">
@@ -165,27 +175,33 @@ function Grants({ organizationId, name, onClose }: Props) {
           {t("teams.grants.refresh")}
         </Button>
       </div>
-      <Dialog
-        open={selected !== null}
-        title={t("teams.grants.withdrawTitle")}
-        description={t("teams.grants.withdrawBody")}
-        closeLabel={t("teams.grants.cancel")}
-        onOpenChange={(open) => {
-          if (!open && !busy) setSelected(null);
-        }}
-        footer={
-          <>
-            <Button variant="secondary" disabled={busy} onClick={() => setSelected(null)}>
-              {t("teams.grants.cancel")}
-            </Button>
-            <Button variant="primary" disabled={busy || selected === null} onClick={withdraw}>
-              {t("teams.grants.confirmWithdraw")}
-            </Button>
-          </>
-        }
-      >
-        {selected ? <p className="break-all font-mono text-xs select-text">{selected.id}</p> : null}
-      </Dialog>
+      {selected ? (
+        <Confirm
+          open
+          title={t("teams.grants.withdrawTitle")}
+          body={
+            <div className="space-y-3">
+              <p>{t("teams.grants.withdrawBody")}</p>
+              <p>{t("teams.ssh.direct")}</p>
+              <p>{t("teams.ssh.sessions")}</p>
+              <p className="font-medium wrap-anywhere">{selected.remoteUser}</p>
+              <dl className="space-y-2">
+                <Detail label={t("teams.grants.host")} value={selected.hostId} />
+                <Detail label={t("teams.grants.membership")} value={selected.membershipId} />
+                <Detail label={t("teams.grants.id")} value={selected.id} />
+              </dl>
+            </div>
+          }
+          cancelLabel={t("teams.grants.cancel")}
+          confirmLabel={t("teams.grants.confirmWithdraw")}
+          destructive
+          busy={busy}
+          onOpenChange={(open) => {
+            if (!open && !busy) setSelected(null);
+          }}
+          onConfirm={withdraw}
+        />
+      ) : null}
     </Dialog>
   );
 }

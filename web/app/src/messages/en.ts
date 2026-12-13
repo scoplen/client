@@ -226,12 +226,13 @@ export const en = {
   "teams.grants.close": "Close host grants",
   "teams.grants.open": "Host grants",
   "teams.grants.body":
-    "These grants control connection authority for one member, Host and SSH username. Visibility is separate. Withdrawal stops new certificate issuance; already issued short certificates expire normally.",
+    "A grant lets a member connect to one host as a specific SSH user. Host visibility is managed separately.",
   "teams.grants.loading": "Loading current host grants…",
   "teams.grants.refresh": "Refresh grants",
   "teams.grants.list": "Current host grants",
   "teams.grants.empty": "No current host grants are available to this account.",
   "teams.grants.membership": "Membership ID",
+  "teams.grants.id": "Grant ID",
   "teams.grants.host": "Host ID",
   "teams.grants.validFrom": "Valid from (UTC)",
   "teams.grants.validUntil": "Valid until (UTC)",
@@ -239,7 +240,7 @@ export const en = {
   "teams.grants.withdraw": "Withdraw grant",
   "teams.grants.withdrawTitle": "Withdraw this host grant?",
   "teams.grants.withdrawBody":
-    "Withdrawal prevents new certificates under this grant. It does not terminate an existing SSH session or recall a certificate that was already issued.",
+    "Withdrawal stops new certificates under this grant. It does not add issued certificates to the key revocation list (KRL).",
   "teams.grants.confirmWithdraw": "Withdraw grant",
   "teams.grants.cancel": "Cancel",
   "teams.grants.status.future": "Future",
