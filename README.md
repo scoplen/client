@@ -756,9 +756,12 @@ together are limited to 64 MiB, evicting the oldest output while retaining Recen
 In Hosts > Recent, choose **Forget session** beside an ended session and confirm to permanently
 remove that record and its saved output from this device. Other sessions for the same Host remain
 available. Pruning history also removes the corresponding output atomically. An interrupted application can
-recover its last durable checkpoint. A save failure keeps the tab/window open with an explicit
-Close without saving option; it does not interrupt ordinary live SSH. Workspace restoration
-and remote-process resumption remain separate capabilities.
+recover its last durable checkpoint. A background save failure leaves SSH running and the
+previous save intact. If the screen and scrollback exceed the 1 MiB limit, copy the lines
+you need before closing. A failed final save keeps the pane open even if its SSH session
+has ended. Retry closing the pane or choose **Close without saving** to keep only the last
+successful save. Reconnecting removes this choice for the previous attempt. Workspace
+restoration and remote-process resumption remain separate capabilities.
 
 Settings > Personal account lets a confirmed profile authenticate this Device with its saved
 signing key, query account and device metadata, and verify sync keys. From Local, **Create

@@ -10,8 +10,14 @@ import {
   useContextMenu,
   type MarkMood,
 } from "@scoplen/ui";
-import type { ScoplenTerminalElement, TerminalSnapshot, TerminalSplitDirection } from "@scoplen/terminal";
 import { FolderOpen, Palette } from "lucide-react";
+import {
+  TerminalBoundsError,
+  TerminalSnapshotSizeError,
+  type ScoplenTerminalElement,
+  type TerminalSnapshot,
+  type TerminalSplitDirection,
+} from "@scoplen/terminal";
 import { Channel } from "@tauri-apps/api/core";
 import { Terminal, type TerminalSink, type TerminalSource } from "@scoplen/terminal/react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
@@ -160,8 +166,8 @@ export function SessionTerminal({
   const [state, setState] = useState<SessionState>(savedOutput ? "closed" : "verifying");
   const [offline, setOffline] = useState(!!savedOutput);
   const [restored, setRestored] = useState(!savedOutput);
-  const [saveError, setSaveError] = useState<string | null>(null);
   const [clipboardUnavailable, setClipboardUnavailable] = useState(false);
+  const [saveError, setSaveError] = useState<"save" | "size" | "restore" | null>(null);
   const [closeFailed, setCloseFailed] = useState(false);
   const [closingView, setClosingView] = useState(false);
   const closing = useRef(false);
@@ -318,6 +324,7 @@ export function SessionTerminal({
           switch (event.kind) {
             case "starting":
               setClipboardUnavailable(false);
+              setCloseFailed(false);
               beginForwards(event.transportId);
               checkpointTransport.current = event.transportId;
               if (firstTransport.current) firstTransport.current = false;
@@ -593,6 +600,7 @@ export function SessionTerminal({
             if (result.status === "error") throw new Error(result.error);
             savedRevision.current = revision;
             setSaveError(null);
+            setCloseFailed(false);
           }
         });
       checkpointTail.current = operation;
@@ -630,8 +638,8 @@ export function SessionTerminal({
         }
         if (!offline) await checkpoint(true);
         return true;
-      } catch {
-        setSaveError(translate.current("session.output.saveFailed"));
+      } catch (error) {
+        setSaveError(error instanceof TerminalSnapshotSizeError ? "size" : "save");
         setCloseFailed(true);
         return false;
       } finally {
@@ -649,9 +657,9 @@ export function SessionTerminal({
       if (closing.current) return;
       const current = generation.current;
       const transport = checkpointTransport.current;
-      void checkpoint().catch(() => {
+      void checkpoint().catch((error) => {
         if (mounted.current && current === generation.current && checkpointTransport.current === transport)
-          setSaveError(translate.current("session.output.saveFailed"));
+          setSaveError(error instanceof TerminalSnapshotSizeError ? "size" : "save");
       });
     }, 5_000);
     return () => clearInterval(timer);
@@ -668,7 +676,7 @@ export function SessionTerminal({
         if (active) setRestored(true);
       })
       .catch(() => {
-        if (active) setSaveError(translate.current("session.output.restoreFailed"));
+        if (active) setSaveError("restore");
       });
     return () => {
       active = false;
@@ -799,6 +807,7 @@ export function SessionTerminal({
       return;
     }
     if (!mounted.current || transportPending || retrying.current || (state !== "closed" && state !== "failed")) return;
+    setCloseFailed(false);
     setPolicyDenial(null);
     setRequestsOpen(false);
     if (!connecting.current) {
@@ -1069,7 +1078,13 @@ export function SessionTerminal({
       {saveError ? (
         <div className="mx-4 mb-2 flex flex-wrap items-center gap-2">
           <p role="alert" className="m-0 text-sm text-attention">
-            {saveError}
+            {saveError === "restore"
+              ? t("session.output.restoreFailed")
+              : saveError === "size"
+                ? t("session.output.tooLarge")
+                : closeFailed
+                  ? t("session.output.saveFailed")
+                  : t("session.output.autoSaveFailed")}
           </p>
           {closeFailed ? (
             <Button variant="ghost" disabled={closingView} onClick={() => onClose(true)}>

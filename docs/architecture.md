@@ -1043,8 +1043,10 @@ and forgetting remove snapshots atomically; late calls cannot resurrect them. Ne
 nor input enters sync or error diagnostics; snapshot Debug output is redacted.
 
 The terminal package owns serialization after queued rendering drains. The desktop checkpoints
-every five seconds. Closing stops the transport and waits for its final ordered output before
-saving and unmounting; a failed save preserves the view and offers an explicit discard action.
+every five seconds. A `TerminalSnapshotSizeError` distinguishes the size limit from
+other failures. Closing stops the transport and waits for its final ordered output before
+saving and unmounting. A failed final save preserves the view and offers explicit
+discard only for the affected attempt.
 Recent loads snapshots only through View output into an offline read-only terminal. Restoring
 suppresses parser-generated replies and input, and rejects attaching a live source or sink
 until complete. Explicit Reconnect creates a new normal attempt while retaining the display.

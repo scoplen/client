@@ -1644,6 +1644,9 @@ export const en = {
     "Created a new local copy, but the inventory list could not be refreshed. Choose Refresh local status to view it; you do not need to restore it again.",
   "session.output.view": "View output",
   "session.output.offline": "Saved output · Offline, read-only",
+  "session.output.autoSaveFailed": "Output could not be saved automatically. Earlier saves are unchanged.",
+  "session.output.tooLarge":
+    "This terminal exceeds the 1 MiB save limit. Earlier saves are unchanged. Copy any lines you need before closing.",
   "session.output.saveFailed":
     "Output could not be saved locally. The previous saved output is kept. Try closing again, or close without saving.",
   "session.output.restoreFailed": "Saved output could not be displayed. Close this tab and try View output again.",

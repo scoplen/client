@@ -743,8 +743,11 @@ owned by the exact open store, logical session and current attempt. Rust rejects
 out-of-order writes, forgotten/pruned rows, invalid grids and snapshots above 1 MiB, preserving
 the previous valid snapshot. Aggregate retention is 64 MiB. The terminal serializes only after
 renderer writes drain. Checkpoints run every five seconds; orderly close stops the transport,
-drains its final output, and awaits a final checkpoint before unmounting. Save failure leaves
-the view open with a local explanation and explicit Close without saving. Restoring suppresses
+drains its final output, and awaits a final checkpoint before unmounting. An oversized
+snapshot shows the 1 MiB limit and asks the user to copy needed lines. A failed
+background save leaves the live terminal available. **Close without saving** appears
+only after a failed close and clears on a successful save or a new connection.
+Restoring suppresses
 terminal replies, keyboard/paste and broadcast input. Window close and ordinary application
 quit use this same flow before native geometry saving and background shutdown.
 Each close request checks a pane once, even if saving causes its handler to

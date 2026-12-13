@@ -21,7 +21,7 @@ import type {
 } from "../src/ipc/bindings";
 import { ForwardsContext, type ForwardController } from "../src/use-forwards";
 import type { ScoplenTerminalElement } from "@scoplen/terminal";
-import { TerminalBackpressureError } from "@scoplen/terminal";
+import { TerminalBackpressureError, TerminalSnapshotSizeError } from "@scoplen/terminal";
 import { en } from "../src/messages/en";
 import { zhHans } from "../src/messages/zh-Hans";
 import { AccountProfilesBoundary } from "../src/account-profiles";
@@ -1175,6 +1175,84 @@ describe("saved terminal output", () => {
     expect(checkpoint.args).toMatchObject({ sessionId: c.sessionId, transportId: c.transportId, sequence: 1 });
     expect((checkpoint.args.snapshot as { data: string }).data).toContain("final tail");
     expect(f.matching("session_close_transport")).toHaveLength(0);
+  });
+
+  it("does not offer discard on a background failure and translates the warning when the locale changes", async () => {
+    const tick = checkpointTimer();
+    const f = fixture();
+    const view = render(sessionView());
+    const first = await connect(f);
+    await first.ready();
+    await first.output("still connected");
+    const pending = f.delay("session_save_output");
+    await tick();
+    await waitFor(() => expect(f.matching("session_save_output")).toHaveLength(1));
+    await act(() => pending.reject("storage"));
+    expect(screen.getByRole("alert").textContent).toContain("automatically");
+    expect(screen.getByRole("alert").textContent).not.toContain("close without saving");
+    expect(screen.queryByRole("button", { name: "Close without saving" })).toBeNull();
+    view.rerender(sessionView("zh-Hans"));
+    expect(screen.getByRole("alert").textContent).toContain("自动保存");
+    await tick();
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expect(f.matching("session_save_output")).toHaveLength(2);
+    expect(f.matching("session_stop_reconnecting")).toHaveLength(0);
+  });
+
+  it("explains oversized output before close and offers discard only when closing fails", async () => {
+    const tick = checkpointTimer();
+    const f = fixture();
+    let close!: () => Promise<boolean>;
+    const view = render(
+      sessionView("en", true, undefined, undefined, {
+        registerClose: (controller) => {
+          close = controller;
+          return () => undefined;
+        },
+      }),
+    );
+    const first = await connect(f);
+    await first.ready();
+    await first.output("large screen");
+    const terminal = view.container.querySelector<ScoplenTerminalElement>("scoplen-terminal")!;
+    vi.spyOn(terminal, "serialize").mockRejectedValue(new TerminalSnapshotSizeError());
+    await tick();
+    expect((await screen.findByRole("alert")).textContent).toContain("1 MiB");
+    expect(screen.queryByRole("button", { name: "Close without saving" })).toBeNull();
+    await act(() => first.finish.resolve(null));
+    await act(async () => expect(await close()).toBe(false));
+    expect(screen.getByRole("alert").textContent).toContain("1 MiB");
+    expect(screen.getByRole("button", { name: "Close without saving" })).toBeTruthy();
+    expect(f.matching("session_save_output")).toHaveLength(0);
+  });
+
+  it("removes discard when a replacement SSH session starts after a failed close", async () => {
+    const f = fixture();
+    let close!: () => Promise<boolean>;
+    render(
+      sessionView("en", true, undefined, undefined, {
+        registerClose: (controller) => {
+          close = controller;
+          return () => undefined;
+        },
+      }),
+    );
+    const first = await connect(f);
+    await first.ready();
+    await first.output("old terminal");
+    await act(() => first.finish.resolve(null));
+    const failure = f.delay("session_save_output");
+    void failure.promise.catch(() => undefined);
+    failure.reject("storage");
+    await act(async () => expect(await close()).toBe(false));
+    expect(screen.getByRole("button", { name: "Close without saving" })).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Reconnect" }));
+    expect(screen.queryByRole("button", { name: "Close without saving" })).toBeNull();
+    const next = await connect(f, 1);
+    await next.ready();
+    await next.output("replacement session");
+    expect(screen.queryByRole("button", { name: "Close without saving" })).toBeNull();
+    expect(screen.getByRole("status").textContent).toContain("Connected");
   });
 
   it("keeps the tab on a save failure and offers explicit close without saving", async () => {

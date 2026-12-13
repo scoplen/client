@@ -1435,6 +1435,8 @@ export const zhHans: Messages = {
     "已创建新的本地副本，但清单刷新失败。请点击「刷新本地状态」查看副本，无需再次恢复。",
   "session.output.view": "查看输出",
   "session.output.offline": "已保存输出 · 离线，只读",
+  "session.output.autoSaveFailed": "无法在本机自动保存输出，之前保存的内容仍会保留。",
+  "session.output.tooLarge": "终端输出超过了每次保存 1 MiB 的上限。之前保存的内容仍会保留。请在关闭前复制所需内容。",
   "session.output.saveFailed": "无法在本机保存输出，之前保存的内容仍会保留。请重试关闭，或选择不保存并关闭。",
   "session.output.restoreFailed": "无法显示已保存的输出。请关闭此标签页，再次选择查看输出。",
   "session.output.unavailable": "已保存的输出不可用或无法读取。请刷新最近会话后重试。",
