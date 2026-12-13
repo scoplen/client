@@ -23,6 +23,8 @@ export interface DialogProps {
   footer: ReactNode;
   /** A character beside the title, such as the mark reacting to the form. Decorative. */
   mark?: ReactNode;
+  /** More horizontal room for side-by-side content. */
+  wide?: boolean;
   /** Where focus returns when the opener is outside the dialog's trigger system. */
   finalFocus?: ComponentProps<typeof BaseDialog.Popup>["finalFocus"];
 }
@@ -37,13 +39,17 @@ export function Dialog({
   children,
   footer,
   mark,
+  wide,
   finalFocus,
 }: DialogProps) {
   return (
     <BaseDialog.Root open={open} onOpenChange={onOpenChange}>
       <BaseDialog.Portal>
         <BaseDialog.Backdrop className={backdrop} />
-        <BaseDialog.Popup className={`${popup} overflow-hidden`} finalFocus={finalFocus}>
+        <BaseDialog.Popup
+          className={`${popup} overflow-hidden ${wide ? "w-[min(66rem,calc(100vw-2rem))]!" : ""}`}
+          finalFocus={finalFocus}
+        >
           <div className="min-h-0 flex-1 overflow-y-auto">
             <div className="flex items-start gap-3.5 px-6 pt-5">
               {mark ? (
@@ -85,6 +91,7 @@ export interface ConfirmProps {
   confirmLabel: string;
   cancelLabel: string;
   onConfirm: () => void;
+  confirmDisabled?: boolean;
   busy?: boolean;
   /** Destructive confirmations get the attention color. */
   destructive?: boolean;
@@ -103,6 +110,7 @@ export function Confirm({
   confirmLabel,
   cancelLabel,
   onConfirm,
+  confirmDisabled,
   busy,
   destructive,
   finalFocus,
@@ -111,16 +119,26 @@ export function Confirm({
     <AlertDialog.Root open={open} onOpenChange={onOpenChange}>
       <AlertDialog.Portal>
         <AlertDialog.Backdrop className={backdrop} />
-        <AlertDialog.Popup className={popup} finalFocus={finalFocus}>
-          <div className="px-6 pt-5 pb-5">
+        <AlertDialog.Popup className={`${popup} overflow-hidden`} finalFocus={finalFocus}>
+          <div
+            role="region"
+            aria-label={title}
+            tabIndex={0}
+            className="min-h-0 overflow-y-auto px-6 pt-5 pb-5 focus-visible:-outline-offset-4"
+          >
             <AlertDialog.Title className="ui-display m-0 text-lg">{title}</AlertDialog.Title>
             <AlertDialog.Description render={<div />} className="mt-2 text-sm">
               {body}
             </AlertDialog.Description>
           </div>
-          <div className="flex justify-end gap-3 px-6 pt-1 pb-5">
+          <div className="flex shrink-0 flex-wrap justify-end gap-3 px-6 pt-1 pb-5">
             <AlertDialog.Close render={<Button variant="ghost" autoFocus />}>{cancelLabel}</AlertDialog.Close>
-            <Button variant={destructive ? "destructive" : "primary"} busy={busy} onClick={onConfirm}>
+            <Button
+              variant={destructive ? "destructive" : "primary"}
+              busy={busy}
+              disabled={confirmDisabled}
+              onClick={onConfirm}
+            >
               {confirmLabel}
             </Button>
           </div>

@@ -5,6 +5,7 @@ import { useRef, useState } from "react";
 import {
   Button,
   ChoiceList,
+  Confirm,
   ContextMenuProvider,
   Dialog,
   HostEgg,
@@ -78,6 +79,32 @@ describe("Dialog", () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Close preview" })));
     await userEvent.keyboard("{Escape}");
     expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false, expect.objectContaining({ reason: "escape-key" }));
+  });
+});
+
+describe("Confirm", () => {
+  it("starts on Cancel and keeps the scrollable review reachable by keyboard", async () => {
+    const onConfirm = vi.fn();
+    render(
+      <Confirm
+        open
+        onOpenChange={vi.fn()}
+        title="Review access"
+        body={<p>Review the effects on existing sessions.</p>}
+        confirmLabel="Withdraw"
+        cancelLabel="Cancel"
+        onConfirm={onConfirm}
+        destructive
+      />,
+    );
+    const cancel = screen.getByRole("button", { name: "Cancel" });
+    await waitFor(() => expect(document.activeElement).toBe(cancel));
+    await userEvent.tab({ shift: true });
+    expect(document.activeElement).toBe(screen.getByRole("region", { name: "Review access" }));
+    await userEvent.tab();
+    expect(document.activeElement).toBe(cancel);
+    await userEvent.keyboard("{Enter}");
+    expect(onConfirm).not.toHaveBeenCalled();
   });
 });
 
