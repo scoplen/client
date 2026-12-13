@@ -13,7 +13,9 @@ use scoplen_client_core::session_files::{
     RemoteDirectory, RemoteFileKind, RemoteTextPreview, RemoteTextPreviewIssue,
     SessionFileMutationResult,
 };
-use scoplen_client_core::session_manager::{HistoryChange, SessionEvent};
+use scoplen_client_core::session_manager::{
+    FileComparison, FileComparisonError, FileComparisonPeer, HistoryChange, SessionEvent,
+};
 use scoplen_crypto::SecretVec;
 use serde::Deserialize;
 use specta::Type;
@@ -227,6 +229,21 @@ pub async fn session_preview_file(
     path: Vec<u8>,
 ) -> Result<RemoteTextPreview, RemoteTextPreviewIssue> {
     manager.preview_file(&session_id, &transport_id, &operation_id, path).await
+}
+
+/// Compare one path over two existing authenticated transports in the current profile.
+#[tauri::command]
+#[specta::specta]
+pub async fn session_compare_files(
+    local: LocalDataState,
+    manager: tauri::State<'_, SessionManager>,
+    left: FileComparisonPeer,
+    right: FileComparisonPeer,
+    operation_id: String,
+    path: Vec<u8>,
+) -> Result<FileComparison, FileComparisonError> {
+    let store = local.store().ok_or(FileComparisonError::Unavailable)?;
+    manager.compare_files(&store, left, right, &operation_id, path).await
 }
 
 /// Create one directory inside the current remote Files directory.

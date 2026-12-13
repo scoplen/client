@@ -112,6 +112,7 @@ pub fn ipc() -> Builder<tauri::Wry> {
             ssh::session_resize,
             ssh::session_list_files,
             ssh::session_preview_file,
+            ssh::session_compare_files,
             session_editor::session_edit_file,
             session_editor::session_editor_snapshot,
             session_editor::session_editor_open,

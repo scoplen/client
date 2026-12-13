@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use scoplen_client_core::connection::preparation::{PreparationEvent, PreparationResponse};
-use scoplen_client_core::inventory::{Inventory, NewHost, SignIn};
+use scoplen_client_core::inventory::{AccessProfileInput, HostSource, Inventory, NewHost, SignIn};
 use scoplen_client_core::session_directory_copy::{
     SessionDirectoryCopyIssue, SessionDirectoryCopyPhase, SessionDirectoryCopyPrepareResult,
 };
@@ -26,7 +26,8 @@ use scoplen_client_core::session_files::{
     SessionFileTransferPhase, SessionUploadStatus,
 };
 use scoplen_client_core::session_manager::{
-    SessionEvent, SessionFileTransferProgress, SessionManager,
+    FileComparisonError, FileComparisonPeer, SessionEvent, SessionFileTransferProgress,
+    SessionManager,
 };
 use scoplen_client_core::session_transfers::{
     SessionTransferDirection, SessionTransferEnqueueResult, SessionTransferItem,
@@ -34,20 +35,278 @@ use scoplen_client_core::session_transfers::{
 };
 use scoplen_client_core::store::Store;
 use scoplen_crypto::LocalDatabaseKey;
+use sha2::{Digest, Sha256};
 use tokio::sync::{mpsc, oneshot};
 use uuid::Uuid;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = env::args().collect::<Vec<_>>();
-    if !(args.len() == 4 || args.len() == 5 && args[4] == "--unknown") {
+    let two_hosts =
+        args.len() == 6 && matches!(args[4].as_str(), "--compare" | "--cross-host-upload");
+    if !(args.len() == 4
+        || args.len() == 5 && matches!(args[4].as_str(), "--unknown" | "--unknown-upload")
+        || two_hosts)
+    {
         return Err(
-            "usage: ssh_session_files_smoke <host> <port> <password-file> [--unknown]".into()
+            "usage: ssh_session_files_smoke <host> <port> <password-file> [--unknown | --unknown-upload | --compare <second-port> | --cross-host-upload <second-port>]".into()
         );
     }
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()?
-        .block_on(Box::pin(run(&args)))
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
+    if two_hosts {
+        runtime.block_on(Box::pin(run_two_hosts(&args)))
+    } else {
+        runtime.block_on(Box::pin(run(&args)))
+    }
+}
+
+async fn run_two_hosts(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
+    let scratch = tempfile::tempdir()?;
+    let store =
+        Arc::new(Store::open(&scratch.path().join("local.db"), &LocalDatabaseKey::new([7; 32]))?);
+    let inventory = Inventory::new(store.clone());
+    let add = |name: &str, port: &str, username: &str| -> Result<_, Box<dyn std::error::Error>> {
+        Ok(inventory.add_host(NewHost {
+            name: Some(name.into()),
+            address: args[1].clone(),
+            port: Some(port.parse()?),
+            username: username.into(),
+            sign_in: SignIn::Password { password: String::from_utf8(fs::read(&args[3])?)? },
+        })?)
+    };
+    let left = add("primary", &args[2], "root")?;
+    let right = add("secondary", &args[5], "smoke")?;
+    let deploy = inventory.create_access_profile(AccessProfileInput {
+        host: left.summary.id,
+        name: None,
+        username: "smoke".into(),
+        credential: left.logins[0].credential.as_ref().map(|item| item.id.clone()),
+        route: None,
+        terminal_profile: None,
+        startup_command: None,
+        forwards: vec![],
+        default_profile: false,
+        agent_forwarding: false,
+    })?;
+    let matches = inventory.hosts(HostSource::All, "smoke".into())?;
+    let matched = &matches
+        .iter()
+        .find(|host| host.name == "primary")
+        .ok_or("left host missing from search")?
+        .connection_logins;
+    assert_eq!(matched.len(), 1);
+    assert_eq!(matched[0].id, deploy.id);
+
+    let manager = SessionManager::default();
+    let (left_ready, mut left_rx) = mpsc::channel(1);
+    let (right_ready, mut right_rx) = mpsc::channel(1);
+    let (output, mut output_rx) = mpsc::unbounded_channel();
+    let left_session = file_fixture_session(
+        &manager,
+        store.clone(),
+        "left",
+        &matched[0].id,
+        left_ready,
+        Some(output),
+    );
+    let right_session = file_fixture_session(
+        &manager,
+        store.clone(),
+        "right",
+        &right.logins[0].id,
+        right_ready,
+        None,
+    );
+    let exercise = async {
+        let first = left_rx.recv().await.ok_or("left terminal failed")?;
+        let second = right_rx.recv().await.ok_or("right terminal failed")?;
+        if args[4] == "--cross-host-upload" {
+            exercise_cross_host_upload(&manager, scratch.path(), &first, &second, &mut output_rx)
+                .await?;
+        } else {
+            exercise_comparison(&manager, &store, &first, &second).await?;
+        }
+        for terminal in ["left", "right"] {
+            manager.close(terminal)?;
+        }
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
+    tokio::time::timeout(Duration::from_secs(60), async {
+        tokio::try_join!(left_session, right_session, exercise)
+    })
+    .await??;
+    Ok(())
+}
+
+async fn exercise_comparison(
+    manager: &SessionManager,
+    store: &Arc<Store>,
+    first: &str,
+    second: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let compare = |name: &str| {
+        let guess = |session_id: &str, transport: &str| FileComparisonPeer {
+            session_id: session_id.into(),
+            transport_id: transport.into(),
+        };
+        let path = format!("/tmp/scoplen-comparison-{name}").into_bytes();
+        let id = Uuid::now_v7().to_string();
+        let left = guess("left", first);
+        let right = guess("right", second);
+        async move { manager.compare_files(store, left, right, &id, path).await }
+    };
+    let change =
+        compare("changed").await.map_err(|issue| format!("comparison failed: {issue:?}"))?;
+    assert_eq!(change.differences, 1);
+    assert_eq!(change.rows[1].left.as_ref().unwrap().text, "timeout_ms = 250\n");
+    assert_eq!(change.rows[1].right.as_ref().unwrap().text, "timeout_ms = 2500\n");
+    assert!(
+        compare("empty")
+            .await
+            .map_err(|issue| format!("empty file comparison failed: {issue:?}"))?
+            .identical
+    );
+    assert_eq!(
+        compare("missing").await,
+        Err(FileComparisonError::Right { issue: RemoteTextPreviewIssue::NotFound })
+    );
+    println!(
+        "Two ready OpenSSH logins: changed line, identical empty files, and side-specific missing file verified."
+    );
+    Ok(())
+}
+
+async fn file_fixture_session(
+    manager: &SessionManager,
+    store: Arc<Store>,
+    id: &str,
+    login: &str,
+    ready: mpsc::Sender<String>,
+    output: Option<mpsc::UnboundedSender<Vec<u8>>>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    manager.reserve(id, true)?;
+    Box::pin(manager.run(
+        id,
+        login,
+        None,
+        true,
+        store,
+        |event| {
+            match event {
+                SessionEvent::Preparation { transport_id, event } => {
+                    if let PreparationEvent::Trust { prompt_id, .. } = *event {
+                        manager.respond(
+                            id,
+                            &transport_id,
+                            &prompt_id,
+                            PreparationResponse::AcceptHostKey,
+                        )?;
+                    }
+                }
+                SessionEvent::Ready { transport_id, .. } => {
+                    ready.try_send(transport_id).map_err(|error| error.to_string())?
+                }
+                SessionEvent::Failed { error, .. } => return Err(error),
+                _ => {}
+            }
+            Ok(())
+        },
+        |_, bytes| {
+            if let Some(output) = &output {
+                output.send(bytes).map_err(|_| "fixture output receiver closed".to_owned())?;
+            }
+            Ok(())
+        },
+        |_, _| {},
+    ))
+    .await?;
+    Ok(())
+}
+
+async fn exercise_cross_host_upload(
+    manager: &SessionManager,
+    local: &std::path::Path,
+    left: &str,
+    right: &str,
+    output: &mut mpsc::UnboundedReceiver<Vec<u8>>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    const LEFT_DIR: &[u8] = b"/tmp/qa-upload-a";
+    const RIGHT_DIR: &[u8] = b"/tmp/qa-upload-b";
+    const FILE: &str = "upload-fixture.bin";
+    assert_ne!(left, right);
+    for (session, transport, directory) in [("left", left, LEFT_DIR), ("right", right, RIGHT_DIR)] {
+        manager
+            .list_files(session, transport, &Uuid::now_v7().to_string(), directory.to_vec())
+            .await?;
+    }
+    let before = manager.transfer_queue_snapshot("left")?;
+    let other_before = manager.transfer_queue_snapshot("right")?;
+    assert_ne!(before.queue_id, other_before.queue_id);
+    let source = local.join(FILE);
+    let bytes = vec![b'A'; 2 * 1024 * 1024];
+    fs::write(&source, &bytes)?;
+    let digest = format!("{:x}", Sha256::digest(&bytes));
+    let (picker_opened, opened) = oneshot::channel();
+    let (select, selection) = oneshot::channel();
+    let picker = tokio::spawn({
+        let manager = manager.clone();
+        let left = left.to_owned();
+        async move {
+            manager
+                .enqueue_upload_with_picker(
+                    "left",
+                    &left,
+                    LEFT_DIR.to_vec(),
+                    move || async move {
+                        let _ = picker_opened.send(());
+                        Ok(selection.await.ok())
+                    },
+                    |_| async { panic!("the new file cannot require replacement") },
+                )
+                .await
+        }
+    });
+    opened.await?;
+    assert!(manager.transfer_queue_snapshot("left")?.picker_busy);
+    assert!(!manager.transfer_queue_snapshot("right")?.picker_busy);
+    // Detach the calling view while the core still owns the selection.
+    picker.abort();
+    assert!(picker.await.unwrap_err().is_cancelled());
+    select.send(source).map_err(|_| "the original selection was cancelled")?;
+    manager.input(
+        "left",
+        left,
+        format!("while ! test -f /tmp/scoplen-qa-publication-pending; do sleep .05; done; if test \"$(sha256sum /tmp/qa-upload-a/{FILE} | cut -d ' ' -f 1)\" = '{digest}'; then printf '%s%s\\n' SCOPLEN- UPLOAD-PUBLISHED; else printf '%s%s\\n' SCOPLEN- SYNC-SHELL-FAILED; fi\n").into_bytes(),
+    )?;
+    tokio::time::timeout(Duration::from_secs(18), wait_for(output, b"SCOPLEN-UPLOAD-PUBLISHED"))
+        .await??;
+    let pending = manager.transfer_queue_snapshot("left")?;
+    assert_eq!(pending.queue_id, before.queue_id);
+    assert_eq!(pending.items.len(), 1);
+    assert_eq!(pending.items[0].state, SessionTransferState::Finalizing);
+    assert!(pending.recent.is_empty());
+    let item = pending.items[0].item_id.clone();
+    let right_file = b"/tmp/qa-upload-b/upload-fixture.bin";
+    let preview = manager
+        .preview_file("right", right, &Uuid::now_v7().to_string(), right_file.to_vec())
+        .await
+        .map_err(|error| format!("second host preview failed: {error:?}"))?;
+    assert_eq!(preview.text, "QA-B");
+    assert_eq!(manager.transfer_queue_snapshot("right")?.outstanding, 0);
+    manager.input("left", left, b"touch /tmp/scoplen-qa-publication-release\n".to_vec())?;
+    let saved = wait_queue_item_on(manager, "left", &item).await?;
+    assert_eq!(saved.state, SessionTransferState::Saved);
+    assert_eq!(saved.transferred_bytes, bytes.len().to_string());
+    let right_after = manager
+        .preview_file("right", right, &Uuid::now_v7().to_string(), right_file.to_vec())
+        .await
+        .map_err(|error| format!("second host preview after publication failed: {error:?}"))?;
+    assert_eq!(right_after.text, preview.text);
+    assert_eq!(manager.transfer_queue_snapshot("left")?.queue_id, before.queue_id);
+    println!(
+        "Two OpenSSH hosts: detached picker retained its initial Login and directory; second host's same-named file unchanged; original queue switched from Finalizing to Saved only after successful RENAME reply; {} bytes (SHA-256 {digest})",
+        bytes.len()
+    );
+    Ok(())
 }
 
 async fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
@@ -95,10 +354,15 @@ async fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         |_, _| {},
     ));
     let exercise = async {
-        let result = if args.len() == 5 {
-            exercise_sync_unknown(&manager, scratch.path(), &mut ready_rx, &mut output_rx).await
-        } else {
-            exercise(&manager, scratch.path(), &mut ready_rx, &mut output_rx).await
+        let result = match args.get(4).map(String::as_str) {
+            Some("--unknown") => {
+                exercise_sync_unknown(&manager, scratch.path(), &mut ready_rx, &mut output_rx).await
+            }
+            Some("--unknown-upload") => {
+                exercise_upload_unknown(&manager, scratch.path(), &mut ready_rx, &mut output_rx)
+                    .await
+            }
+            _ => exercise(&manager, scratch.path(), &mut ready_rx, &mut output_rx).await,
         };
         let _ = manager.close("fixture-terminal");
         result
@@ -713,7 +977,7 @@ async fn exercise_preview(
         ("invalid.txt", RemoteTextPreviewIssue::NotText),
         ("control.txt", RemoteTextPreviewIssue::NotText),
         ("preview-link", RemoteTextPreviewIssue::NotRegularFile),
-        ("denied.txt", RemoteTextPreviewIssue::RemoteDenied),
+        ("denied.txt", RemoteTextPreviewIssue::PermissionDenied),
     ] {
         assert_eq!(
             manager
@@ -1820,6 +2084,79 @@ async fn exercise_sync_unknown(
     Ok(())
 }
 
+async fn exercise_upload_unknown(
+    manager: &SessionManager,
+    local: &std::path::Path,
+    ready: &mut mpsc::UnboundedReceiver<String>,
+    output: &mut mpsc::UnboundedReceiver<Vec<u8>>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let transport = ready.recv().await.ok_or("upload fixture terminal did not become ready")?;
+    let directory = b"./.scoplen-files-smoke/unknown-upload".to_vec();
+    sync_shell(manager, &transport, output, "mkdir -p .scoplen-files-smoke/unknown-upload").await?;
+    let first = local.join("upload-unknown-first.bin");
+    let second = local.join("upload-unknown-second.bin");
+    fs::write(&first, b"first-upload-published")?;
+    fs::write(&second, b"second-upload-not-started")?;
+    let first = queue_identity(&queue_upload(manager, &transport, directory.clone(), first).await?);
+    let second =
+        queue_identity(&queue_upload(manager, &transport, directory.clone(), second).await?);
+    assert_eq!(first.0, second.0);
+    sync_shell(
+        manager,
+        &transport,
+        output,
+        "while test ! -f /tmp/scoplen-upload-withheld; do sleep 0.1; done",
+    )
+    .await?;
+    let snapshot = manager.transfer_queue_snapshot("fixture-terminal")?;
+    assert!(
+        snapshot
+            .items
+            .iter()
+            .any(|item| { item.item_id == second.1 && item.state == SessionTransferState::Queued })
+    );
+    manager.stop("fixture-terminal")?;
+    let interrupted = wait_queue_item(manager, &second.1).await?;
+    assert_eq!(interrupted.state, SessionTransferState::Interrupted);
+    assert_eq!(interrupted.transferred_bytes, "0");
+    let unknown =
+        tokio::time::timeout(Duration::from_secs(20), async {
+            loop {
+                let snapshot = manager.transfer_queue_snapshot("fixture-terminal")?;
+                if let Some(item) = snapshot.items.into_iter().find(|item| {
+                    item.item_id == first.1 && item.state == SessionTransferState::Unknown
+                }) {
+                    return Ok::<_, Box<dyn std::error::Error>>(item);
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await??;
+    assert!(unknown.can_acknowledge && !unknown.can_cancel);
+    manager.retry("fixture-terminal")?;
+    let replacement = tokio::time::timeout(Duration::from_secs(15), ready.recv())
+        .await?
+        .ok_or("upload fixture did not reconnect")?;
+    assert_ne!(replacement, transport);
+    sync_shell(
+        manager,
+        &replacement,
+        output,
+        "cd .scoplen-files-smoke/unknown-upload && test \"$(cat upload-unknown-first.bin)\" = first-upload-published && test ! -e upload-unknown-second.bin",
+    )
+    .await?;
+    let current = manager.transfer_queue_snapshot("fixture-terminal")?;
+    assert_eq!(current.queue_id, first.0);
+    assert_eq!(current.items, [unknown]);
+    assert_eq!(current.recent.iter().find(|item| item.item_id == second.1), Some(&interrupted));
+    manager.acknowledge_transfer("fixture-terminal", &first.0, &first.1, &first.2)?;
+    assert_eq!(manager.transfer_queue_snapshot("fixture-terminal")?.outstanding, 0);
+    println!(
+        "OpenSSH upload Unknown: verified original remote publication, zero bytes for the queued second upload, stable reminders after a new transport, and no replay"
+    );
+    Ok(())
+}
+
 async fn exercise_upload_resume(
     manager: &SessionManager,
     local: &std::path::Path,
@@ -2678,9 +3015,17 @@ async fn wait_queue_item(
     manager: &SessionManager,
     item: &str,
 ) -> Result<SessionTransferItem, Box<dyn std::error::Error>> {
+    wait_queue_item_on(manager, "fixture-terminal", item).await
+}
+
+async fn wait_queue_item_on(
+    manager: &SessionManager,
+    session: &str,
+    item: &str,
+) -> Result<SessionTransferItem, Box<dyn std::error::Error>> {
     tokio::time::timeout(Duration::from_secs(20), async {
         loop {
-            let snapshot = manager.transfer_queue_snapshot("fixture-terminal")?;
+            let snapshot = manager.transfer_queue_snapshot(session)?;
             if let Some(row) = snapshot.recent.into_iter().find(|row| row.item_id == item) {
                 return Ok::<SessionTransferItem, Box<dyn std::error::Error>>(row);
             }

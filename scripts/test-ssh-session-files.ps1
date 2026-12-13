@@ -88,10 +88,11 @@ pkill -HUP -o sshd
         throw 'first resumed SFTP WRITE did not continue from the confirmed offset'
     }
     Write-Output "OpenSSH upload continuation WRITE starts at confirmed nonzero offset $confirmedOffset"
-    # Ordinary journeys keep the direct subsystem; only this connection loses a mkdir reply.
+    # Ordinary journeys keep the direct subsystem. The relay withholds one successful publication reply.
     $relay = @'
 #!/bin/sh
 set -eu
+fault=$(cat /tmp/scoplen-files-fault)
 work=$(mktemp -d /tmp/scoplen-sync-relay.XXXXXX)
 server= sender=
 cleanup() {
@@ -116,13 +117,16 @@ frame() {
 requests() {
     while frame "$work/request-header" "$work/request-body"; do
         set -- $(od -An -tu1 -N5 "$work/request-body")
-        if test "$1" -eq 14; then
+        if test "$fault" = mkdir && test "$1" -eq 14; then
             mkdirs=$(($(cat /tmp/scoplen-sync-mkdir-count) + 1))
             test "$mkdirs" -le 2 || return 1
             printf '%s\n' "$mkdirs" > /tmp/scoplen-sync-mkdir-count
             if test "$mkdirs" -eq 2; then
                 printf '%s\n' "$(($2 * 16777216 + $3 * 65536 + $4 * 256 + $5))" > "$work/withhold"
             fi
+        elif test "$fault" = upload && { test "$1" -eq 18 || test "$1" -eq 200; } &&
+            grep -aq 'upload-unknown-first.bin' "$work/request-body"; then
+            printf '%s\n' "$(($2 * 16777216 + $3 * 65536 + $4 * 256 + $5))" > "$work/withhold"
         fi
         cat "$work/request-header" "$work/request-body" >&3
     done
@@ -135,7 +139,12 @@ while frame "$work/response-header" "$work/response-body" <&4; do
     if test "$1" -eq 101 && test -f "$work/withhold"; then
         id=$(($2 * 16777216 + $3 * 65536 + $4 * 256 + $5))
         if test "$id" -eq "$(cat "$work/withhold")" && test "$6$7$8$9" = 0000; then
-            printf 'SCOPLEN-SYNC-MKDIR-STATUS-WITHHELD id=%s status=0\n' "$id" > /tmp/scoplen-sync-withheld
+            if test "$fault" = upload; then
+                printf 'SCOPLEN-UPLOAD-RENAME-STATUS-WITHHELD id=%s status=0\n' "$id" > /tmp/scoplen-upload-withheld
+                sleep 20
+            else
+                printf 'SCOPLEN-SYNC-MKDIR-STATUS-WITHHELD id=%s status=0\n' "$id" > /tmp/scoplen-sync-withheld
+            fi
             exit 0
         fi
     fi
@@ -146,7 +155,7 @@ done
     [IO.File]::WriteAllText($relayPath, $relay.Replace([string][char]13, ''), [Text.UTF8Encoding]::new($false))
     & docker cp $relayPath ('{0}:/tmp/scoplen-sync-mkdir-relay' -f $container)
     Check-LastExit 'copy owned two-mkdir acknowledgement fault'
-    & docker exec $container sh -c "set -e; chmod 755 /tmp/scoplen-sync-mkdir-relay; sh -n /tmp/scoplen-sync-mkdir-relay; printf 0 > /tmp/scoplen-sync-mkdir-count; chmod 600 /tmp/scoplen-sync-mkdir-count; chown smoke /tmp/scoplen-sync-mkdir-count; printf '#!/bin/sh\nexec /tmp/scoplen-sync-mkdir-relay\n' > /tmp/scoplen-files-sftp"
+    & docker exec $container sh -c "set -e; chmod 755 /tmp/scoplen-sync-mkdir-relay; sh -n /tmp/scoplen-sync-mkdir-relay; printf '%s\n' mkdir > /tmp/scoplen-files-fault; printf 0 > /tmp/scoplen-sync-mkdir-count; chmod 600 /tmp/scoplen-sync-mkdir-count; chown smoke /tmp/scoplen-sync-mkdir-count; printf '#!/bin/sh\nexec /tmp/scoplen-sync-mkdir-relay\n' > /tmp/scoplen-files-sftp"
     Check-LastExit 'enable separate two-mkdir acknowledgement fault'
     & $smoke '127.0.0.1' $port $passwordFile '--unknown' 2>&1 | Tee-Object -FilePath (Join-Path $scratch 'unknown.log')
     Check-LastExit 'real OpenSSH directory partial and unknown result'
@@ -156,12 +165,23 @@ done
         throw 'actual successful second mkdir STATUS was not withheld'
     }
     Write-Output $withheld
+    & docker exec $container sh -c "printf '%s\n' upload > /tmp/scoplen-files-fault"
+    Check-LastExit 'enable file publication acknowledgement fault'
+    & $smoke '127.0.0.1' $port $passwordFile '--unknown-upload' 2>&1 | Tee-Object -FilePath (Join-Path $scratch 'unknown-upload.log')
+    Check-LastExit 'real OpenSSH unknown upload and interrupted queue'
+    $withheld = & docker exec $container cat /tmp/scoplen-upload-withheld
+    Check-LastExit 'read successful rename acknowledgement evidence'
+    if ($withheld -notmatch '^SCOPLEN-UPLOAD-RENAME-STATUS-WITHHELD id=\d+ status=0$') {
+        throw 'actual successful upload rename STATUS was not withheld'
+    }
+    Write-Output $withheld
     $completed = $true
 } catch {
     if (Test-OwnedContainer) {
         & docker logs $container *> (Join-Path $scratch 'container.log')
         & docker exec $container cat /tmp/scoplen-files-sftp.log *> (Join-Path $scratch 'sftp.log')
         & docker exec $container cat /tmp/scoplen-sync-withheld *> (Join-Path $scratch 'mkdir-acknowledgement.log')
+        & docker exec $container cat /tmp/scoplen-upload-withheld *> (Join-Path $scratch 'rename-acknowledgement.log')
         & docker stop $container *> (Join-Path $scratch 'stop.log')
     }
     Write-Warning "Failed private OpenSSH evidence retained at $scratch; owned container: $container"

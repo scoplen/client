@@ -187,6 +187,8 @@ export function makeCommands(__TAURI_INVOKE: typeof import("@tauri-apps/api/core
 	sessionListFiles: (sessionId: string, transportId: string, operationId: string, path: number[]) => typedError<RemoteDirectory, string>(__TAURI_INVOKE("session_list_files", { sessionId, transportId, operationId, path })),
 	/**  Preview complete bounded text without saving or executing it. */
 	sessionPreviewFile: (sessionId: string, transportId: string, operationId: string, path: number[]) => typedError<RemoteTextPreview, RemoteTextPreviewIssue>(__TAURI_INVOKE("session_preview_file", { sessionId, transportId, operationId, path })),
+	/**  Compare one path over two existing authenticated transports in the current profile. */
+	sessionCompareFiles: (left: FileComparisonPeer, right: FileComparisonPeer, operationId: string, path: number[]) => typedError<FileComparison, FileComparisonError>(__TAURI_INVOKE("session_compare_files", { left, right, operationId, path })),
 	/**  Save a user-selected local text copy and open the fixed platform text editor. */
 	sessionEditFile: (sessionId: string, transportId: string, remotePath: number[], locale: Locale) => typedError<SessionEditorStartResult, SessionEditorIssue>(__TAURI_INVOKE("session_edit_file", { sessionId, transportId, remotePath, locale })),
 	/**  Read display-only state without starting a local or remote action. */
@@ -838,6 +840,19 @@ export type AuthenticationPrompt = {
 	echo: boolean,
 };
 
+/**  A literal line and its original one-based line number, including the line ending. */
+export type ComparedLine = {
+	number: number,
+	text: string,
+};
+
+/**  Two aligned lines. An insertion or deletion has one empty side. */
+export type ComparedRow = {
+	left: ComparedLine | null,
+	right: ComparedLine | null,
+	changed: boolean,
+};
+
 /**  Where a credential resolves its authentication material. */
 export type CredentialBindingInput =
 /**  Material is encrypted in the replicated object. */
@@ -1040,6 +1055,24 @@ export type Failure =
 { kind: "failed";
 /**  A diagnostic reference safe to show for retryable failures. */
 reference: string };
+
+/**  A complete comparison conclusion, with a bounded set of aligned rows for display. */
+export type FileComparison = {
+	identical: boolean,
+	alignmentLimited: boolean,
+	omittedRows: number,
+	differences: number,
+	rows: ComparedRow[],
+};
+
+/**  An admission or read failure. No content is disclosed on either side. */
+export type FileComparisonError = { kind: "invalidPath" } | { kind: "sameHost" } | { kind: "left"; issue: RemoteTextPreviewIssue } | { kind: "right"; issue: RemoteTextPreviewIssue } | { kind: "unavailable" };
+
+/**  One exact existing terminal transport for a read-only comparison. */
+export type FileComparisonPeer = {
+	sessionId: string,
+	transportId: string,
+};
 
 /**  Path-free phases emitted by the application, independently of framework drag events. */
 export type FileDragPhase =
@@ -2776,6 +2809,10 @@ export type RemoteTextPreviewIssue =
 "cancelled" |
 /**  This transport or its file-operation admission is unavailable. */
 "unavailable" |
+/**  The server reported that the requested path does not exist. */
+"notFound" |
+/**  The server reported that this login lacks permission. */
+"permissionDenied" |
 /**  The SSH server refused a file request. */
 "remoteDenied" |
 /**  The request could not complete safely. */

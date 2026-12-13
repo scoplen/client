@@ -19,9 +19,10 @@ use crate::{
         TeamSshFailure, TeamSshOperationKind, TeamSshPolicyDenial, TeamSshSource, TeamUserCaView,
     },
     session_files::{
-        RemoteFileKind, SessionDownloadStatus, SessionFileMutationStatus, SessionUploadStatus,
+        RemoteFileKind, RemoteTextPreviewIssue, SessionDownloadStatus, SessionFileMutationStatus,
+        SessionUploadStatus,
     },
-    session_manager::{SessionEvent, SessionManager},
+    session_manager::{FileComparisonError, FileComparisonPeer, SessionEvent, SessionManager},
 };
 
 use super::{
@@ -185,6 +186,24 @@ pub(super) async fn terminal_and_files_with_trust(
     );
     let exercise = async {
         let transport = ready_rx.recv().await.expect("real certificate-authenticated shell");
+        if !matches!(target, SessionTarget::Personal { .. }) {
+            let denied = sessions
+                .compare_files(
+                    &store,
+                    FileComparisonPeer { session_id: id.into(), transport_id: transport.clone() },
+                    FileComparisonPeer {
+                        session_id: "other-fixture-terminal".into(),
+                        transport_id: uuid::Uuid::now_v7().to_string(),
+                    },
+                    &uuid::Uuid::now_v7().to_string(),
+                    b"/tmp/scoplen-team-comparison-fixture".to_vec(),
+                )
+                .await;
+            assert_eq!(
+                denied,
+                Err(FileComparisonError::Left { issue: RemoteTextPreviewIssue::Unavailable })
+            );
+        }
         sessions.input(id, &transport, b"printf '%s%s\\n' SCOPLEN- TEAM-READY\n".to_vec()).unwrap();
         wait_for_output(&mut output_rx, b"SCOPLEN-TEAM-READY").await;
         sessions.resize(id, &transport, 100, 30).unwrap();

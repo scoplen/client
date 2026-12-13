@@ -844,7 +844,25 @@ the public queue with later queued work, terminal input/resize and exact saved b
 These checks do not establish cross-transport or process recovery, immutable source/staging
 files, inode identity, or physical-platform UI acceptance.
 
+## Two-host file comparison checks
+
+Run `cargo test --locked -p scoplen-client-core --lib file_compare` for alignment,
+current-profile admission and complete-read checks. The OpenSSH example also accepts
+`--compare <second-port>` after its ordinary host, port and password-file arguments.
+Use two separate disposable servers for the same test hostname on different loopback
+ports. Both servers need the `smoke` account and `/tmp/scoplen-comparison-empty`.
+Put `retries = 1`, `timeout_ms = 250` (2500 on the second server), and `[pool]` on
+successive lines of `/tmp/scoplen-comparison-changed`, each with a newline. Create
+`/tmp/scoplen-comparison-missing` on the first server only. The example connects
+using the exact login from search, then checks the changed line, identical empty
+files and the missing file on the second host through the same two transports.
+
 ## Recursive directory-copy checks
+
+The OpenSSH Files script also withholds the server's successful rename reply
+for the first of two uploads. It checks the original published bytes, an
+interrupted second upload, and the retained unknown result after a fresh shell
+opens. Use only the script's disposable loopback fixture for this check.
 
 ```text
 cargo test --locked -p scoplen-client-core --lib directory_copy

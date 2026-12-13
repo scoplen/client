@@ -45,6 +45,10 @@ pub enum RemoteTextPreviewIssue {
     Cancelled,
     /// This transport or its file-operation admission is unavailable.
     Unavailable,
+    /// The server reported that the requested path does not exist.
+    NotFound,
+    /// The server reported that this login lacks permission.
+    PermissionDenied,
     /// The SSH server refused a file request.
     RemoteDenied,
     /// The request could not complete safely.
@@ -62,6 +66,12 @@ impl From<FileAccessError> for RemoteTextPreviewIssue {
             FileAccessError::Timeout => Self::Timeout,
             FileAccessError::Cancelled => Self::Cancelled,
             FileAccessError::ConnectionEnded | FileAccessError::Connection(_) => Self::Unavailable,
+            FileAccessError::RemoteStatus(2)
+            | FileAccessError::Sftp(SftpChannelError::RemoteStatus { code: 2 }) => Self::NotFound,
+            FileAccessError::RemoteStatus(3)
+            | FileAccessError::Sftp(SftpChannelError::RemoteStatus { code: 3 }) => {
+                Self::PermissionDenied
+            }
             FileAccessError::RemoteStatus(_)
             | FileAccessError::Sftp(SftpChannelError::RemoteStatus { .. }) => Self::RemoteDenied,
             _ => Self::Failed,

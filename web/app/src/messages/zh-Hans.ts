@@ -836,6 +836,8 @@ export const zhHans: Messages = {
   "session.files.preview.issue.notText": "此文件不是受支持的 UTF-8 文本。二进制数据和非文本控制字符无法预览。",
   "session.files.preview.issue.timeout": "读取文件超时。请检查连接后重试。",
   "session.files.preview.issue.cancelled": "预览已取消。准备好后可以重试。",
+  "session.files.preview.issue.notFound": "此路径下找不到文件。",
+  "session.files.preview.issue.permissionDenied": "此登录没有读取该文件的权限。",
   "session.files.preview.issue.unavailable": "当前连接或文件访问不可用。请等待其他文件操作结束，或重新连接后重试。",
   "session.files.preview.issue.remoteDenied": "SSH 服务器拒绝了预览。请检查文件访问权限后重试。",
   "session.files.preview.issue.failed": "无法安全预览此文件。请检查连接后重试。",

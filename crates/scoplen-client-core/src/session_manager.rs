@@ -55,6 +55,10 @@ const RETRY_DELAYS: [u8; 5] = [1, 2, 4, 8, 16];
 mod directory_copy;
 mod directory_sync;
 mod editor;
+mod file_compare;
+pub use file_compare::{
+    ComparedLine, ComparedRow, FileComparison, FileComparisonError, FileComparisonPeer,
+};
 pub mod file_drop;
 mod forwards;
 mod snippets;
@@ -824,8 +828,17 @@ impl SessionManager {
         let guard = self
             .reserve_file_operation(session_id, transport_id, operation_id, abort)
             .map_err(|_| RemoteTextPreviewIssue::Unavailable)?;
+        self.read_preview(&guard, cancellation, path).await
+    }
+
+    async fn read_preview(
+        &self,
+        guard: &FileRequestGuard<'_>,
+        cancellation: futures_util::future::AbortRegistration,
+        path: Vec<u8>,
+    ) -> Result<RemoteTextPreview, RemoteTextPreviewIssue> {
         let (reply, received) = oneshot::channel();
-        self.queue_file_request(&guard, FileCommand::Preview { path, reply })
+        self.queue_file_request(guard, FileCommand::Preview { path, reply })
             .map_err(|_| RemoteTextPreviewIssue::Unavailable)?;
         let result =
             Abortable::new(tokio::time::timeout(FILE_PREVIEW_TIMEOUT, received), cancellation)
@@ -835,7 +848,7 @@ impl SessionManager {
                 .map_err(|_| RemoteTextPreviewIssue::Unavailable)?;
         {
             let sessions = self.sessions.lock().map_err(|_| RemoteTextPreviewIssue::Unavailable)?;
-            let current = sessions.get(session_id).is_some_and(|entry| {
+            let current = sessions.get(guard.session_id).is_some_and(|entry| {
                 *entry.intent.borrow() == Intent::None
                     && entry.active.as_ref().is_some_and(|active| {
                         active.ready
@@ -847,7 +860,6 @@ impl SessionManager {
                 return Err(RemoteTextPreviewIssue::Unavailable);
             }
         }
-        drop(guard);
         result
     }
 

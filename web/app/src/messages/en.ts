@@ -979,6 +979,8 @@ export const en = {
     "This file is not supported UTF-8 text. Binary data and non-text control characters cannot be previewed.",
   "session.files.preview.issue.timeout": "Reading the file timed out. Check the connection and try again.",
   "session.files.preview.issue.cancelled": "The preview was cancelled. Try again when you are ready.",
+  "session.files.preview.issue.notFound": "The file was not found at this path.",
+  "session.files.preview.issue.permissionDenied": "This login does not have permission to read the file.",
   "session.files.preview.issue.unavailable":
     "This connection or its file access is unavailable. Wait for other file work or reconnect before trying again.",
   "session.files.preview.issue.remoteDenied":
