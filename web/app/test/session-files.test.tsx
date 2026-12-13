@@ -10,6 +10,7 @@ import { SessionFiles } from "../src/session-files";
 const fileCommands = vi.hoisted(() => ({
   list: vi.fn(),
   preview: vi.fn(),
+  compare: vi.fn(),
   download: vi.fn(),
   upload: vi.fn(),
   create: vi.fn(),
@@ -23,6 +24,7 @@ vi.mock("../src/ipc/bindings", () => ({
   commands: {
     sessionListFiles: fileCommands.list,
     sessionPreviewFile: fileCommands.preview,
+    sessionCompareFiles: fileCommands.compare,
     sessionEnqueueDownload: fileCommands.download,
     sessionEnqueueUpload: fileCommands.upload,
     sessionCreateRemoteDirectory: fileCommands.create,
@@ -155,6 +157,57 @@ beforeEach(() => {
 });
 
 afterEach(() => clearMocks());
+
+it.each([true, false])(
+  "only compares Home files after reviewing the resolved path and choosing a peer (resolved %s)",
+  async (resolved) => {
+    const path = Array.from(new TextEncoder().encode("/home/source/project/config.toml"));
+    const source = {
+      sessionId: "session-1",
+      transportId: "transport-1",
+      hostId: "a",
+      host: "Source",
+      endpoint: "qa@a.test:22",
+      route: "Direct",
+    };
+    const peer = {
+      ...source,
+      hostId: "b",
+      sessionId: "session-2",
+      transportId: "transport-2",
+      host: "Peer",
+      endpoint: "qa@b.test:22",
+    };
+    const entry = { ...file, name: "config.toml", path: Array.from(new TextEncoder().encode("./project/config.toml")) };
+    fileCommands.list.mockResolvedValueOnce({ status: "ok", data: { entries: [entry] } });
+    fileCommands.preview.mockResolvedValueOnce({
+      status: "ok",
+      data: { text: "test", sizeBytes: 4, comparisonPath: resolved ? path : null },
+    });
+    fileCommands.compare.mockReset().mockResolvedValue({
+      status: "ok",
+      data: { identical: true, differences: 0, blocks: [], omittedRows: 0, alignmentLimited: false },
+    });
+    render(view("transport-1", vi.fn(), vi.fn(), "en", queue(), true, { comparison: { source, peers: [peer] } }));
+    await userEvent.click(await screen.findByRole("button", { name: "Preview config.toml" }));
+    if (!resolved) {
+      expect(await screen.findByText(/did not provide a usable absolute path/)).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Compare with another host" })).toBeNull();
+      expect(fileCommands.compare).not.toHaveBeenCalled();
+      return;
+    }
+    await userEvent.click(await screen.findByRole("button", { name: "Compare with another host" }));
+    expect(await screen.findByText("/home/source/project/config.toml")).toBeTruthy();
+    expect(fileCommands.compare).not.toHaveBeenCalled();
+    await userEvent.click(await screen.findByRole("button", { name: /qa@b.test/ }));
+    expect(fileCommands.compare).toHaveBeenCalledExactlyOnceWith(
+      { sessionId: "session-1", transportId: "transport-1" },
+      { sessionId: "session-2", transportId: "transport-2" },
+      expect.any(String),
+      path,
+    );
+  },
+);
 
 it("previews only an explicit ordinary file and renders markup as literal text", async () => {
   const literal = '<img src="https://invalid.example/image">\r\n中文\t<a href="https://invalid.example">link</a>';

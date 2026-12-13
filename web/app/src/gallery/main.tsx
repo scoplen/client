@@ -282,13 +282,21 @@ mockIPC(
           payload.path?.length === root.length
             ? [
                 { name: "logs", path: logs, kind: "directory", sizeBytes: null },
-                { name: "upstream.toml", path: remotePath(comparisonPath), kind: "file", sizeBytes: "17" },
+                { name: "upstream.toml", path: remotePath("./upstream.toml"), kind: "file", sizeBytes: "17" },
                 { name: "deploy.log", path: remotePath("./deploy.log"), kind: "file", sizeBytes: "1280" },
               ]
             : [{ name: "today.log", path: remotePath("./logs/today.log"), kind: "file", sizeBytes: "896" }],
       };
     }
-    if (cmd === "session_preview_file") return { text: "timeout_ms = 250\n", sizeBytes: 17 };
+    if (cmd === "session_preview_file")
+      return {
+        text: "timeout_ms = 250\n",
+        sizeBytes: 17,
+        comparisonPath:
+          payload.path?.[0] === 46
+            ? remotePath("/home/ops/" + new TextDecoder().decode(Uint8Array.from(payload.path)).slice(2))
+            : null,
+      };
     if (cmd === "session_compare_files")
       return {
         identical: false,

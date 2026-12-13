@@ -84,6 +84,8 @@ export function SessionFilePreview({
     void cancel().finally(onClose);
   };
 
+  const path = state.kind === "ready" ? (state.preview.comparisonPath ?? entry.path) : entry.path;
+  const canCompare = state.kind === "ready" && comparison && isAbsoluteFilePath(path);
   return (
     <Dialog
       open={open}
@@ -96,7 +98,7 @@ export function SessionFilePreview({
       closeLabel={t("session.files.preview.close")}
       footer={
         <>
-          {state.kind === "ready" && comparison && isAbsoluteFilePath(entry.path) ? (
+          {canCompare ? (
             <Button ref={compareButton} variant="secondary" onClick={() => setComparing(true)}>
               {t("compare.title")}
             </Button>
@@ -128,6 +130,9 @@ export function SessionFilePreview({
           <p className="mt-0 mb-3 text-xs text-muted-foreground">
             {t("session.files.preview.bytes", { bytes: state.preview.sizeBytes })}
           </p>
+          {comparison && !canCompare ? (
+            <p className="text-sm text-muted-foreground">{t("compare.unresolved")}</p>
+          ) : null}
           {state.preview.text === "" ? (
             <p role="status" className="m-0 text-sm">
               {t("session.files.preview.empty")}
@@ -145,10 +150,10 @@ export function SessionFilePreview({
           )}
         </>
       ) : null}
-      {comparing && comparison ? (
+      {comparing && canCompare && comparison ? (
         <SessionFileComparison
           {...comparison}
-          path={entry.path}
+          path={path}
           finalFocus={compareButton}
           onClose={() => {
             setComparing(false);

@@ -22,6 +22,7 @@ struct State {
     read_delay: Duration,
     stall: bool,
     refuse_close: bool,
+    resolved: Option<Vec<u8>>,
     probe_reply: u8,
     reads: Vec<(u64, u32)>,
     requests: Vec<&'static str>,
@@ -178,6 +179,20 @@ impl server::Handler for Handler {
                         state.requests.push("close");
                         status(id, if state.refuse_close { 4 } else { 0 })
                     }
+                    SftpPacket::Realpath { id, path } => {
+                        assert_eq!(path, b".");
+                        match state.resolved.clone() {
+                            Some(filename) => SftpPacket::Name {
+                                id,
+                                entries: vec![scoplen_ssh::SftpNameEntry {
+                                    filename,
+                                    longname: Vec::new(),
+                                    attrs: SftpAttributes::default(),
+                                }],
+                            },
+                            None => status(id, 8),
+                        }
+                    }
                     _ => panic!("preview issued a write or unsupported request"),
                 };
             }
@@ -208,6 +223,7 @@ impl Peer {
             read_delay: Duration::ZERO,
             stall: false,
             refuse_close: false,
+            resolved: Some(b"/home/source".to_vec()),
             probe_reply: 0,
             reads: Vec::new(),
             requests: Vec::new(),
@@ -267,12 +283,26 @@ async fn complete_utf8_empty_and_exact_cap_text_use_read_only_requests_and_probe
         peer.state.lock().unwrap().short_read = 4096;
         let result = peer.preview().await.unwrap();
         assert_eq!(result.text.as_bytes(), bytes);
+        assert_eq!(result.comparison_path.as_deref(), Some(b"/home/source/text.txt".as_slice()));
         assert_eq!(result.size_bytes as usize, bytes.len());
         assert!(!format!("{result:?}").contains(&result.text) || result.text.is_empty());
         let state = peer.state.lock().unwrap();
         assert_eq!(state.reads.last(), Some(&(bytes.len() as u64, 1)));
         assert!(state.reads.iter().all(|(_, length)| *length <= READ_CHUNK));
         assert_eq!(state.requests.last(), Some(&"close"));
+    }
+}
+
+#[tokio::test]
+async fn unavailable_or_invalid_realpath_preserves_preview_without_suggesting_a_peer_path() {
+    let peer = Peer::start(b"safe".to_vec()).await;
+    for path in
+        [None, Some(b".".to_vec()), Some(b"/home/../etc".to_vec()), Some(b"/home/\xff".to_vec())]
+    {
+        peer.state.lock().unwrap().resolved = path;
+        let result = peer.preview().await.unwrap();
+        assert_eq!(result.text, "safe");
+        assert!(result.comparison_path.is_none());
     }
 }
 

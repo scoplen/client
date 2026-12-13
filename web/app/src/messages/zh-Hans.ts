@@ -1244,6 +1244,7 @@ export const zhHans: Messages = {
   "session.files.owner": "SFTP · {connection}",
   "session.files.ownerHint": "即使在终端中登录了另一台主机，文件面板仍使用这条 SSH 连接。",
   "compare.title": "与另一台主机对照",
+  "compare.unresolved": "无法从当前主机获取可用的绝对路径。要对照文件，请在终端中选中文件的完整路径。",
   "compare.description": "只读 · 两台已连接主机上的同一路径 · 每台最多 256 KiB",
   "compare.previewSelection": "预览选中的路径",
   "compare.close": "关闭对照",

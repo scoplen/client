@@ -2789,6 +2789,8 @@ export type RemoteFileKind =
 
 /**  Transient complete text, never included in session status or diagnostics. */
 export type RemoteTextPreview = {
+	/**  Absolute location resolved on this transport for a relative Files selection. */
+	comparisonPath: number[] | null,
 	/**  Literal UTF-8 text; the interface must not interpret markup or escapes. */
 	text: string,
 	/**  Original byte length, including line endings. */

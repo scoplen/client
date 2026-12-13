@@ -10,6 +10,8 @@ pub(super) const MAX_PREVIEW_BYTES: usize = 256 * 1024;
 #[derive(Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct RemoteTextPreview {
+    /// Absolute location resolved on this transport for a relative Files selection.
+    pub comparison_path: Option<Vec<u8>>,
     /// Literal UTF-8 text; the interface must not interpret markup or escapes.
     pub text: String,
     /// Original byte length, including line endings.
@@ -115,7 +117,7 @@ pub(super) fn text(bytes: Vec<u8>) -> Result<RemoteTextPreview, FileAccessError>
     }) {
         return Err(FileAccessError::PreviewNotText);
     }
-    Ok(RemoteTextPreview { text, size_bytes })
+    Ok(RemoteTextPreview { text, size_bytes, comparison_path: None })
 }
 
 async fn attributes(
@@ -183,10 +185,37 @@ pub(crate) async fn preview_file(
     }
     let request = session.client_mut().fstat(handle.clone())?;
     unchanged(&opened, &attributes(&mut session, request).await?)?;
-    let request = session.client_mut().lstat(path)?;
+    let request = session.client_mut().lstat(path.clone())?;
     unchanged(&before, &attributes(&mut session, request).await?)?;
     close_handle(&mut session, handle).await?;
-    text(bytes)
+    let mut preview = text(bytes)?;
+    if !path.starts_with(b"/") {
+        preview.comparison_path = comparison_path(&mut session, &path).await;
+    }
+    Ok(preview)
+}
+
+// Resolve the directory on the source alone. Never let REALPATH substitute
+// another filename, or make preview contingent on REALPATH support.
+async fn comparison_path(session: &mut SftpSession, path: &[u8]) -> Option<Vec<u8>> {
+    let (parent, name) = match path.iter().rposition(|byte| *byte == b'/') {
+        Some(index) => (&path[..index], &path[index + 1..]),
+        None => (b".".as_slice(), path),
+    };
+    let request = session.client_mut().realpath(parent.to_vec()).ok()?;
+    let SftpPacket::Name { entries, .. } = response(session, request).await.ok()? else {
+        return None;
+    };
+    let [entry] = entries.as_slice() else { return None };
+    let directory = &entry.filename;
+    if !directory.starts_with(b"/")
+        || directory.split(|b| *b == b'/').any(|part| part == b"." || part == b"..")
+    {
+        return None;
+    }
+    let absolute = child_path(directory, name).ok()?;
+    std::str::from_utf8(&absolute).ok()?;
+    Some(absolute)
 }
 
 #[cfg(test)]

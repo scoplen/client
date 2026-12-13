@@ -1416,6 +1416,8 @@ export const en = {
   "session.files.owner": "SFTP · {connection}",
   "session.files.ownerHint": "Files use this SSH connection even if you sign in to another host from the terminal.",
   "compare.title": "Compare with another host",
+  "compare.unresolved":
+    "This host did not provide a usable absolute path. To compare, select the full file path in the terminal.",
   "compare.description": "Read-only · Same path on two connected hosts · Up to 256 KiB per host",
   "compare.previewSelection": "Preview selected path",
   "compare.close": "Close comparison",

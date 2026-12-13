@@ -420,11 +420,19 @@ mod tests {
                 assert_eq!(first, path);
                 assert_eq!(second, path);
                 send_left
-                    .send(Ok(RemoteTextPreview { text: "value=1\n".into(), size_bytes: 8 }))
+                    .send(Ok(RemoteTextPreview {
+                        text: "value=1\n".into(),
+                        size_bytes: 8,
+                        comparison_path: None,
+                    }))
                     .unwrap();
                 send_right
                     .send(if succeeds {
-                        Ok(RemoteTextPreview { text: "value=2\n".into(), size_bytes: 8 })
+                        Ok(RemoteTextPreview {
+                            text: "value=2\n".into(),
+                            size_bytes: 8,
+                            comparison_path: None,
+                        })
                     } else {
                         Err(RemoteTextPreviewIssue::FileChanged)
                     })

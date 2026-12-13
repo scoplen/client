@@ -416,7 +416,11 @@ login, its credential reference or a jump changes before connection, select it a
 Select an absolute path in terminal output to preview it, copy it, or locate it in
 Files on the active connection. The file row offers Download and Open in local editor.
 To compare it, choose
-**Compare with another host**, or start from an open text preview. Select a second
+**Compare with another host**, or start from an open text preview. From Home,
+Scoplen asks the source SFTP service for the absolute directory. Check the path
+before choosing the second host. Both hosts use that path even if their home
+directories differ. If the source cannot resolve the directory, select an absolute
+path in the terminal instead. Select a second
 connected host in the same Local or Personal profile. The view reads both files over
 their current SSH connections and compares complete UTF-8 content up to 256 KiB per
 host. It shows login, endpoint, and line numbers on both sides, including differing

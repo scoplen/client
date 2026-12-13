@@ -265,7 +265,13 @@ async fn preview_serializes_file_access_without_blocking_terminal_commands() {
     manager.resize("terminal", &transport.to_string(), 100, 30).unwrap();
     assert!(matches!(commands.recv().await.unwrap(), TransportCommand::Input(_)));
     assert!(matches!(commands.recv().await.unwrap(), TransportCommand::Resize { .. }));
-    reply.send(Ok(RemoteTextPreview { text: "complete".into(), size_bytes: 8 })).unwrap();
+    reply
+        .send(Ok(RemoteTextPreview {
+            text: "complete".into(),
+            size_bytes: 8,
+            comparison_path: None,
+        }))
+        .unwrap();
     assert_eq!(pending.await.unwrap().unwrap().text, "complete");
     assert!(manager.sessions.lock().unwrap()["terminal"].active.as_ref().unwrap().file.is_none());
 }
@@ -353,7 +359,13 @@ async fn preview_cannot_disclose_a_reply_after_transport_replacement() {
     };
     manager.sessions.lock().unwrap().get_mut("terminal").unwrap().active.as_mut().unwrap().id =
         Uuid::now_v7();
-    reply.send(Ok(RemoteTextPreview { text: "old transport".into(), size_bytes: 13 })).unwrap();
+    reply
+        .send(Ok(RemoteTextPreview {
+            text: "old transport".into(),
+            size_bytes: 13,
+            comparison_path: None,
+        }))
+        .unwrap();
     assert_eq!(pending.await.unwrap().unwrap_err(), RemoteTextPreviewIssue::Unavailable);
 }
 
