@@ -198,6 +198,7 @@ export class ScoplenTerminalElement extends HTMLElementBase {
   private readonly outputDecoder = new TextDecoder();
   private outputLimitReported = false;
   private linesBelow = 0;
+  private lastBellAt = -Infinity;
   private terminalHost: HTMLElement | null = null;
   private fallbackOutput: HTMLElement | null = null;
   private broadcastIndicator: HTMLElement | null = null;
@@ -227,6 +228,7 @@ export class ScoplenTerminalElement extends HTMLElementBase {
   private reviewGeneration = 0;
   private sinkGeneration = 0;
   private broadcastGeneration = 0;
+  private broadcastRequest = 0;
   private connected = false;
   private listenersAttached = false;
   private _broadcastInput = false;
@@ -278,6 +280,7 @@ export class ScoplenTerminalElement extends HTMLElementBase {
     this._readOnly = value;
     this.sinkGeneration += 1;
     if (this.terminal) this.terminal.options.disableStdin = value;
+    this.updateReportTarget();
   }
 
   private flushTerminal(): Promise<XtermTerminal> {
@@ -368,6 +371,7 @@ export class ScoplenTerminalElement extends HTMLElementBase {
     this.releaseSinkWriter();
     this._sink = sink;
     this.sinkGeneration += 1;
+    this.updateReportTarget();
   }
 
   get broadcastSink(): TerminalSink | null {
@@ -513,6 +517,22 @@ export class ScoplenTerminalElement extends HTMLElementBase {
 
   /** Send one binary input frame to the configured sink. */
   send(chunk: TerminalBytes): Promise<void> {
+    return this.enqueueInput(chunk);
+  }
+
+  private updateReportTarget(): void {
+    this.outputBatch?.flush();
+    const signal = this.sourceAbort?.signal;
+    this.cursorReports?.setReplyTarget(
+      signal && !this._readOnly
+        ? (reply) => {
+            void this.enqueueInput(toBinary(reply), signal).catch(() => undefined);
+          }
+        : null,
+    );
+  }
+
+  private enqueueInput(chunk: TerminalBytes, reportSource?: AbortSignal): Promise<void> {
     if (this._readOnly || this.restoring) return Promise.resolve();
     if (!isBytes(chunk)) {
       return Promise.reject(new TypeError("terminal input must be a Uint8Array"));
@@ -530,17 +550,24 @@ export class ScoplenTerminalElement extends HTMLElementBase {
 
     const bytes = cloneBytes(chunk);
     const generation = this.lifecycleGeneration;
+    const source = this.sourceGeneration;
     const sinkGeneration = this.sinkGeneration;
     const sink = this._sink;
     const broadcastGeneration = this.broadcastGeneration;
-    const broadcastInput = this._broadcastInput;
+    const broadcastInput = !reportSource && this._broadcastInput;
     const broadcastSink = this._broadcastSink;
     const isCurrent = () =>
-      this.connected && generation === this.lifecycleGeneration && sinkGeneration === this.sinkGeneration;
-    const isBroadcastCurrent = () => broadcastGeneration === this.broadcastGeneration;
+      !reportSource?.aborted &&
+      this.connected &&
+      generation === this.lifecycleGeneration &&
+      sinkGeneration === this.sinkGeneration;
+    const isBroadcastCurrent = () =>
+      source === this.sourceGeneration && broadcastGeneration === this.broadcastGeneration;
     this.pendingWrites += 1;
     const task = this.writeTail.then(async () => {
-      if (!isCurrent()) {
+      // A replacement subscription can reuse the same input sink. Do not
+      // redirect queued bytes or a secondary copy after a primary write.
+      if (!isCurrent() || source !== this.sourceGeneration) {
         throw new TerminalDisconnectedError();
       }
       if (sink === null) {
@@ -549,7 +576,7 @@ export class ScoplenTerminalElement extends HTMLElementBase {
         try {
           await this.writeSink(sink, bytes, false);
         } catch (error) {
-          if (!isCurrent()) throw new TerminalDisconnectedError();
+          if (!isCurrent() || source !== this.sourceGeneration) throw new TerminalDisconnectedError();
           this.reportError(error);
           throw error;
         }
@@ -577,16 +604,27 @@ export class ScoplenTerminalElement extends HTMLElementBase {
 
   /** Enable or disable broadcast input after an explicit user confirmation. */
   async setBroadcastInput(enabled: boolean, confirm?: TerminalBroadcastConfirmation): Promise<boolean> {
+    const request = ++this.broadcastRequest;
     if (enabled && !this._broadcastInput) {
-      if (!confirm) {
+      if (!confirm || !this.connected || this._readOnly || this.restoring) {
         return false;
       }
+      const generation = this.lifecycleGeneration;
+      const source = this.sourceGeneration;
+      const primary = this.sinkGeneration;
+      const secondary = this.broadcastGeneration;
+      const isCurrent = () =>
+        request === this.broadcastRequest &&
+        generation === this.lifecycleGeneration &&
+        source === this.sourceGeneration &&
+        primary === this.sinkGeneration &&
+        secondary === this.broadcastGeneration;
       try {
-        if (!(await confirm())) {
+        if (!(await confirm()) || !isCurrent()) {
           return false;
         }
       } catch (error) {
-        this.reportError(error);
+        if (isCurrent()) this.reportError(error);
         return false;
       }
     }
@@ -815,11 +853,20 @@ export class ScoplenTerminalElement extends HTMLElementBase {
         }),
         terminal.onScroll(() => this.reportScrollback()),
         terminal.onWriteParsed(() => this.reportScrollback()),
+        terminal.onBell(() => {
+          // The reply boundary drains replay and stale writes before a new source becomes live.
+          if (!this.cursorReports?.acceptsLiveOutput || this.restoring || this._readOnly) return;
+          const now = performance.now();
+          if (now - this.lastBellAt < 1000) return;
+          this.lastBellAt = now;
+          this.dispatchEvent(new Event("terminal-bell"));
+        }),
         terminal.onSelectionChange(() => {
           this.dispatchEvent(new CustomEvent<string>("terminal-selection", { detail: terminal.getSelection() }));
         }),
         terminal.onData((data) => {
-          if (this.restoring || this._readOnly) return;
+          if (!data || this.restoring || this._readOnly) return;
+          if (!this.pasteWrite && this.cursorReports?.routeReply(data)) return;
           const write = this.send(toBinary(data));
           if (this.pasteWrite) this.pasteWrite.promise = write;
           void write.catch(() => undefined);
@@ -921,7 +968,7 @@ export class ScoplenTerminalElement extends HTMLElementBase {
       const previousScrollback = this.terminal.options.scrollback;
       this.outputBatch?.flush();
       this.terminal.options = { ...this._profile };
-      if (this.terminal.options.scrollback !== previousScrollback) this.cursorReports?.reset();
+      if (this.terminal.options.scrollback !== previousScrollback) this.cursorReports?.resetMargins();
       // A new font or size changes how many cells fit.
       this.scheduleFit();
     }
@@ -953,6 +1000,10 @@ export class ScoplenTerminalElement extends HTMLElementBase {
     }
     const abort = new AbortController();
     this.sourceAbort = abort;
+    // CAN ends unfinished sequences. Only the next source can request
+    // asynchronous focus reports for its session.
+    this.terminal?.write("\x18\x1b[?1004l");
+    this.updateReportTarget();
     try {
       if (isReadableStream(source)) {
         const reader = source.getReader();
@@ -993,6 +1044,7 @@ export class ScoplenTerminalElement extends HTMLElementBase {
     }
     const abort = this.sourceAbort;
     this.sourceAbort = null;
+    this.updateReportTarget();
     const unsubscribe = this.sourceUnsubscribe;
     this.sourceUnsubscribe = null;
     abort?.abort();

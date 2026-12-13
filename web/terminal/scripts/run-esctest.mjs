@@ -15,7 +15,10 @@ const build = [
 const cases = [
   "(DECRCTests|SCORCTests)[.]test_SaveRestoreCursor_AltVsMain",
   "DECSET_DECAWM_Tests[.]test_DECSET_DECAWM_CursorAtRightMargin",
-  "DECDSRTests[.]test_DECDSR_DECXCPR",
+  "DECDSRTests[.]test_DECDSR_.*",
+  "DECRQMTests[.]test_DECRQM_ANSI_(IRM|LNM)",
+  "DECRQMTests[.]test_DECRQM_DEC_(DECCKM|DECCOLM|DECOM|DECAWM|DECTCEM|DECNKM)",
+  "DECRQSSTests[.]test_DECRQSS_(DECSCA|DECSTBM|DECSCUSR)",
 ].join("|");
 const session = [
   "set -eu",
@@ -26,7 +29,7 @@ const session = [
     ")$' --logfile=/tmp/result.log",
   "cat /tmp/result.log",
   // The upstream process also exits successfully after a failed or empty selection.
-  "grep -Fxq '*** 4 tests passed, 0 known bugs, 0 tests failed ***' /tmp/result.log",
+  "grep -Fxq '*** 24 tests passed, 0 known bugs, 0 tests failed ***' /tmp/result.log",
 ].join("\n");
 
 await pipeSshPty("esctest", build, session);

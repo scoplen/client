@@ -188,6 +188,68 @@ describe("ScoplenTerminalElement", () => {
     expect(replacement.subscribe).toHaveBeenCalledOnce();
   });
 
+  it("accepts an unchanged confirmation and refuses new requests while read-only", async () => {
+    const primary = vi.fn<(bytes: TerminalBytes) => void>();
+    const secondary = vi.fn<(bytes: TerminalBytes) => void>();
+    const element = mount({ sink: primary });
+    element.broadcastSink = secondary;
+    const confirm = vi.fn(async () => true);
+    element.readOnly = true;
+    expect(await element.setBroadcastInput(true, confirm)).toBe(false);
+    expect(confirm).not.toHaveBeenCalled();
+    element.readOnly = false;
+    const pending = element.setBroadcastInput(true, confirm);
+    element.sink = primary;
+    element.broadcastSink = secondary;
+    expect(await pending).toBe(true);
+    await element.send(new Uint8Array([8]));
+    expect(primary).toHaveBeenCalledOnce();
+    expect(secondary).toHaveBeenCalledOnce();
+  });
+
+  it.each(["primary", "secondary", "source", "read-only", "reconnect", "disable", "new request", "dispose"])(
+    "does not enable broadcast from an old confirmation after %s",
+    async (change) => {
+      const primary = vi.fn<(bytes: TerminalBytes) => void>();
+      const secondary = vi.fn<(bytes: TerminalBytes) => void>();
+      const element = mount({ sink: primary });
+      element.broadcastSink = secondary;
+      let approve!: (answer: boolean) => void;
+      const pending = element.setBroadcastInput(
+        true,
+        () =>
+          new Promise<boolean>((resolve) => {
+            approve = resolve;
+          }),
+      );
+      if (change === "primary") {
+        element.sink = null;
+        element.sink = primary;
+      } else if (change === "secondary") {
+        element.broadcastSink = null;
+        element.broadcastSink = secondary;
+      } else if (change === "source") {
+        element.source = { subscribe: vi.fn() };
+        element.source = null;
+      } else if (change === "read-only") {
+        element.readOnly = true;
+        element.readOnly = false;
+      } else if (change === "reconnect") {
+        element.remove();
+        document.body.append(element);
+      } else if (change === "disable") await element.setBroadcastInput(false);
+      else if (change === "new request") await element.setBroadcastInput(true, () => false);
+      else await element.dispose();
+      approve(true);
+      expect(await pending).toBe(false);
+      expect(element.broadcastInput).toBe(false);
+      expect(element.shadowRoot?.querySelector<HTMLElement>("[part='broadcast-indicator']")?.hidden).toBe(true);
+      await element.send(new Uint8Array([7]));
+      expect(primary).toHaveBeenCalledOnce();
+      expect(secondary).not.toHaveBeenCalled();
+    },
+  );
+
   it.each(["source", "policy", "clipboard"])("discards a clipboard response after a %s round trip", async (change) => {
     const sink = vi.fn();
     const source = { subscribe: vi.fn() };
@@ -253,6 +315,51 @@ describe("ScoplenTerminalElement", () => {
       }
     },
   );
+
+  it("drops queued input and secondary copies when a replacement subscription reuses the sink", async () => {
+    let finish!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const primary = vi.fn(() => gate);
+    const secondary = vi.fn();
+    const source = { subscribe: vi.fn() };
+    const element = mount({ sink: primary, source });
+    element.broadcastSink = secondary;
+    await element.setBroadcastInput(true, () => true);
+    const first = element.send(new Uint8Array([1]));
+    const stale = element.paste("old");
+    await flush();
+    expect(primary).toHaveBeenCalledOnce();
+    element.source = source;
+    finish();
+    await first;
+    expect(await stale).toBe(false);
+    expect(primary).toHaveBeenCalledOnce();
+    expect(secondary).not.toHaveBeenCalled();
+    await element.send(new Uint8Array([3]));
+    expect(primary).toHaveBeenCalledTimes(2);
+    expect(secondary).toHaveBeenCalledExactlyOnceWith(new Uint8Array([3]));
+  });
+
+  it("ignores an obsolete confirmation failure without disabling a newer approval", async () => {
+    const element = mount();
+    const errors = vi.fn();
+    element.addEventListener("terminal-error", errors);
+    let reject!: (error: Error) => void;
+    const pending = element.setBroadcastInput(
+      true,
+      () =>
+        new Promise<boolean>((_, fail) => {
+          reject = fail;
+        }),
+    );
+    expect(await element.setBroadcastInput(true, () => true)).toBe(true);
+    reject(new Error("previous confirmation closed"));
+    expect(await pending).toBe(false);
+    expect(element.broadcastInput).toBe(true);
+    expect(errors).not.toHaveBeenCalled();
+  });
 
   it("serializes sink writes and rejects input when the pending bound is full", async () => {
     const writes: number[][] = [];

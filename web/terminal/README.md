@@ -166,6 +166,14 @@ When enabled, the component exposes a visible `Broadcast input on` status
 indicator and emits a broadcast event. A failed secondary write is reported
 without making the primary session input fail.
 
+While the confirmation is open, changing the source or either sink, entering read-only mode,
+restoring a snapshot, disconnecting, disposing, or making another broadcast
+request invalidates that confirmation. Its promise returns `false`. A late
+approval or failure cannot change a newer request. Keep the element connected
+and writable when asking to enable broadcast.
+
+Starting a new source subscription discards queued input for the old session
+even when the same sink is reused. It cannot recall an active primary write.
 Queued input retains its broadcast targets. Changing the broadcast sink or mode
 discards its pending secondary copy without interrupting an already started
 primary write. Replacing a target from a broadcast event also prevents that
@@ -478,6 +486,22 @@ Both the standard cursor query (`CSI 6 n`) and the DEC extended query
 program fills the last column, the reported cursor stays there until another
 character wraps. The DEC reply uses `CSI ? row ; column R`.
 
+Automatic replies go to the requesting primary session only, even when
+input broadcast is enabled. This includes Device Status Reports (DSR and
+DECDSR), device attributes, window size, mode queries, status strings,
+palette and focus reports. Explicitly pasted bytes still follow the input
+broadcast setting. A new subscription cancels unfinished control sequences
+and resets focus reporting. Replaying retained output, restoring snapshots
+and read-only viewing produce no automatic replies. The status reports
+describe the emulator without querying local hardware, the keyboard layout
+or other sessions.
+
+When an application uses DECSCUSR to change its cursor, the terminal
+reports that shape and blink state in response to DECRQSS and DEC mode
+12 queries. A resize or profile edit keeps the application's choice.
+Setting cursor style zero, a soft reset or a full reset restores the
+profile. Invalid cursor styles are ignored.
+
 Applications can switch between 80 and 132 columns with VT100 DECCOLM.
 Each switch clears the page, homes the cursor and emits `terminal-resize`.
 A program resetting column mode on a pane fitted to another width keeps that width.
@@ -547,8 +571,15 @@ The OpenSSH fixture runs the DEC and SCO variants of
 Each test saves a different cursor in the main and alternate screens, switches
 back to each screen and checks the restored position. The package tests also
 check that leaving a full-screen application restores the shell text.
-The same SSH run checks the reported cursor column through a pending wrap
-and the DEC extended position reply for the terminal's advertised model.
+The same SSH run checks the reported cursor column through a pending wrap.
+It runs all ten DECDSR cases, covering the DEC extended cursor, printer,
+user-defined keys, keyboard, locator status and type, macro space and checksum,
+link status and multiple-session configuration. Eight DECRQM cases set, reset
+and query insert, newline, cursor keys, column width, origin, wraparound,
+cursor visibility and keypad modes. Three DECRQSS cases verify character
+protection, scrolling margins and cursor style. The runner requires all
+24 cases to pass with broadcast enabled and the secondary sink receiving
+no replies.
 
 The test container downloads the unmodified GPL-2.0 upstream tool at the
 revision below and verifies its archive SHA-256. Run from the client repository

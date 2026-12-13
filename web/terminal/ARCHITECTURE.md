@@ -29,9 +29,34 @@ can bound transport memory even when a profile keeps a larger scrollback.
 
 xterm 6 exposes the cursor row relative to the page. To answer VT100 DSR 6 in
 origin mode, the element observes the scrolling margins through xterm's parser
-API and reports the row relative to the active buffer's top margin. The reply
-uses xterm's input path. Buffer changes, resize, scrollback changes and resets
-follow xterm's margin lifetime.
+API and reports the row relative to the active buffer's top margin. Buffer
+changes, resize, scrollback changes and resets
+follow xterm's margin lifetime. The renderer uses the current DECSCUSR
+override for cursor shape and blink, while xterm 6 answers queries from
+the configured profile. The package observes DECSCUSR through the public
+parser and reports an active override until cursor style zero or terminal
+reset. Scrollback edits and resizes reset margins alone.
+
+Automatic replies share the bounded primary input queue but bypass the
+broadcast event and secondary sink. xterm 6 emits device attributes,
+grid size, mode, status string and color replies synchronously on
+`onData`. Parser hooks observe those requests before xterm handles them.
+The next matching reply, or palette replies until the end of the write,
+uses the current reply target. Focus reports use the active DEC focus
+mode. The public paste path preserves intentionally pasted control bytes.
+Each queued reply retains its
+subscription's abort signal. On a source, sink or read-only transition, a
+write callback separates the new reply target from previously queued xterm
+output. Each new subscription cancels incomplete control sequences with
+CAN and resets focus reporting without clearing rendered text. The React
+binding applies the sink and input
+policy before subscribing, since the first chunk can arrive synchronously.
+
+The same boundary gates xterm's `onBell` event. Only an admitted live
+source may emit `terminal-bell`, at most once per second per element.
+The terminal parser distinguishes a bell from a BEL-terminated OSC
+sequence even when the sequence spans chunks. UI and notification
+preferences belong to the host.
 
 ## Lifecycle
 
@@ -133,7 +158,6 @@ emulator and does not claim full-screen program compatibility.
 - **IME:** composition events outside xterm.js' helper textarea pass through a
   DOM-free `TerminalImeCompositionBridge`. Candidate updates are discarded;
   only non-empty `compositionend` data reaches the sink. Cancellation, blur,
-- **Broadcast:** enabling requires an explicit confirmation callback. A
   and disconnection clear the pending composition. Changes to the source,
   input or broadcast targets, broadcast mode and read-only state cancel
   both input paths. xterm 6 reads the helper textarea in a deferred task
@@ -143,6 +167,9 @@ emulator and does not claim full-screen program compatibility.
   flush before a non-composition key. End any active pre-edit before renderer
   disposal to prevent late composition redraws. Recheck these event timings
   on xterm upgrades.
+- **Broadcast:** enabling requires an explicit confirmation callback. Its result
+  applies only to the latest request on the same lifecycle, source subscription
+  and sink assignments. A
   secondary caller-owned sink receives copies of primary input and cannot make
   the primary write fail. The visible status indicator and events make the mode
   legible to keyboard and screen-reader users. Each input frame captures its
@@ -166,12 +193,17 @@ deletion, and insert mode. The terminal uses
 xterm's DECCOLM implementation. A grid wider than the pane scrolls inside the
 element. Cursor reports use the active origin and clamp xterm's pending-wrap
 position to the last visible column. The esctest2 gate covers both report forms,
-the right margin, and DEC and SCO saved cursors across the main and alternate
-screens. xterm exposes the active application keypad mode. The element encodes
-unmodified keypad Enter and operator keys in that mode and passes the result
-through xterm's input path. The window report for the text area's rows and
-columns uses xterm's current grid. Other window reports remain disabled. The
-remaining upstream conformance cases are open C4 outcomes.
+the full DECDSR group, eight ANSI and DEC mode queries, three DECRQSS
+settings, the right margin, and DEC and SCO saved cursors across the main
+and alternate screens. xterm
+exposes the active application keypad mode. The element uses
+physical keypad codes so navigation aliases cannot override application keys.
+It observes DECANM, ANSI entry and reset sequences through xterm's parser for
+VT52 cursor, PF and keypad input only. Both the host and the focused textarea
+use the same input path for these keys. The display remains ANSI. The window
+report for the text area's rows and columns uses xterm's current grid. Other
+window reports remain disabled. The remaining upstream conformance cases are
+open C4 outcomes.
 
 Unicode widths come from checked-in Unicode 15.0.0 UCD intervals with no additional
 runtime dependency. The provider preserves

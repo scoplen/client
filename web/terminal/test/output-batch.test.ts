@@ -35,6 +35,63 @@ async function mount(scrollback = 6) {
   return { element, replies, output, write: (text: string) => receive(encoder.encode(text)) };
 }
 
+it("reports parser bells without mistaking a split OSC terminator for a bell or sending input", async () => {
+  const { element, write, replies } = await mount();
+  const bell = vi.fn();
+  element.addEventListener("terminal-bell", bell);
+  write("\x1b]0;title");
+  write("\x07");
+  await element.serialize();
+  expect(bell).not.toHaveBeenCalled();
+  const clock = vi.spyOn(performance, "now").mockReturnValue(500);
+  try {
+    write("ready\x07\x07");
+    await element.serialize();
+    expect(bell).toHaveBeenCalledTimes(1);
+    clock.mockReturnValue(1499);
+    write("\x07");
+    await element.serialize();
+    expect(bell).toHaveBeenCalledTimes(1);
+    clock.mockReturnValue(1500);
+    write("\x07");
+    await element.serialize();
+    expect(bell).toHaveBeenCalledTimes(2);
+    expect(replies).toEqual([]);
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+it("suppresses stale, read-only, restored and replayed bells without disabling the next source", async () => {
+  const { element, write } = await mount();
+  const bell = vi.fn();
+  element.addEventListener("terminal-bell", bell);
+  await element.serialize();
+  write("stale\x07");
+  element.source = { subscribe: () => undefined };
+  await element.serialize();
+  element.readOnly = true;
+  element.source = { subscribe: (emit) => emit(encoder.encode("read-only\x07")) };
+  await element.serialize();
+  element.source = null;
+  element.sink = null;
+  element.readOnly = false;
+  await element.restore({ version: 1, columns: 17, rows: 4, data: "saved\x07" });
+  element.remove();
+  document.body.append(element);
+  let receive!: (bytes: TerminalBytes) => void;
+  element.source = {
+    subscribe: (emit) => {
+      receive = emit;
+    },
+  };
+  await element.serialize();
+  expect(bell).not.toHaveBeenCalled();
+  receive(encoder.encode("fresh\x07"));
+  await element.serialize();
+  expect(bell).toHaveBeenCalledTimes(1);
+});
+
 async function render(prefix: string, content: string, step: number, scrollback: number) {
   const { element, replies, output, write } = await mount(scrollback);
   write(prefix);
@@ -106,6 +163,17 @@ it.each([256, 8192])("searches a soft-wrapped suffix whose first row scrolled ou
   write("\x1b[?1049l");
   await element.serialize();
   expect(element.findNext(text)).toBe(true);
+});
+
+it("orders a pending burst before source replacement and refuses stale status replies", async () => {
+  const { element, write, replies } = await mount();
+  write(plain);
+  element.source = { subscribe: (emit) => emit(encoder.encode("\r\nnext\x1b[6n")) };
+  const snapshot = await element.serialize();
+  await element.send(encoder.encode("x"));
+  expect(snapshot.data).toContain(plain.slice(-8));
+  expect(snapshot.data).toContain("next");
+  expect(replies).toEqual(["\x1b[4;5R", "x"]);
 });
 
 it.each([256, 8192])("clears queued scrollback before the next source at %i byte chunks", async (step) => {

@@ -74,6 +74,8 @@ export interface TerminalElementEventMap {
   "terminal-resize": CustomEvent<TerminalSize>;
   /** The number of rendered lines below the viewport. */
   "terminal-scrollback": CustomEvent<number>;
+  /** A bell sounded in live output, at most once per second per element. */
+  "terminal-bell": Event;
   "terminal-input": CustomEvent<TerminalBytes>;
   "terminal-broadcast-input": CustomEvent<TerminalBytes>;
   "terminal-broadcast-state": CustomEvent<boolean>;
