@@ -97,13 +97,68 @@ never read back into inventory.
 If the desktop or helper publishes while you review, refresh the preview before generating
 or clearing. The new review shows the current state and Clear requires confirmation again.
 
-The `spl` console helper provides the same explicit generation without opening the desktop:
+## Desktop updates
+
+Open **Settings → Updates** to check for a new desktop and `sssh` together.
+Automatic checks are off by default. If you turn them on, Scoplen checks
+immediately, at startup and every 24 hours while running. It downloads a
+newer package in the background. The application verifies the signed list,
+the package and the version before offering **Install and restart**.
+The download stays in memory until you install it, check again or exit.
+
+Finish transfers, close all terminal sessions and stop tunnels before installing.
+Wait for account operations to finish and close running `sssh` commands.
+Installation restarts the desktop only after you choose it. An unavailable
+update source leaves local work alone. Builds without a verification key
+cannot install updates. See [signing and mirrors](docs/development.md#signed-desktop-updates).
+
+## Scoplen CLI (`sssh`)
+
+Install the desktop app, then open a new terminal and run `sssh --version`.
+The Windows installer adds its install directory to your user PATH. Restart
+Windows Terminal or your editor if it was already running during installation.
+Uninstall removes the entry only when Scoplen added it. On macOS, install the
+`.pkg` for the application and `/usr/local/bin/sssh` together. With only a DMG
+or app copy, invoke `/Applications/Scoplen.app/Contents/MacOS/sssh` directly.
+
+Open Scoplen once to set up Local, save a Login and verify the host keys.
+You can then close the desktop. Run `sssh` in a terminal to choose a saved
+Login, or use the exact name, address or Login ID. For example, for a saved
+Host called `build` with a Login named `qa` on port 2222, run any of these.
 
 ```sh
-spl config generate --list-profiles
-spl config generate --profile local --dry-run
-spl config generate --profile local --yes
-spl config generate --profile <profile-uuid> --identity-file <login-uuid> <existing-key-path> --yes
+sssh host list
+sssh build
+sssh -p 2222 qa@build
+sssh qa@build:2222 uptime
+sssh connect --profile <profile-uuid> <login-id>
+sssh -- config
+```
+
+Use `connect` or `--` before a name that matches a subcommand. A supplied
+username and port must both match. If multiple Logins or routes match,
+choose a Login ID from `sssh host list`. IPv6 with a port uses `[address]:port`.
+The command defaults to Local. Use `sssh host list --profile <profile-uuid>`
+for an installed Personal profile. Account passwords are never CLI arguments.
+
+Scoplen uses the saved connection and its own SSH implementation. This path
+requires trusted host keys and credentials that can be used without prompts.
+Use the desktop for first-time trust, interactive challenges, program approvals
+and Organization sessions. No automatic reconnection, attached tunnels or
+agent forwarding are started by the CLI. An interactive shell needs a terminal.
+A remote command runs once, forwards standard input and streams standard
+output and error separately. It returns the remote exit status. A connection failure or unknown result
+returns 255. Check remote state before retrying.
+
+### Generate or export an OpenSSH configuration
+
+These commands work without opening the desktop.
+
+```sh
+sssh config generate --list-profiles
+sssh config generate --profile local --dry-run
+sssh config generate --profile local --yes
+sssh config generate --profile <profile-uuid> --identity-file <login-uuid> <existing-key-path> --yes
 ```
 
 Choose the device-local profile UUID printed by `--list-profiles`, rather than an Account or
@@ -130,8 +185,8 @@ For a separate OpenSSH configuration, choose a new directory under an existing p
 Use the same profile, passphrase and identity options as for generation.
 
 ```sh
-spl export --profile local --output ./office-ssh --dry-run
-spl export --profile local --output ./office-ssh --yes
+sssh export --profile local --output ./office-ssh --dry-run
+sssh export --profile local --output ./office-ssh --yes
 cd ./office-ssh
 ssh -F config <alias-from-review>
 ```
@@ -148,14 +203,13 @@ Exit status is 0 for help, version, listing, successful review or publication; 1
 store/unlock/verification/I/O/publication failures; 2 for invalid usage or noninteractive
 publication without `--yes`; and 3 for declined interactive confirmation or EOF.
 
-The macOS application bundle carries `Contents/MacOS/spl`; Windows installs `spl.exe` beside
-`scoplen.exe`. No PATH entry is added. From source, run
-`cargo run -p scoplen-client-app --bin spl -- config generate --profile local --dry-run`.
+From source, run
+`cargo run -p scoplen-client-app --bin sssh -- config generate --profile local --dry-run`.
 `cargo run -p scoplen-client-app` continues to launch the desktop. Run
 `pwsh ./scripts/test-openssh-export.ps1 -CliHelper` for real OpenSSH helper acceptance.
 After building the frontend, run `pwsh -File ./scripts/test-cli-profile-process.ps1`
 on Windows or macOS. Two local TLS reference peers install independent Personal Accounts.
-The built `spl` then lists, reviews, generates and exports configurations for those profiles and
+The built `sssh` then lists, reviews, generates and exports configurations for those profiles and
 Local, using each profile's exact passphrase and the same SQLCipher files held open by the
 desktop owner. The test verifies isolation, passphrase refusal and continued desktop use.
 The macOS fixture authorizes the exact helper on three disposable Keychain slots.
@@ -183,13 +237,13 @@ tries the same read-only export opening with prompts disabled and reports a fixe
 When standard input or output is redirected on macOS, the helper suppresses Keychain dialogs.
 If the system requires interaction to read the existing key, the command exits with status 1.
 For a login Keychain refusal, open Terminal in your macOS login session and run the
-installed bundle's `Contents/MacOS/spl config generate --profile local --dry-run`.
+installed bundle's `Contents/MacOS/sssh config generate --profile local --dry-run`.
 Keep input and output attached to the terminal. If macOS asks for permission, verify
 the requesting helper and item. Choose Allow Once for this review or Always Allow to
 permit future reads by that helper. Then repeat the same dry run with
 redirected output to check whether unattended access is available. A passphrase-protected
 Local store also requires its usual `--passphrase-file`.
-If the data protection Keychain refuses access, use the `spl` inside the same installed
+If the data protection Keychain refuses access, use the `sssh` inside the same installed
 Scoplen app. The distributor can check whether the signed desktop executable and helper
 both belong to the existing item's Keychain access group. You can also generate the
 Include in the same app under Settings > Data.
@@ -406,6 +460,8 @@ Command+Shift+P on macOS. Search the current profile by host, address or login.
 Combine terms such as `deploy sg-web-02` or `prod singapore`. Login terms must
 match the same saved login. When you review an SSH command, the host address,
 port (22 unless specified) and any supplied username must match exactly.
+An address with a numeric port, including `[IPv6]:port`, also requires an exact
+endpoint. Wait for the saved Logins before pressing Enter to switch panes.
 **Switch to terminal** focuses the exact tab and pane. **Open another terminal**
 starts a new shell after checking the saved login again. Choose an explicit result
 when several panes or logins match. Escape returns focus to the previous control.
@@ -818,7 +874,7 @@ has ended. Retry closing the pane or choose **Close without saving** to keep onl
 successful save. Reconnecting removes this choice for the previous attempt. Workspace
 restoration and remote-process resumption remain separate capabilities.
 
-Settings > Personal account lets a confirmed profile authenticate this Device with its saved
+Settings > Account lets a confirmed profile authenticate this Device with its saved
 signing key, query account and device metadata, and verify sync keys. From Local, **Create
 account** prepares an independent Account. Save its recovery key through the native Save dialog,
 then select **I saved the recovery key. Create workspace** to confirm the backup and submit
@@ -829,17 +885,24 @@ device pairing have been retired. An unfinished old setup is preserved as retain
 
 #### Hosted Personal sync
 
-1. In **Settings → Personal account**, choose **Set up hosted Personal in browser**.
-   Sign in to your airily.io account, or create one there and verify your email.
-   The same page starts or resumes your Personal service.
-2. Download the one-time setup file and open it in Scoplen. You can also use **Choose setup
-   file…** in **Create account**. Review the server address, choose your Scoplen username
-   and password, save the recovery key, and confirm creation. Scoplen opens the Personal
-   workspace after it verifies registration and device trust.
-3. On your first device, open **Settings → Personal account** and select **Copy server URL**.
-   On each additional device, go to **Settings → Personal account → Sign in**. Enter that
-   URL, your Scoplen username and password, and a name for the device. Choose **Admit this
-   device** to confirm trust. Hosts saved in the Personal workspace sync to your other devices.
+1. In Local, open **Settings → Account**. Everyone signs in here, including
+   team members. To start a hosted workspace, choose **Create on airily.io**.
+2. Sign in to airily.io or register with a valid invitation during Private Alpha.
+   Verify your email, select or create a Space and choose **Personal → Shared**.
+   Each user has one free Shared allocation across all Spaces. Confirm the
+   displayed price before creating an instance. Reuse an existing instance
+   when you want both computers to share its inventory.
+3. Open the one-time `.scoplen-setup` file from the instance details in Scoplen.
+   Alternatively use **Create account → Choose setup file…**. Review the
+   server address, enter a Scoplen username, password and device name, save the
+   recovery key and confirm registration. Scoplen opens the verified workspace.
+4. Select the account in the header and add a Host. Existing Local data stays
+   in Local. In **Settings → Account**, choose **Copy server URL**.
+5. On the second computer open **Settings → Account**. Enter the instance URL,
+   your Scoplen username and password and a new device name. Choose **Sign in**,
+   then **Admit this device**. You don't need the first computer online.
+   After sync, check that the Host appears, rename it and check the first
+   computer for the change.
 
 The packaged macOS and Windows apps handle a `.scoplen-setup` file opened through the
 operating system. If Scoplen is already running, its existing window handles the review.
@@ -848,12 +911,14 @@ Keep the file private until registration is confirmed. For a pending operation, 
 original file or **Replace setup file…** when Submit or Retry is available. **Confirm
 original result** uses the original native keys and can run without the file.
 
-Distributions enable the browser entry with `SCOPLEN_HOSTED_PERSONAL_URL` at build time.
+The browser entry opens <https://on.airily.io/scoplen/create-instance> by default.
+Set `SCOPLEN_HOSTED_PERSONAL_URL` at build time to change it or set it to an empty
+string to hide the entry. Other destinations have a neutral label.
 Provide an absolute HTTPS URL with a host and optional path. Leave credentials, query, and
 fragment empty. Native **Create account** and **Sign in** work for self-hosted servers
 with or without this setting.
 
-In an installed Account, Settings -> Personal account -> Change account password
+In an installed Account, Settings -> Account -> Change account password
 verifies the current password, saves one encrypted replacement, then requires an
 explicit Change password action. Equivalent normalized passwords are rejected
 locally before network access or password derivation. Changing the password signs
@@ -905,7 +970,7 @@ preserves the original database bytes. The admitted profile binds its canonical 
 Personal vault, device, and keys immutably to this encrypted store. Existing local SSH data stays local.
 Team context switching remains incomplete.
 
-In Settings > Personal account, Teams offers explicit Refresh teams and Create team actions
+In Settings > Account, Teams offers explicit Refresh teams and Create team actions
 through the selected deployment. Opening Settings only reads the retained creation locally;
 Load more teams requests the next page. Rust validates complete shared Resources and pages, including
 their Account binding, continuation and HTTP metadata. Role identifiers are display values;
@@ -993,7 +1058,7 @@ request. Only a permitted check for those exact details offers Request access. E
 input or changing the session/team discards that check. Other connection failures do not
 offer this form, and the server rechecks current eligibility when the application is sent.
 
-Settings -> Personal account -> Teams -> Access requests provides My requests and the current
+Settings -> Account -> Teams -> Access requests provides My requests and the current
 Approvals inbox. Both refresh when opened, every minute while open, after a confirmed action,
 and through Refresh and review. Review shows the original requester, membership, Host ID,
 username, duration, reason and pending deadline before separate Approve, Deny or Cancel
@@ -1081,8 +1146,8 @@ membership revisions. A newer revision may rewrap
 this device's unchanged ARK. The saved revision prevents later rollback, including after
 restart; at the same revision only independently verified device statements may change.
 A pending or newer key rotation returns a distinct unsupported-rotation error while keeping
-the existing keys. In Settings → Personal
-account, Verify sync keys explicitly runs that bootstrap. Reopening the page revalidates saved
+the existing keys. In Settings → Account,
+Verify sync keys explicitly runs that bootstrap. Reopening the page revalidates saved
 keys locally, including when device authentication has expired; server access requires fresh
 device authentication. The interface receives only a verified/not-connected state and safe,
 localized errors. This step does not pull or upload inventory.
@@ -1478,10 +1543,10 @@ $target = (cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Js
 ```
 
 The Windows desktop runs without a console window in debug and release builds.
-The separate `spl.exe` command retains its console for interactive use.
+The separate `sssh.exe` command retains its console for interactive use.
 The check installs in a disposable path with spaces and verifies both executable
 subsystems and the registered setup-file command. It starts the installed desktop twice against an isolated Local
-profile, opens that encrypted store with the installed `spl`, and exercises Include
+profile, opens that encrypted store with the installed `sssh`, and exercises Include
 generation through system OpenSSH. The check uninstalls the test copy afterward.
 
 In an isolated desktop session, set `SPL_SMOKE_TEST=1` and
@@ -1497,7 +1562,7 @@ Scoplen keeps its local data in the application data directory (`~/Library/Appli
 
 On a Windows machine with a storage-ready TPM, run the following hardware check from the
 client repository. It creates a disposable Local profile, checks the database key's TPM
-wrapping method, and uses a separate `spl` process to read its test Host. The fixture removes
+wrapping method, and uses a separate `sssh` process to read its test Host. The fixture removes
 its native key slot and temporary directory on exit.
 
 ```powershell

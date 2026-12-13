@@ -329,15 +329,35 @@ The profile-bound native command chooses a parent folder and creates a fresh tim
 all files use create-new writes. Failure cleans only that newly owned child and reports its path
 if cleanup fails. No external private source file or existing destination is changed.
 
-The `spl` helper opens only an explicitly selected Local or installed Personal
-profile through `OpenSshExportProfile`. Both commands use the scoped generation
+The `sssh` client opens an existing Local or installed Personal profile through
+`OpenSshExportProfile`. Connections default to Local. The CLI resolves an exact
+saved Login, checks its route revision against preparation and rechecks the
+profile before starting a shell or a single exec. It refuses interactive
+credential and trust prompts. The terminal mode guard restores local input
+and output when the session ends. SSH output is never sent to a desktop pane.
+
+Both OpenSSH export commands require an explicit profile and use the scoped generation
 snapshot, including the current profile binding and friendly alias resolution.
 `config generate` publishes a complete generation through the Settings wrapper.
 `export` rechecks the chosen parent and unoccupied destination after confirmation
 and writes a standalone directory with the same scoped writer. It requires a
 compatible Login, leaves the wrapper untouched and never switches the desktop.
 
-## Personal account identity
+## Desktop updates
+
+The native Tauri adapter owns the desktop update channel. The WebView can
+request an update action for an exact version. It cannot provide an artifact,
+URL or trust key. Rust verifies the signed manifest before platform selection
+and Tauri checks the package signature and bound version before staging
+and again at installation. The in-memory candidate belongs to the device.
+Account switching cannot change its source. Installation fences new profile
+requests and refuses existing activity without cancelling it.
+
+## Account identity
+
+All users enter through one sign-in form. Teams are discovered after
+authentication. Hosted Personal creation opens the configured HTTPS page
+in the browser and uses the same native setup review as self-hosting.
 
 Migration 11 adds neutral, device-local admitted provenance with immutable canonical origin,
 Account, Personal vault and device bindings. The row stores compact root/certificate, revision,

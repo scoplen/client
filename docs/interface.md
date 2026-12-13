@@ -357,9 +357,21 @@ Pause/Resume; native capability controls when cancellation is available. Saved m
 complete tree is confirmed. Native picker and rendered platform acceptance remain separate
 from command-line component verification.
 
-## Personal account
+## Updates
 
-Settings → Personal account reads saved public status without network access.
+Opening Settings → Updates reads the local version, preference and pending
+release. Check for updates requests the signed manifest. Download update
+stages the verified package. Enabling automatic downloads authorizes both
+steps in the background. Install and restart always requires a separate
+user action for the displayed version. Active work leaves the package ready.
+
+## Account
+
+Settings → Account reads saved public status without network access.
+Local opens the same sign-in form for individuals and team members. The
+official browser action offers one free Personal Shared instance per airily.io
+user. A custom hosting URL receives a neutral action. Opening a setup file
+selects registration after review of any pending operation.
 From Local, Create account accepts a server URL, username, device name and transient
 password, then asks Rust to prepare the real registration. Recovery export uses a native Save
 dialog and must be explicitly confirmed before Submit. Unknown results expose exact Confirm;
@@ -480,7 +492,7 @@ attempt. Concurrent server changes ask for an explicit retry with a fresh sessio
 
 ## Teams
 
-Settings > Personal account includes Teams. Opening it reads only local pending state.
+Settings > Account includes Teams after authentication. Opening it reads only local pending state.
 Refresh teams and Load more teams explicitly discover current memberships; each row shows
 the team name, the Account's roles and its id. Unknown roles are displayed literally. Create
 team prepares and submits one Rust-owned operation from a single explicit action. Failures

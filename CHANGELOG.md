@@ -4,6 +4,16 @@ All notable changes to the Scoplen desktop client are recorded here.
 
 ## Unreleased
 
+- Sign in through one Account page and create a hosted Personal instance on
+  airily.io from the same page.
+- Check for signed desktop and CLI updates in Settings. Opt in to background
+  downloads and restart when sessions and tunnels are closed.
+
+- Install `sssh` with Scoplen. Select a saved Login from a terminal, connect
+  by name, run a remote command or generate an OpenSSH configuration.
+- Match a typed address and port exactly in Find or connect. Wait for the full
+  set of matching Logins before offering a default action.
+
 - Fix a desktop crash when starting a folder copy from an idle queue. Resuming transfers
   and cleaning up paused transfers also run on the application's async runtime. The folder
   review focuses selection and name errors and takes you to Transfers after queueing.
@@ -20,7 +30,7 @@ All notable changes to the Scoplen desktop client are recorded here.
   the current profile consistently for both Local and Personal.
 
 - Export compatible Local or Personal Logins to a fresh OpenSSH directory with
-  `spl export`. Review the aliases, sign-in requirements and excluded rows before
+  `sssh export`. Review the aliases, sign-in requirements and excluded rows before
   writing. Existing files and the active Include stay unchanged. Saved passwords
   and private keys stay out of the export.
 
@@ -36,7 +46,7 @@ All notable changes to the Scoplen desktop client are recorded here.
 
 - Open the joined team's current assets directly after accepting an invitation.
 
-- Generate standard OpenSSH configuration with the `spl config generate` console helper.
+- Generate standard OpenSSH configuration with the `sssh config generate` console helper.
   Explicitly list or select an existing device-local Local or ready Personal profile,
   supply local passphrases through exact UTF-8 files, and review every compatible Login,
   exclusion and friendly alias before explicit publication. Reuse Settings' stable Include

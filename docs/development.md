@@ -36,6 +36,59 @@ pnpm dev
 
 The first launch rebuilds the Rust dependencies. A fresh checkout does not need this cleanup.
 
+## Signed desktop updates
+
+Development builds omit the updater key and cannot check for or install updates.
+For each distribution channel, provision a dedicated Tauri signing identity
+once and retain it across builds. Keep the private key and its password in
+the signing environment (`TAURI_SIGNING_PRIVATE_KEY` and
+`TAURI_SIGNING_PRIVATE_KEY_PASSWORD`). Never ship them with the application.
+Use a Tauri configuration overlay outside the checkout, substituting the
+contents of the matching public key file for the placeholder.
+
+```json
+{
+  "bundle": { "createUpdaterArtifacts": true },
+  "plugins": { "updater": { "pubkey": "<Tauri public key>", "requireSignedVersion": true } }
+}
+```
+
+Set the application version to a strictly newer version before building.
+Use `pnpm tauri build --bundles nsis --config <overlay.json>` on Windows
+and `pnpm tauri build --bundles app --config <overlay.json>` on macOS.
+Keep the resulting NSIS installer or macOS `.app.tar.gz` alongside its
+`.sig`. Tauri update signatures are separate from platform code signing
+and notarization. Verify that each package includes the matching `sssh`.
+
+Prepare one manifest in a new output directory using the same signing
+environment. Supply a target, artifact and stable HTTPS URL for each platform.
+For example, run the following with a signed Windows build.
+
+```bash
+node scripts/prepare-desktop-update.mjs 0.1.1 update-0.1.1 windows-x86_64 Scoplen_0.1.1_x64-setup.exe https://github.com/scoplen/client/releases/download/v0.1.1/Scoplen_0.1.1_x64-setup.exe
+```
+
+Append additional triples such as `darwin-aarch64 Scoplen.app.tar.gz <url>`
+in the same invocation. The script creates `latest.json` and `latest.json.sig`
+locally. When publishing an approved release, make every versioned package
+available at its listed URL before exposing the two manifest files at
+`https://github.com/scoplen/client/releases/latest/download/`. Preserve
+the exact signed bytes. A missing manifest returns an unavailable channel.
+
+Administrators can set `{"disabled":true}` or
+`{"manifestUrl":"https://mirror.example.org/scoplen/latest.json"}` in
+`%ProgramData%\Scoplen\updates.json` on Windows or
+`/Library/Application Support/Scoplen/updates.json` on macOS. Protect the
+file with administrator-only write access. The mirror must serve the matching
+`.sig` beside the manifest and use the same signing identity. Invalid policy
+blocks updates. Use HTTPS URLs without credentials, queries or fragments.
+
+Before rollout, test a previous signed installation against a staging mirror.
+Check opt-in background downloads, rejection of changed bytes and old
+versions, and blocked installation during an active session. Confirm that
+explicit installation restarts into the new version with profiles intact,
+and run `sssh --version` from a new terminal.
+
 ## Disposable OpenSSH migration integration
 
 Run with PowerShell 7, Docker, OpenSSH `ssh` and `ssh-keygen` available:
@@ -70,8 +123,11 @@ on the non-default fixture port. Fresh import automatically recovers private-sou
 Agent rows; password rows explicitly select a saved password Credential. Successful runs
 remove their owned container and files. Failed evidence remains local.
 
-With `-CliHelper`, the export check repeats those connections through both the
-generated Include and the standalone `spl export` config. Export must leave the
+With `-CliHelper`, the test also checks `sssh` against the disposable SSH server.
+It verifies exact Login selection, ambiguity and trust refusals, separate
+output streams and a nonzero command exit status.
+The export check repeats those connections through both the
+generated Include and the standalone `sssh export` config. Export must leave the
 active wrapper and fixture user config unchanged. Keep spaces in the export path.
 Check its absolute path with `ssh -G`, then connect from inside it using
 `ssh -F config` so the ProxyJump subprocess receives a single file argument.
