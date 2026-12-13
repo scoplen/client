@@ -5160,6 +5160,20 @@ export type TerminalCursorStyle =
 /**  Vertical line. */
 "bar";
 
+/**  Fixed profile palette. Every channel is an opaque sRGB color in #RRGGBB format. */
+export type TerminalProfileColors = {
+	/**  Terminal background. */
+	background: string,
+	/**  Default foreground. */
+	foreground: string,
+	/**  Cursor color. */
+	cursor: string,
+	/**  Selected text background. */
+	selection: string,
+	/**  The eight ANSI colors followed by their bright variants. */
+	ansi: string[],
+};
+
 /**  Complete directory for the current Store. */
 export type TerminalProfileDirectory = {
 	/**  Separate, editable Default, never a named alias. */
@@ -5178,6 +5192,8 @@ export type TerminalProfileIssue =
 "invalidFontSize" |
 /**  Scrollback outside the supported integer range. */
 "invalidScrollback" |
+/**  Invalid surface color, ANSI color or palette size. */
+"invalidColors" |
 /**  Exact key already exists. */
 "alreadyExists" |
 /**  The named entry no longer exists. */
@@ -5189,7 +5205,7 @@ export type TerminalProfileIssue =
 /**  Encrypted local persistence failed. */
 "storage";
 
-/**  Editable appearance fields; colors retain their existing global owner. */
+/**  Editable appearance fields for Default and named terminal profiles. */
 export type TerminalProfileSettings = {
 	/**  CSS font-family list resolved from installed fonts. */
 	fontFamily: string,
@@ -5201,6 +5217,10 @@ export type TerminalProfileSettings = {
 	cursorBlink: boolean,
 	/**  Retained rows above the current screen, from zero through 100,000. */
 	scrollback: number,
+	/**  A fixed palette, or None to follow the device-wide terminal colors. */
+	colors: TerminalProfileColors | null,
+	/**  Whether to show a visual indicator when a live terminal rings. */
+	visualBell?: boolean,
 };
 
 /**  Rendered terminal state, rather than an unbounded SSH transport log. */

@@ -161,7 +161,9 @@ export function SessionTerminal({
   const directoryReady = !profiles || profiles.directory !== null;
   const appearanceReady = directoryReady || !!profiles?.issue;
   const [profileName, setProfileName] = useState(savedTerminalProfile ?? null);
-  const { t } = useI18n();
+  const namedProfile = profiles?.directory?.named.find((entry) => entry.name === profileName);
+  const appearance = namedProfile?.settings ?? profiles?.directory?.defaultProfile;
+  const { t, locale } = useI18n();
   const titleId = useId();
   const [state, setState] = useState<SessionState>(savedOutput ? "closed" : "verifying");
   const [offline, setOffline] = useState(!!savedOutput);
@@ -506,7 +508,7 @@ export function SessionTerminal({
     }),
     [sessionId, transportId, commands],
   );
-  const { colors } = useTerminalColors();
+  const { colors: sharedColors } = useTerminalColors();
   const terminal = useRef<ScoplenTerminalElement>(null);
   const runClipboardAction = (action: "copySelection" | "paste" | "copyAll") => {
     setClipboardUnavailable(false);
@@ -558,8 +560,7 @@ export function SessionTerminal({
   useEffect(() => {
     if (state === "connected") sendSize();
   }, [state, sendSize]);
-  const namedProfile = profiles?.directory?.named.find((entry) => entry.name === profileName);
-  const appearance = namedProfile?.settings ?? profiles?.directory?.defaultProfile;
+  const colors = appearance?.colors ?? sharedColors;
   const { fontFamily, fontSize, cursorBlink, cursorStyle, scrollback } = appearance ?? {};
   const terminalProfile = useMemo(
     () => ({

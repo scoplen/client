@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 import { Button, Confirm, Dialog, Field, Select } from "@scoplen/ui";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useProfileCommands } from "./account-profiles";
 import { useI18n } from "./i18n";
 import { useTerminalProfiles } from "./terminal-profiles";
+import { profileScheme, profileSchemes, useTerminalColors, withTerminalColor } from "./terminal-colors";
+import { MiniTerminal, TerminalColorFields } from "./terminal-color-fields";
 import type { TerminalProfileSettings } from "./ipc/bindings";
 
 const defaultFonts = "ui-monospace, SFMono-Regular, Consolas, monospace";
@@ -17,7 +19,12 @@ export function TerminalProfileSettingsPanel() {
   const [newName, setNewName] = useState("");
   const [deleting, setDeleting] = useState(false);
   const [notice, setNotice] = useState(false);
+  const [resetRevision, setResetRevision] = useState(0);
+  const feedback = useRef<HTMLParagraphElement>(null);
   const selectorId = useId();
+  useEffect(() => {
+    if (notice) feedback.current?.focus();
+  }, [notice]);
   if (!state) return null;
   const { directory, busy: saving, issue, loading, change } = state;
   const busy = saving || loading;
@@ -86,9 +93,10 @@ export function TerminalProfileSettingsPanel() {
           ) : null}
           {settings ? (
             <ProfileEditor
-              key={`${selected}:${JSON.stringify(settings)}`}
+              key={`${resetRevision}:${selected}:${JSON.stringify(settings)}`}
               settings={settings}
               busy={busy}
+              onEdit={() => setNotice(false)}
               onSave={async (next) => {
                 setNotice(false);
                 if (await change(() => commands.terminalProfilesSave(selected || null, next))) setNotice(true);
@@ -101,14 +109,18 @@ export function TerminalProfileSettingsPanel() {
               disabled={busy}
               onClick={() => {
                 setNotice(false);
-                void change(() => commands.terminalProfilesResetDefault()).then((saved) => setNotice(saved));
+                void change(() => commands.terminalProfilesResetDefault()).then((saved) => {
+                  if (!saved) return;
+                  setResetRevision((revision) => revision + 1);
+                  setNotice(true);
+                });
               }}
             >
               {t("terminalProfiles.reset")}
             </Button>
           ) : null}
           {notice ? (
-            <p role="status" className="text-sm">
+            <p role="status" ref={feedback} tabIndex={-1} className="mt-2 text-sm">
               {t("terminalProfiles.saved")}
             </p>
           ) : null}
@@ -192,10 +204,12 @@ export function TerminalProfileSettingsPanel() {
 function ProfileEditor({
   settings,
   busy,
+  onEdit,
   onSave,
 }: {
   settings: TerminalProfileSettings;
   busy: boolean;
+  onEdit: () => void;
   onSave: (next: TerminalProfileSettings) => Promise<void>;
 }) {
   const { t } = useI18n();
@@ -203,6 +217,14 @@ function ProfileEditor({
   const [fontSize, setFontSize] = useState(String(settings.fontSize));
   const [scrollback, setScrollback] = useState(String(settings.scrollback));
   const cursorId = useId();
+  const paletteId = useId();
+  const { colors: sharedColors, colorsOf } = useTerminalColors();
+  const scheme = profileScheme(draft.colors);
+  const colors = draft.colors ?? sharedColors;
+  const edit = (next: Partial<TerminalProfileSettings>) => {
+    onEdit();
+    setDraft({ ...draft, ...next });
+  };
   return (
     <form
       className="mt-4"
@@ -219,9 +241,9 @@ function ProfileEditor({
             value={draft.fontFamily}
             required
             hint={t("terminalProfiles.fontHint")}
-            onChange={(event) => setDraft({ ...draft, fontFamily: event.target.value })}
+            onChange={(event) => edit({ fontFamily: event.target.value })}
           />
-          <Button className="mt-2" variant="ghost" onClick={() => setDraft({ ...draft, fontFamily: defaultFonts })}>
+          <Button className="mt-2" variant="ghost" onClick={() => edit({ fontFamily: defaultFonts })}>
             {t("terminalProfiles.defaultFonts")}
           </Button>
         </div>
@@ -233,7 +255,10 @@ function ProfileEditor({
           step={1}
           required
           value={fontSize}
-          onChange={(event) => setFontSize(event.target.value)}
+          onChange={(event) => {
+            onEdit();
+            setFontSize(event.target.value);
+          }}
         />
         <div className="flex min-w-0 flex-col gap-1.5">
           <label htmlFor={cursorId} className="text-sm font-medium">
@@ -248,16 +273,14 @@ function ProfileEditor({
               value,
               label: t(`terminalProfiles.cursor.${value}`),
             }))}
-            onValueChange={(value) =>
-              setDraft({ ...draft, cursorStyle: value as TerminalProfileSettings["cursorStyle"] })
-            }
+            onValueChange={(value) => edit({ cursorStyle: value as TerminalProfileSettings["cursorStyle"] })}
           />
         </div>
         <label className="flex items-center gap-2 text-sm">
           <input
             type="checkbox"
             checked={draft.cursorBlink}
-            onChange={(event) => setDraft({ ...draft, cursorBlink: event.target.checked })}
+            onChange={(event) => edit({ cursorBlink: event.target.checked })}
           />
           {t("terminalProfiles.blink")}
         </label>
@@ -269,9 +292,53 @@ function ProfileEditor({
           step={1}
           required
           value={scrollback}
-          onChange={(event) => setScrollback(event.target.value)}
+          onChange={(event) => {
+            onEdit();
+            setScrollback(event.target.value);
+          }}
           hint={t("terminalProfiles.scrollbackHint")}
         />
+        <label className="flex items-center gap-2 text-sm sm:col-span-2">
+          <input
+            type="checkbox"
+            checked={draft.visualBell ?? false}
+            onChange={(event) => edit({ visualBell: event.target.checked })}
+          />
+          {t("terminalProfiles.visualBell")}
+        </label>
+        <div className="min-w-0 sm:col-span-2">
+          <div className="grid min-w-0 items-center gap-4 sm:grid-cols-2">
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <label htmlFor={paletteId} className="text-sm font-medium">
+                {t("terminalProfiles.colors")}
+              </label>
+              <Select<typeof scheme>
+                id={paletteId}
+                label={t("terminalProfiles.colors")}
+                size="field"
+                value={scheme}
+                disabled={busy}
+                options={[
+                  { value: "inherit", label: t("terminalProfiles.inherit") },
+                  ...profileSchemes.map((value) => ({ value, label: t(`settings.terminal.scheme.${value}`) })),
+                  ...(scheme === "custom" ? [{ value: "custom" as const, label: t("terminalProfiles.custom") }] : []),
+                ]}
+                onValueChange={(value) => {
+                  if (value !== "custom") edit({ colors: value === "inherit" ? null : colorsOf(value) });
+                }}
+              />
+            </div>
+            <MiniTerminal colors={colors} />
+          </div>
+          <details className="mt-3">
+            <summary className="cursor-pointer text-sm font-medium">{t("terminalProfiles.customize")}</summary>
+            <p className="text-sm text-muted-foreground">{t("terminalProfiles.customizeHint")}</p>
+            <TerminalColorFields
+              colors={colors}
+              setColor={(which, value) => edit({ colors: withTerminalColor(colors, which, value) })}
+            />
+          </details>
+        </div>
         <Button className="justify-self-start" type="submit" variant="primary">
           {t(busy ? "terminalProfiles.saving" : "terminalProfiles.save")}
         </Button>

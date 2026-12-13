@@ -28,6 +28,8 @@ function defaultInventory(cmd: string): unknown {
         cursorStyle: "block",
         cursorBlink: true,
         scrollback: 2000,
+        colors: null,
+        visualBell: false,
       },
       named: [],
     };

@@ -1,17 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useAppearance } from "@scoplen/ui";
 import type { TerminalProfile } from "@scoplen/terminal";
+import type { TerminalProfileColors } from "./ipc/bindings";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
 /** The colors of a terminal: four for the surface and sixteen ANSI colors. */
-export interface TerminalColors {
-  background: string;
-  foreground: string;
-  cursor: string;
-  selection: string;
-  /** Black, red, green, yellow, blue, magenta, cyan, white; then the bright eight. */
-  ansi: string[];
-}
+export type TerminalColors = TerminalProfileColors;
 
 export const surfaceColors = ["background", "foreground", "cursor", "selection"] as const;
 export type SurfaceColor = (typeof surfaceColors)[number];
@@ -563,6 +557,26 @@ function appColors(scheme: "light" | "dark"): TerminalColors {
   };
 }
 
+export const profileSchemes = terminalSchemes.filter((id) => id !== "app");
+
+export function profileScheme(colors: TerminalColors | null) {
+  if (!colors) return "inherit";
+  return (
+    profileSchemes.find(
+      (id) =>
+        surfaceColors.every((key) => colors[key] === fixed[id][key]) &&
+        colors.ansi.every((color, index) => color === fixed[id].ansi[index]),
+    ) ?? "custom"
+  );
+}
+
+export function withTerminalColor(colors: TerminalColors, which: SurfaceColor | number, value: string): TerminalColors {
+  const next = { ...colors, ansi: colors.ansi.slice() };
+  if (typeof which === "number") next.ansi[which] = value;
+  else next[which] = value;
+  return next;
+}
+
 /** The xterm.js theme for a set of colors. */
 export function xtermTheme(colors: TerminalColors): NonNullable<TerminalProfile["theme"]> {
   const [black, red, green, yellow, blue, magenta, cyan, white, ...bright] = colors.ansi;
@@ -672,12 +686,7 @@ export function TerminalColorsProvider({ children }: { children: ReactNode }) {
       colors,
       colorsOf,
       setScheme: (scheme) => save({ ...stored, scheme }),
-      setColor: (which, color) => {
-        const next: TerminalColors = { ...colors, ansi: colors.ansi.slice() };
-        if (typeof which === "number") next.ansi[which] = color;
-        else next[which] = color;
-        save({ scheme: "custom", custom: next });
-      },
+      setColor: (which, color) => save({ scheme: "custom", custom: withTerminalColor(colors, which, color) }),
     };
   }, [colorsOf, save, stored]);
 

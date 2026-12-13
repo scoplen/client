@@ -48,16 +48,24 @@ Colors and shapes come from a theme the person chooses in Settings (`web/ui/src/
 
 Right-click menus are the application's own (`web/ui/src/components/context-menu.tsx`): hosts, session tabs, and the terminal offer theirs, text fields get Cut, Copy, Paste, and Select all, and elsewhere a right click does nothing, so the web view's Reload and Inspect never appear. Interface text is not selectable, as in a native application; fields, terminal output, addresses, and host keys are. Session tabs close with their button, a middle click, or their menu. The interface language can be fixed in Settings → Appearance; "Same as system" uses the language the core negotiated, and the choice is kept like the theme.
 
-The terminal has its own colors, chosen in Settings → Terminal (`web/app/src/terminal-colors.tsx`, `terminal-settings.tsx`): "Match the theme" (the default) takes the interface theme's surface, text, and accent, and a set of fixed schemes uses their projects' published palettes. Each of the four surface colors and sixteen ANSI colors can be changed; an edit makes the colors the person's own scheme. They are applied to running sessions at once and kept like the theme. The session header has a shortcut to these settings, and sessions stay mounted and connected while another tab or Settings is shown.
+The terminal has its own device colors, chosen in Settings → Terminal (`web/app/src/terminal-colors.tsx`, `terminal-settings.tsx`). "Match the theme" (the default) takes the interface theme's surface, text and accent. Fixed schemes use their projects' published palettes. Each of the four surface colors and sixteen ANSI colors can be edited. Device colors apply immediately to profiles that follow them and are kept like the theme. The session header has a shortcut to these settings. Sessions stay mounted and connected while another tab or Settings is shown.
 
 Settings > Terminal also manages up to 32 named local profiles and a separate,
-editable/resettable Default. These font-family, font-size, cursor and scrollback
+editable/resettable Default. These font-family, font-size, cursor, palette and scrollback
 settings live in the current encrypted Local or Account Store and never synchronize.
 New profiles copy the current Default. Names are exact, case-sensitive and immutable;
 they must already be Unicode NFC as required by Login text and are never normalized.
 Create another profile to use a different name. Default cannot be deleted. A custom
 font list uses installed fonts with ordinary fallback; no font is discovered or downloaded.
 Reducing scrollback can discard the oldest retained rows; zero keeps only the screen.
+
+The profile editor previews the effective colors. Profiles follow device colors
+unless saved with an independent palette. Select a fixed scheme or expand
+Customize profile colors and change any channel. Only Save profile applies the draft.
+Choose Follow device colors and save to remove the palette. Reset Default clears
+its draft even when the saved values were already the shipped defaults. The local
+`colors` field stores either null or four surface colors and 16 ANSI colors. Rust
+validates every channel as `#RRGGBB` before saving and when reading the directory.
 
 Personal and Organization Login editors select these names through the custom Select.
 Only the target Login controls its pane; Jump Login choices have no effect. A missing
@@ -68,7 +76,6 @@ through the public terminal profile setter, preserving terminal, transport, inpu
 restoration identity. A font change may cause normal grid resizing. Global color
 preferences and their storage remain unchanged. Account replacement discards the old
 directory and panes. Profile settings operations never connect or request remote data.
-Per-profile colors, ligatures, bell and rendered/native acceptance remain incomplete.
 
 In **Hosts → Keys**, changing the credential kind clears unsaved key material,
 provider settings and certificate scope. Changing storage clears write-only

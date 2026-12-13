@@ -32,6 +32,15 @@ const defaults: TerminalProfileSettings = {
   cursorStyle: "block",
   cursorBlink: true,
   scrollback: 2000,
+  colors: null,
+  visualBell: false,
+};
+const palette = {
+  background: "#102030",
+  foreground: "#f0e0d0",
+  cursor: "#ddaa33",
+  selection: "#665544",
+  ansi: Array.from({ length: 16 }, (_, index) => `#1122${index.toString(16).padStart(2, "0")}`),
 };
 const snapshot = { version: 1 as const, columns: 80, rows: 24, data: "retained exact output" };
 beforeEach(() => {
@@ -154,12 +163,16 @@ it("creates from current Default, edits immutable named settings, deletes and re
   await selectOption(screen.getByLabelText("Cursor shape"), "Bar");
   fireEvent.change(screen.getByLabelText("Scrollback rows (0–100,000)"), { target: { value: "0" } });
   await userEvent.click(screen.getByRole("checkbox", { name: "Blink cursor" }));
+  const bell = screen.getByRole("checkbox", { name: "Show a silent bell on the pane and tab" });
+  expect((bell as HTMLInputElement).checked).toBe(false);
+  await userEvent.click(bell);
   await userEvent.click(screen.getByRole("button", { name: "Save profile" }));
   await screen.findByText("Profile saved. Open terminals now use these settings.");
   expect(f.directory().named[0]).toMatchObject({
     name: "Work",
-    settings: { cursorStyle: "bar", cursorBlink: false, scrollback: 0 },
+    settings: { cursorStyle: "bar", cursorBlink: false, scrollback: 0, visualBell: true },
   });
+  expect(f.directory().defaultProfile.visualBell).toBe(false);
   await userEvent.click(screen.getByRole("button", { name: "Delete profile" }));
   const confirmation = await screen.findByRole("alertdialog");
   expect(confirmation.textContent).toContain("Logins keep this name");
@@ -169,6 +182,50 @@ it("creates from current Default, edits immutable named settings, deletes and re
   await waitFor(() => expect(f.directory().defaultProfile.fontSize).toBe(14));
   expect(f.directory().named).toEqual([]);
   expect(f.calls.every((call) => call.command.startsWith("terminal_profiles_"))).toBe(true);
+});
+
+it("saves a preset and custom colors separately from device colors and can resume following them", async () => {
+  const f = fixture({ defaultProfile: defaults, named: [{ name: "Work", settings: defaults }] });
+  view(<TerminalProfileSettingsPanel />);
+  await selectOption(await screen.findByLabelText("Edit terminal profile"), "Work");
+  const save = () => userEvent.click(screen.getByRole("button", { name: "Save profile" }));
+  const selector = () => screen.getByRole("combobox", { name: "Profile colors" });
+  expect(selector().textContent).toContain("Follow device colors");
+  await selectOption(selector(), "Nord");
+  expect(f.directory().named[0]!.settings.colors).toBeNull();
+  await save();
+  await waitFor(() => expect(f.directory().named[0]!.settings.colors?.background).toBe("#2e3440"));
+  expect(selector().textContent).toContain("Nord");
+  await userEvent.click(screen.getByText("Customize profile colors"));
+  fireEvent.change(screen.getByLabelText(/^Background/), { target: { value: "#113355" } });
+  fireEvent.change(screen.getByLabelText(/^Bright White/), { target: { value: "#ddbb99" } });
+  expect(selector().textContent).toContain("Custom palette");
+  f.fail("invalidColors");
+  await save();
+  expect((await screen.findByRole("alert")).textContent).toContain("Choose a color scheme again");
+  expect(f.directory().named[0]!.settings.colors?.background).toBe("#2e3440");
+  f.fail(null);
+  await save();
+  await waitFor(() => expect(f.directory().named[0]!.settings.colors?.background).toBe("#113355"));
+  expect(f.directory().named[0]!.settings.colors?.ansi[15]).toBe("#ddbb99");
+  expect(f.directory().defaultProfile.colors).toBeNull();
+  await selectOption(selector(), "Follow device colors");
+  await save();
+  await waitFor(() => expect(f.directory().named[0]!.settings.colors).toBeNull());
+  expect(localStorage.getItem("scoplen.terminal-colors")).toBeNull();
+});
+
+it("resets an unsaved palette even when Default on disk was already at the shipped values", async () => {
+  fixture();
+  view(<TerminalProfileSettingsPanel />);
+  const selector = () => screen.getByRole("combobox", { name: "Profile colors" });
+  await selectOption(await screen.findByLabelText("Profile colors"), "Nord");
+  await userEvent.click(screen.getByRole("button", { name: "Reset Default" }));
+  const result = await screen.findByText("Profile saved. Open terminals now use these settings.");
+  expect(selector().textContent).toContain("Follow device colors");
+  expect(document.activeElement).toBe(result);
+  await selectOption(selector(), "One dark");
+  expect(screen.queryByText("Profile saved. Open terminals now use these settings.")).toBeNull();
 });
 
 it("keeps unavailable exact names in the custom selector until explicit replacement", async () => {
@@ -262,7 +319,7 @@ function Controls() {
       <button
         onClick={() =>
           void state.change(() =>
-            commands.terminalProfilesSave("Work", { ...defaults, fontSize: 28, cursorStyle: "bar" }),
+            commands.terminalProfilesSave("Work", { ...defaults, fontSize: 28, cursorStyle: "bar", colors: palette }),
           )
         }
       >
@@ -349,8 +406,21 @@ it("updates target, hidden and read-only panes in place, preserves global colors
   await userEvent.click(screen.getByRole("button", { name: "Change Work" }));
   await waitFor(() => expect(panes[0]!.profile.fontSize).toBe(28));
   expect(panes[1]!.profile.fontSize).toBe(28);
+  for (const pane of panes.slice(0, 2)) {
+    expect(pane.profile.theme).toMatchObject({
+      background: palette.background,
+      foreground: palette.foreground,
+      cursor: palette.cursor,
+      selectionBackground: palette.selection,
+      black: palette.ansi[0],
+      brightWhite: palette.ansi[15],
+    });
+  }
   expect(panes[2]!.profile.fontSize).toBe(14);
+  expect(panes[2]!.profile.theme?.foreground).toBe("#abcdef");
   expect(unaffected).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole("button", { name: "Change color" }));
+  expect(panes[0]!.profile.theme?.foreground).toBe(palette.foreground);
   await userEvent.click(screen.getByRole("button", { name: "Change Default" }));
   await waitFor(() => expect(panes[2]!.profile.fontSize).toBe(20));
   expect(panes[0]!.profile.fontSize).toBe(28);

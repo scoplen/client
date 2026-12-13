@@ -106,7 +106,7 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-function fixture() {
+function fixture(visualBell = false) {
   const calls: Array<{ command: string; args: Record<string, unknown> }> = [];
   const handlers = new Map<string, (args: Record<string, unknown>) => unknown>();
   const connections: Array<{
@@ -134,6 +134,8 @@ function fixture() {
             cursorStyle: "block",
             cursorBlink: true,
             scrollback: 2000,
+            colors: null,
+            visualBell,
           },
           named: [],
         };

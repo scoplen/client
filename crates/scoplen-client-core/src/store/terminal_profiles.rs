@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Device-local terminal appearance; independent of replicated Login references and colors.
+//! Device-local terminal appearance, independent of replicated Login references.
 
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
@@ -26,7 +26,37 @@ pub enum TerminalCursorStyle {
     Bar,
 }
 
-/// Editable appearance fields; colors retain their existing global owner.
+/// Fixed profile palette. Every channel is an opaque sRGB color in #RRGGBB format.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TerminalProfileColors {
+    /// Terminal background.
+    pub background: String,
+    /// Default foreground.
+    pub foreground: String,
+    /// Cursor color.
+    pub cursor: String,
+    /// Selected text background.
+    pub selection: String,
+    /// The eight ANSI colors followed by their bright variants.
+    pub ansi: Vec<String>,
+}
+
+impl TerminalProfileColors {
+    fn valid(&self) -> bool {
+        self.ansi.len() == 16
+            && [&self.background, &self.foreground, &self.cursor, &self.selection]
+                .into_iter()
+                .chain(&self.ansi)
+                .all(|color| {
+                    color.len() == 7
+                        && color.starts_with('#')
+                        && color.as_bytes()[1..].iter().all(u8::is_ascii_hexdigit)
+                })
+    }
+}
+
+/// Editable appearance fields for Default and named terminal profiles.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TerminalProfileSettings {
@@ -40,6 +70,11 @@ pub struct TerminalProfileSettings {
     pub cursor_blink: bool,
     /// Retained rows above the current screen, from zero through 100,000.
     pub scrollback: u32,
+    /// A fixed palette, or None to follow the device-wide terminal colors.
+    pub colors: Option<TerminalProfileColors>,
+    /// Whether to show a visual indicator when a live terminal rings.
+    #[serde(default)]
+    pub visual_bell: bool,
 }
 
 impl Default for TerminalProfileSettings {
@@ -50,6 +85,8 @@ impl Default for TerminalProfileSettings {
             cursor_style: TerminalCursorStyle::Block,
             cursor_blink: true,
             scrollback: 2_000,
+            colors: None,
+            visual_bell: false,
         }
     }
 }
@@ -90,6 +127,9 @@ pub enum TerminalProfileIssue {
     /// Scrollback outside the supported integer range.
     #[error("scrollback must be an integer from 0 to 100000")]
     InvalidScrollback,
+    /// Invalid surface color, ANSI color or palette size.
+    #[error("use four surface colors and sixteen ANSI colors in #RRGGBB format")]
+    InvalidColors,
     /// Exact key already exists.
     #[error("a terminal profile with that exact name already exists")]
     AlreadyExists,
@@ -127,6 +167,9 @@ fn validate(settings: &TerminalProfileSettings) -> Result<(), TerminalProfileIss
     }
     if settings.scrollback > 100_000 {
         return Err(TerminalProfileIssue::InvalidScrollback);
+    }
+    if settings.colors.as_ref().is_some_and(|colors| !colors.valid()) {
+        return Err(TerminalProfileIssue::InvalidColors);
     }
     Ok(())
 }
@@ -265,6 +308,57 @@ mod tests {
         (dir, store)
     }
 
+    fn palette() -> TerminalProfileColors {
+        TerminalProfileColors {
+            background: "#112233".into(),
+            foreground: "#FfCcBb".into(),
+            cursor: "#ff3300".into(),
+            selection: "#554433".into(),
+            ansi: (0..16).map(|index| format!("#aa22{index:02x}")).collect(),
+        }
+    }
+
+    #[test]
+    fn inherited_colors_and_invalid_palette_writes_preserve_the_confirmed_directory() {
+        let (_dir, store) = store();
+        let mut original = serde_json::to_value(TerminalProfileSettings::default()).unwrap();
+        original.as_object_mut().unwrap().remove("colors");
+        original.as_object_mut().unwrap().remove("visualBell");
+        store
+            .conn()
+            .execute(
+                "INSERT INTO terminal_profiles(name,settings) VALUES(?1,?2)",
+                params!["Work", original.to_string()],
+            )
+            .unwrap();
+        assert_eq!(
+            store.terminal_profiles().unwrap().named[0].settings,
+            TerminalProfileSettings::default()
+        );
+        let mut settings =
+            TerminalProfileSettings { colors: Some(palette()), ..Default::default() };
+        let confirmed = store.save_terminal_profile(Some("Work"), &settings).unwrap();
+        for invalid in [
+            TerminalProfileColors { background: "red".into(), ..palette() },
+            TerminalProfileColors { foreground: "#fff".into(), ..palette() },
+            TerminalProfileColors { cursor: "#11223344".into(), ..palette() },
+            TerminalProfileColors { selection: "#abcdef\n".into(), ..palette() },
+            TerminalProfileColors { ansi: vec!["#112233".into(); 15], ..palette() },
+            TerminalProfileColors { ansi: vec!["#112233".into(); 17], ..palette() },
+            TerminalProfileColors { ansi: vec!["#11GG33".into(); 16], ..palette() },
+        ] {
+            settings.colors = Some(invalid);
+            assert_eq!(
+                store.save_terminal_profile(Some("Work"), &settings),
+                Err(TerminalProfileIssue::InvalidColors)
+            );
+        }
+        assert_eq!(store.terminal_profiles().unwrap(), confirmed);
+        settings.colors = None;
+        let inherited = store.save_terminal_profile(Some("Work"), &settings).unwrap();
+        assert_eq!(inherited.named[0].settings.colors, None);
+    }
+
     #[test]
     fn defaults_copy_edit_reset_and_reopen_without_replicating() {
         let (dir, store) = store();
@@ -277,6 +371,8 @@ mod tests {
             cursor_style: TerminalCursorStyle::Bar,
             cursor_blink: false,
             scrollback: 0,
+            colors: Some(palette()),
+            visual_bell: true,
         };
         store.save_terminal_profile(None, &customized).unwrap();
         let copy = store.create_terminal_profile("Work").unwrap();
@@ -400,6 +496,7 @@ mod tests {
             ("scrollback", serde_json::json!(-1)),
             ("cursorStyle", serde_json::json!("invalid")),
             ("cursorBlink", serde_json::json!(1)),
+            ("visualBell", serde_json::json!("yes")),
         ] {
             let mut malformed = json.clone();
             malformed[field] = value;
@@ -463,9 +560,16 @@ mod tests {
         account.create_terminal_profile("Account").unwrap();
         assert_eq!(local.terminal_profiles().unwrap().named[0].name, "Local");
         assert_eq!(account.terminal_profiles().unwrap().named[0].name, "Account");
-        let changed = TerminalProfileSettings { font_size: 20, ..Default::default() };
+        let changed = TerminalProfileSettings {
+            font_size: 20,
+            colors: Some(palette()),
+            ..Default::default()
+        };
         account.save_terminal_profile(None, &changed).unwrap();
-        assert_eq!(local.terminal_profiles().unwrap().default_profile.font_size, 14);
+        assert_eq!(
+            local.terminal_profiles().unwrap().default_profile,
+            TerminalProfileSettings::default()
+        );
         drop(account);
         let reopened = Store::open_profile(
             &dir.path().join("account.db"),
@@ -473,7 +577,7 @@ mod tests {
             Some(&record),
         )
         .unwrap();
-        assert_eq!(reopened.terminal_profiles().unwrap().default_profile.font_size, 20);
+        assert_eq!(reopened.terminal_profiles().unwrap().default_profile, changed);
     }
 
     #[test]
