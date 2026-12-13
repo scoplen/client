@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Streaming archive staging and destination-bound receipts in one SQLCipher transaction.
 
+pub(crate) mod local_sync;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Cursor, Read, Write};
 
@@ -522,7 +524,9 @@ fn prepare(
         }
     }
     let mut fields = entry.fields().clone();
-    if let Err(problem) = remap(conn, context, entry.object_type(), &mut fields) {
+    if let Err(problem) =
+        remap(entry.object_type(), &mut fields, |id, kind| reference(conn, context, id, kind))
+    {
         fields = entry.fields().clone();
         preview.problem.get_or_insert(problem);
     }
@@ -559,10 +563,9 @@ fn unsupported(kind: ObjectType, fields: &BTreeMap<FieldPath, Value>) -> bool {
 }
 
 fn remap(
-    conn: &Connection,
-    context: &Context,
     kind: ObjectType,
     fields: &mut BTreeMap<FieldPath, Value>,
+    mut resolve: impl FnMut(&[u8], ObjectType) -> Result<Uuid, ImportProblem>,
 ) -> Result<(), ImportProblem> {
     let mut remapped = BTreeMap::new();
     for (mut path, mut value) in std::mem::take(fields) {
@@ -584,7 +587,7 @@ fn remap(
             && let Some(expected) = scalar
             && let Value::Bytes(bytes) = &mut value
         {
-            *bytes = reference(conn, context, bytes, expected)?.as_bytes().to_vec();
+            *bytes = resolve(bytes, expected)?.as_bytes().to_vec();
         }
         if let FieldPath::MapEntry { field, key: MapKey::Bytes(bytes) } = &mut path {
             let expected = match (kind, *field) {
@@ -593,7 +596,7 @@ fn remap(
                 _ => None,
             };
             if let Some(expected) = expected {
-                *bytes = reference(conn, context, bytes, expected)?.as_bytes().to_vec();
+                *bytes = resolve(bytes, expected)?.as_bytes().to_vec();
             }
         }
         if kind == ObjectType::ROUTE
@@ -602,9 +605,7 @@ fn remap(
         {
             for hop in hops {
                 if let Value::Bytes(bytes) = hop {
-                    *bytes = reference(conn, context, bytes, ObjectType::ACCESS_PROFILE)?
-                        .as_bytes()
-                        .to_vec();
+                    *bytes = resolve(bytes, ObjectType::ACCESS_PROFILE)?.as_bytes().to_vec();
                 }
             }
         }
@@ -619,7 +620,7 @@ fn remap(
             };
             if let Some(expected) = expected {
                 let source = Uuid::parse_str(text).map_err(|_| ImportProblem::MissingReference)?;
-                *text = reference(conn, context, source.as_bytes(), expected)?.to_string();
+                *text = resolve(source.as_bytes(), expected)?.to_string();
             }
         }
         if kind == ObjectType::WORKSPACE
@@ -635,7 +636,7 @@ fn remap(
                 if let Some(expected) = expected
                     && let Value::Bytes(bytes) = value
                 {
-                    *bytes = reference(conn, context, bytes, expected)?.as_bytes().to_vec();
+                    *bytes = resolve(bytes, expected)?.as_bytes().to_vec();
                 }
             }
         }

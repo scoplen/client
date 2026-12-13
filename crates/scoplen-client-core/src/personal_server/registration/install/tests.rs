@@ -3,6 +3,7 @@
 
 #[cfg(any(windows, target_os = "macos"))]
 mod cli_process;
+mod local_sync;
 
 use std::{
     collections::{BTreeMap, HashSet},

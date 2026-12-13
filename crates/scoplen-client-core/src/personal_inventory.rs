@@ -399,7 +399,7 @@ impl PersonalInventorySettings {
     }
 }
 
-fn selection(ids: &[String]) -> Result<Vec<Uuid>, PersonalInventoryError> {
+pub(crate) fn selection(ids: &[String]) -> Result<Vec<Uuid>, PersonalInventoryError> {
     if ids.len() > crate::store::MAX_OBJECTS_PER_VAULT as usize {
         return Err(PersonalInventoryError::ResourceLimit);
     }
@@ -427,7 +427,7 @@ fn vault(store: &Store) -> Result<Uuid, PersonalInventoryError> {
         .ok_or(PersonalInventoryError::NotConfigured)
 }
 
-fn summary(object: &Object, personal: bool, dirty: bool) -> PersonalInventoryObject {
+pub(crate) fn summary(object: &Object, personal: bool, dirty: bool) -> PersonalInventoryObject {
     use PersonalInventoryCategory as Category;
     let category = match object.object_type {
         ObjectType::HOST => Category::Host,

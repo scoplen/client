@@ -2,6 +2,9 @@
 //! Independent Account stores; Local remains the catalog and never changes account identity.
 
 mod export;
+pub use crate::store::portable::local_sync::{
+    LocalSyncIssue, LocalSyncItem, LocalSyncReview, LocalSyncReviews,
+};
 pub use export::{OpenSshExportProfile, OpenSshExportProfileError};
 
 use std::{
@@ -240,6 +243,23 @@ impl AccountProfiles {
         operation: impl FnOnce(&Arc<Store>) -> T,
     ) -> Result<T, AccountProfileError> {
         self.with_state(Some(lease), |_| Ok(operation(&lease.store)))
+    }
+
+    pub(crate) fn with_local_sync_target<T>(
+        &self,
+        lease: &ProfileLease,
+        operation: impl FnOnce(&Arc<Store>, &Arc<Store>, &AccountProfile) -> T,
+    ) -> Result<T, AccountProfileError> {
+        self.with_state(Some(lease), |state| {
+            let account = lease
+                .account()
+                .filter(|account| account.ready)
+                .ok_or(AccountProfileError::ContextChanged)?;
+            if Arc::ptr_eq(&state.root, &lease.store) {
+                return Err(AccountProfileError::ContextChanged);
+            }
+            Ok(operation(&state.root, &lease.store, account))
+        })
     }
 
     /// Reopen a fully installed Account using its own local key protection and a fresh Store Arc.
