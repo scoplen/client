@@ -480,6 +480,64 @@ it("uses a unique exact terminal endpoint before saved host search completes", a
   await act(() => heldSearch.resolve([]));
 });
 
+it("compares a terminal selection only after a peer is chosen, then discards a late result", async () => {
+  const f = fixture();
+  const pending = deferred<object>();
+  f.handlers.set("session_compare_files", () => pending.promise);
+  const view = shell();
+  const user = userEvent.setup();
+  const prepare = async (session: Awaited<ReturnType<typeof connect>>, name: string) => {
+    await session.prepare({
+      kind: "progress",
+      phase: "authenticating",
+      context: {
+        source: null,
+        terminalProfile: null,
+        profileId: session.profileId,
+        hostId: name,
+        host: name,
+        login: "ops",
+        username: "ops",
+        address: `${name}.test`,
+        port: 22,
+        position: 1,
+        total: 1,
+        target: true,
+      },
+    });
+    await session.ready();
+  };
+  await user.click(screen.getByText("Start first"));
+  const first = await connect(f, 0, false);
+  await prepare(first, "primary");
+  await user.click(screen.getByRole("tab", { name: "Hosts" }));
+  await user.click(screen.getByText("Start second"));
+  const second = await connect(f, 1, false);
+  await prepare(second, "secondary");
+  const source = panes(view.container)[1]!.terminal;
+  const path = "/etc/gateway/upstream.toml";
+  await act(() => source.dispatchEvent(new CustomEvent("terminal-selection", { detail: path })));
+  expect(f.matching("session_compare_files")).toHaveLength(0);
+  await user.click(screen.getByRole("button", { name: "Compare with another host" }));
+  const chooser = screen.getByRole("dialog", { name: "Compare with another host" });
+  expect(f.matching("session_compare_files")).toHaveLength(0);
+  await user.click(within(chooser).getByRole("button", { name: /primary/ }));
+  await waitFor(() => expect(f.matching("session_compare_files")).toHaveLength(1));
+  expect(f.matching("session_compare_files")[0]!.args).toMatchObject({
+    left: { sessionId: second.sessionId, transportId: second.transportId },
+    right: { sessionId: first.sessionId, transportId: first.transportId },
+    path: Array.from(new TextEncoder().encode(path)),
+  });
+  await first.emit({ kind: "closed" });
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Compare with another host" })).toBeNull());
+  await act(() =>
+    pending.resolve({ identical: true, differences: 0, omittedRows: 0, alignmentLimited: false, rows: [] }),
+  );
+  expect(screen.queryByText("The files are identical.")).toBeNull();
+  expect(f.matching("session_cancel_file_operation")).toHaveLength(2);
+  expect(f.connections).toHaveLength(2);
+});
+
 it("lists the restored directory on a ready unfocused pane without taking focus or sending input", async () => {
   const f = fixture();
   const directory = { path: [46, 47, 255, 110], label: "./restored" };

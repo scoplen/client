@@ -794,6 +794,40 @@ it("opens Files only while connected and restores focus after closing its panel"
   await act(() => listing.resolve(null));
 });
 
+it("only resolves a selected output path after an explicit action on its terminal", async () => {
+  const f = fixture();
+  const listing = f.delay("session_list_files");
+  const view = render(
+    <ContextMenuProvider editLabels={{ cut: "Cut", copy: "Copy", paste: "Paste", selectAll: "Select all" }}>
+      {sessionView()}
+    </ContextMenuProvider>,
+  );
+  const connection = await connect(f);
+  await connection.ready();
+  const terminal = view.container.querySelector("scoplen-terminal")!;
+  const selected = "/tmp/qa/a.txt";
+  await connection.output(selected);
+  expect(f.matching("session_list_files")).toHaveLength(0);
+  act(() => terminal.dispatchEvent(new CustomEvent("terminal-selection", { detail: selected })));
+  expect(f.matching("session_list_files")).toHaveLength(0);
+  fireEvent.contextMenu(terminal);
+  await userEvent.click(screen.getByRole("menuitem", { name: en["session.path.locate"] }));
+  await waitFor(() => expect(f.matching("session_list_files")).toHaveLength(1));
+  const bytes = (text: string) => [...new TextEncoder().encode(text)];
+  expect(f.matching("session_list_files")[0]?.args).toMatchObject({
+    sessionId: connection.sessionId,
+    transportId: connection.transportId,
+    path: bytes("/tmp/qa"),
+  });
+  await act(() =>
+    listing.resolve({ entries: [{ name: "a.txt", kind: "file", path: bytes(selected), sizeBytes: "1" }] }),
+  );
+  const row = screen.getByText("a.txt").closest("li");
+  expect(row?.getAttribute("aria-current")).toBe("true");
+  expect(f.matching("session_connect")).toHaveLength(1);
+  expect(f.matching("session_input")).toHaveLength(0);
+});
+
 it("restores Files only after the first transport is ready and does not replay it on reconnect", async () => {
   const f = fixture();
   const path = [46, 47, 255, 110];

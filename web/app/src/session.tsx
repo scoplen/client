@@ -37,9 +37,11 @@ import {
 } from "./ipc/bindings";
 import { TeamAccessRequests } from "./team-access-requests";
 import { sshEndpoint } from "./inventory/connection-login";
+import { SessionFilePreview } from "./session-file-preview";
+import { isAbsoluteFilePath, SessionFileComparison, type ComparisonPeer } from "./session-file-comparison";
 import { useTerminalColors, xtermTheme } from "./terminal-colors";
 import { useTerminalProfiles } from "./terminal-profiles";
-import { SessionFiles, type EnqueueFeedback, type FileOperationOutcome } from "./session-files";
+import { SessionFiles, type EnqueueFeedback, type FileOperationOutcome, type FileReveal } from "./session-files";
 import { dismissUploadAttention, initialUploadAttention, recordUploadAttention } from "./session-upload-attention";
 import { useSessionTransfers } from "./use-session-transfers";
 import { SessionSnippetsButton, type SnippetTarget } from "./session-snippets";
@@ -106,6 +108,8 @@ export function SessionTerminal({
   onFilesChange,
   registerFiles,
   justSaved = false,
+  comparisonPeers = [],
+  onComparisonPeer,
 }: {
   target: SessionTarget;
   label: string;
@@ -114,6 +118,8 @@ export function SessionTerminal({
   onFilesChange?: (files: WorkspaceFilesInput) => void;
   registerFiles?: (open: () => void) => () => void;
   justSaved?: boolean;
+  comparisonPeers?: ComparisonPeer[];
+  onComparisonPeer?: (peer: ComparisonPeer | null) => void;
   /** Only the selected session may display its pending prompt. */
   active?: boolean;
   onClose: (discardOutput?: boolean) => void;
@@ -201,6 +207,7 @@ export function SessionTerminal({
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [filesOpen, setFilesOpen] = useState(!!initialFiles);
   const [initialDirectory, setInitialDirectory] = useState(initialFiles ?? null);
+  const [fileReveal, setFileReveal] = useState<FileReveal | null>(null);
   const filesPath = useRef(initialFiles?.path ?? [46]);
   const firstTransport = useRef(true);
   const reportFiles = useRef(onFilesChange);
@@ -210,6 +217,7 @@ export function SessionTerminal({
   const changeFilesOpen = useCallback((open: boolean) => {
     if (!open) {
       setInitialDirectory(null);
+      setFileReveal(null);
       filesPath.current = [46];
     }
     setFilesOpen(open);
@@ -272,10 +280,12 @@ export function SessionTerminal({
   const trusting = useRef(false);
   const reportState = useRef(onStateChange);
   const reportLabel = useRef(onLabelChange);
+  const reportComparison = useRef(onComparisonPeer);
   const translate = useRef(t);
   useEffect(() => {
     reportState.current = onStateChange;
     reportLabel.current = onLabelChange;
+    reportComparison.current = onComparisonPeer;
     translate.current = t;
   });
   useLayoutEffect(() => {
@@ -575,10 +585,26 @@ export function SessionTerminal({
   const [pasteContents, setPasteContents] = useState<{ text: string; tooLarge: boolean } | null>(null);
   const pasteReview = useRef<((text: string | null) => void) | null>(null);
   const detailsButton = useRef<HTMLButtonElement>(null);
+  const [selectedPath, setSelectedPath] = useState<{ path: number[]; name: string; text: string } | null>(null);
+  const [pathAction, setPathAction] = useState<{
+    kind: "compare" | "preview";
+    transport: string;
+    entry: NonNullable<typeof selectedPath>;
+  } | null>(null);
+  const onTerminalSelection = useCallback((text: string) => {
+    if (!text.startsWith("/") || text.length > 4096 || /\p{Cc}/u.test(text)) {
+      setSelectedPath(null);
+      return;
+    }
+    const path = Array.from(new TextEncoder().encode(text));
+    setSelectedPath(isAbsoluteFilePath(path) ? { path, name: text.split("/").at(-1)!, text } : null);
+  }, []);
   const visibleTransport = active && state === "connected" && !closingView ? transportId : null;
   const [selectionOwner, setSelectionOwner] = useState<string | null>(null);
   if (selectionOwner !== visibleTransport) {
     setSelectionOwner(visibleTransport);
+    setSelectedPath(null);
+    setPathAction(null);
     setPasteContents(null);
   }
   useLayoutEffect(
@@ -1000,6 +1026,47 @@ export function SessionTerminal({
     .map((event) => event.context.host)
     .join(" → ");
   const route = jumpNames ? t("session.route.via", { hosts: jumpNames }) : t("session.route.current");
+  const compareSource = useMemo<ComparisonPeer | null>(
+    () =>
+      state === "connected" && !offline && !closingView && transportId && targetKind === "personal" && context?.target
+        ? {
+            sessionId,
+            transportId,
+            hostId: context.hostId,
+            host: context.host,
+            endpoint: sshEndpoint(context.address, context.port, context.username, true),
+            route,
+          }
+        : null,
+    [closingView, context, offline, route, sessionId, state, targetKind, transportId],
+  );
+  useLayoutEffect(() => {
+    reportComparison.current?.(compareSource);
+  }, [compareSource]);
+  const comparison = compareSource ? { source: compareSource, peers: comparisonPeers } : undefined;
+  const currentPath = active && state === "connected" && !closingView && transportId ? selectedPath : null;
+  const livePathAction = active && state === "connected" && transportId === pathAction?.transport ? pathAction : null;
+  const openPath = (kind: "compare" | "preview") => {
+    if (currentPath && transportId && currentTransport.current === transportId && !connectionEnded.current) {
+      setPathAction({ kind, transport: transportId, entry: currentPath });
+    }
+  };
+  const locatePath = () => {
+    if (!currentPath || currentTransport.current !== transportId || connectionEnded.current) return;
+    const path = currentPath.path.slice(0, Math.max(1, currentPath.path.lastIndexOf(47)));
+    const label = new TextDecoder().decode(Uint8Array.from(path));
+    setFileReveal({ directory: { label, path }, file: currentPath.path });
+    changeFilesOpen(true);
+  };
+  const copyPath = async () => {
+    if (!currentPath) return;
+    setInputIssue(null);
+    try {
+      await navigator.clipboard.writeText(currentPath.text);
+    } catch {
+      if (selected.current) setInputIssue("session.clipboardUnavailable");
+    }
+  };
   const unknownTransfer = transfers.snapshot?.items.some((item) => item.state === "unknown") ?? false;
   const transferCleanup =
     transfers.snapshot?.items.some((item) => item.stagingMayRemain) ||
@@ -1366,6 +1433,15 @@ export function SessionTerminal({
               className="relative h-full min-h-0"
               onContextMenu={(event) =>
                 menu(event, [
+                  ...(currentPath
+                    ? [
+                        { label: t("compare.previewSelection"), onSelect: () => openPath("preview") },
+                        ...(comparison ? [{ label: t("compare.title"), onSelect: () => openPath("compare") }] : []),
+                        { label: t("session.path.locate"), onSelect: locatePath },
+                        { label: t("session.path.copy"), onSelect: () => void copyPath() },
+                        "separator" as const,
+                      ]
+                    : []),
                   {
                     label: t("menu.copy"),
                     shortcut: `${shortcutModifier}C`,
@@ -1408,6 +1484,7 @@ export function SessionTerminal({
                   size.current = next;
                   if (state === "connected") sendSize();
                 }}
+                onTerminalSelection={onTerminalSelection}
                 onTerminalError={(terminalError) => {
                   if (!mounted.current) return;
                   if (terminalError instanceof TerminalBoundsError) {
@@ -1438,6 +1515,23 @@ export function SessionTerminal({
                   {t("session.output.latest", { count: linesBelow })}
                 </Button>
               ) : null}
+              {currentPath ? (
+                <div
+                  className="absolute top-1 right-1 z-10 flex max-w-full flex-wrap gap-1 rounded-md border border-border bg-raised p-1 shadow-(--scoplen-shadow-popover)"
+                  onPointerDown={(event) => {
+                    if (event.pointerType === "mouse") event.preventDefault();
+                  }}
+                >
+                  <Button variant="ghost" className="h-8 px-2 text-xs" onClick={() => openPath("preview")}>
+                    {t("compare.previewSelection")}
+                  </Button>
+                  {comparison ? (
+                    <Button variant="secondary" className="h-8 px-2 text-xs" onClick={() => openPath("compare")}>
+                      {t("compare.title")}
+                    </Button>
+                  ) : null}
+                </div>
+              ) : null}
               {state !== "connected" && !hasOutput ? (
                 <Stage state={state} seed={profileId} label={label} status={status} error={error} context={context} />
               ) : null}
@@ -1450,7 +1544,9 @@ export function SessionTerminal({
             sessionId={sessionId}
             transportId={state === "connected" ? transportId : null}
             connectionLabel={context?.target ? identity : label}
+            comparison={comparison}
             initialDirectory={initialDirectory}
+            reveal={fileReveal}
             onDirectoryChange={changeFilesDirectory}
             active={active}
             queue={transfers.snapshot}
@@ -1501,6 +1597,28 @@ export function SessionTerminal({
             if (!open) finishPasteReview(null);
           }}
           finalFocus={returnInputFocus}
+        />
+      ) : null}
+      {livePathAction?.kind === "preview" && transportId ? (
+        <SessionFilePreview
+          sessionId={sessionId}
+          transportId={transportId}
+          connectionLabel={identity}
+          entry={livePathAction.entry}
+          comparison={comparison}
+          finalFocus={returnInputFocus}
+          onClose={() => setPathAction(null)}
+        />
+      ) : null}
+      {livePathAction?.kind === "compare" && comparison ? (
+        <SessionFileComparison
+          {...comparison}
+          path={livePathAction.entry.path}
+          finalFocus={returnInputFocus}
+          onClose={() => {
+            setPathAction(null);
+            returnInputFocus();
+          }}
         />
       ) : null}
       <TrustDialog

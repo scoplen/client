@@ -26,6 +26,7 @@ import {
 } from "./ipc/bindings";
 import { SessionTransferQueue } from "./session-transfer-queue";
 import { SessionFilePreview } from "./session-file-preview";
+import type { ComparisonPeers } from "./session-file-comparison";
 import { useSessionFileDrop } from "./use-session-file-drop";
 import { SessionEditor } from "./session-editor";
 import { useSessionEditor } from "./use-session-editor";
@@ -49,6 +50,7 @@ export type EnqueueFeedback = {
   phase: "started" | "settled";
   issue: SessionTransferIssue | null;
 };
+export type FileReveal = { directory: WorkspaceDirectory; file: number[] };
 
 /** File access stays attached to one authenticated terminal transport. */
 export function SessionFiles({
@@ -62,7 +64,9 @@ export function SessionFiles({
   queue,
   queueIssue,
   initialDirectory,
+  reveal,
   onDirectoryChange,
+  comparison,
 }: {
   sessionId: string;
   transportId: string | null;
@@ -71,7 +75,9 @@ export function SessionFiles({
   queue: SessionTransferQueueSnapshot | null;
   queueIssue: SessionTransferIssue | null;
   initialDirectory?: WorkspaceDirectory | null;
+  reveal?: FileReveal | null;
   onDirectoryChange?: (path: number[]) => void;
+  comparison?: ComparisonPeers;
   onClose: () => void;
   onFileOutcome: (outcome: FileOperationOutcome) => void;
   onEnqueueFeedback: (feedback: EnqueueFeedback) => void;
@@ -85,6 +91,7 @@ export function SessionFiles({
       ? [home, { name: initialDirectory.label, path: initialDirectory.path }]
       : [home];
   });
+  const [appliedReveal, setAppliedReveal] = useState<FileReveal | null>(null);
   const [entries, setEntries] = useState<RemoteFileEntry[]>([]);
   const [loadedLocation, setLoadedLocation] = useState<string | null>(null);
   const [activity, setActivity] = useState<Activity>(null);
@@ -115,6 +122,7 @@ export function SessionFiles({
   const closeFilesButton = useRef<HTMLButtonElement>(null);
   const transferList = useRef<HTMLOListElement>(null);
   const dropList = useRef<HTMLDivElement>(null);
+  const revealedRow = useRef<HTMLLIElement>(null);
   const translator = useRef(t);
   const currentPath = locations[locations.length - 1]!.path;
   useEffect(() => {
@@ -126,6 +134,31 @@ export function SessionFiles({
   if (directoryDialog && (!active || directoryDialog !== previewOwner)) setDirectoryDialog(null);
   if (copyDialog && (!active || copyDialog.owner !== previewOwner || copyDialog.commands !== commands))
     setCopyDialog(null);
+  if (
+    active &&
+    reveal &&
+    reveal !== appliedReveal &&
+    (activity === null || activity === "listing") &&
+    !selecting &&
+    !preview &&
+    !editDialog &&
+    !directoryDialog &&
+    !copyDialog &&
+    !nameDialog
+  ) {
+    setAppliedReveal(reveal);
+    setLocations([
+      { name: "", path: [46] },
+      { name: reveal.directory.label, path: reveal.directory.path },
+    ]);
+  }
+  const revealedKey =
+    appliedReveal && appliedReveal.directory.path === currentPath && loadedLocation === previewOwner
+      ? appliedReveal.file.join(",")
+      : null;
+  useEffect(() => {
+    if (active && revealedKey) revealedRow.current?.scrollIntoView?.({ block: "nearest" });
+  }, [active, revealedKey]);
   const previewOpen = active && preview?.owner === previewOwner;
   const editDialogOpen = active && editDialog?.owner === previewOwner;
   const directoryDialogOpen = active && directoryDialog === previewOwner;
@@ -517,110 +550,118 @@ export function SessionFiles({
         aria-label={t("session.files.drop.list")}
         className={`min-h-16 flex-1 overflow-auto px-2 pb-2 ${drop?.phase === "over" ? "ring-2 ring-primary ring-inset" : ""}`}
       >
-        {!activity && !listingError && entries.length === 0 ? (
+        {loadedLocation === previewOwner && !activity && entries.length === 0 ? (
           <p className="m-0 px-1 py-2 text-xs text-muted-foreground">{t("session.files.empty")}</p>
         ) : null}
+        {revealedKey && !entries.some((entry) => entry.path.join(",") === revealedKey) ? (
+          <p role="status" className="m-0 px-1 py-2 text-xs text-muted-foreground">
+            {t("session.path.missing")}
+          </p>
+        ) : null}
         <ul className="m-0 list-none p-0">
-          {entries.map((entry) => (
-            <li
-              key={entry.path.join(",")}
-              className="flex min-w-0 items-center gap-2 border-b border-border/50 px-1 py-1.5 last:border-0"
-            >
-              {entry.kind === "directory" ? (
-                <Folder aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-              ) : (
-                <File aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-              )}
-              {entry.kind === "directory" ? (
-                <button
-                  type="button"
-                  disabled={fileOperationsDisabled}
-                  title={entry.name}
-                  className="min-w-0 flex-1 truncate text-left text-sm text-foreground underline-offset-2 hover:underline focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-50"
-                  onClick={() => {
-                    setMutationFeedback(null);
-                    setLocations((current) => [...current, { name: entry.name, path: entry.path }]);
-                  }}
-                >
-                  {entry.name}
-                </button>
-              ) : (
-                <span className="min-w-0 flex-1 truncate text-sm" title={entry.name}>
-                  {entry.name}
-                </span>
-              )}
-              {entry.kind === "file" ? (
-                <IconButton
-                  ref={(element) => {
-                    const path = entry.path.join(",");
-                    if (element) previewButtons.current.set(path, element);
-                    else previewButtons.current.delete(path);
-                  }}
-                  label={t("session.files.preview.action", { name: entry.name })}
-                  disabled={fileOperationsDisabled}
-                  onClick={() => {
-                    previewFocus.current = { owner: previewOwner, path: entry.path.join(",") };
-                    setPreview({ id: crypto.randomUUID(), owner: previewOwner, entry });
-                  }}
-                >
-                  <Eye aria-hidden="true" className="size-4" />
-                </IconButton>
-              ) : null}
-              {entry.kind === "file" ? (
-                <IconButton
-                  label={t("session.editor.action", { name: entry.name })}
-                  disabled={selectionDisabled || !active || editor.loading || editor.snapshot !== null}
-                  onClick={() => setEditDialog({ owner: previewOwner, entry })}
-                >
-                  <Pencil aria-hidden="true" className="size-4" />
-                </IconButton>
-              ) : null}
-              {entry.kind === "file" ? (
-                <IconButton
-                  label={t("session.files.download", { name: entry.name })}
-                  disabled={selectionDisabled}
-                  onClick={() => enqueue(entry)}
-                >
-                  <Download aria-hidden="true" className="size-4" />
-                </IconButton>
-              ) : null}
-              {entry.kind === "directory" ? (
-                <IconButton
-                  label={t("session.directoryCopy.download", { name: entry.name })}
-                  disabled={
-                    selectionDisabled || !active || loadedLocation !== previewOwner || !!listingError || !!nameDialog
-                  }
-                  onClick={() =>
-                    setCopyDialog({ owner: previewOwner, commands, direction: "download", path: entry.path })
-                  }
-                >
-                  <Download aria-hidden="true" className="size-4" />
-                </IconButton>
-              ) : null}
-              {entry.kind === "file" || entry.kind === "directory" ? (
-                <>
+          {loadedLocation === previewOwner &&
+            entries.map((entry) => (
+              <li
+                key={entry.path.join(",")}
+                ref={entry.path.join(",") === revealedKey ? revealedRow : undefined}
+                aria-current={entry.path.join(",") === revealedKey ? "true" : undefined}
+                className={`flex min-w-0 items-center gap-2 border-b border-border/50 px-1 py-1.5 last:border-0 ${entry.path.join(",") === revealedKey ? "rounded-md bg-inset" : ""}`}
+              >
+                {entry.kind === "directory" ? (
+                  <Folder aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+                ) : (
+                  <File aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+                )}
+                {entry.kind === "directory" ? (
+                  <button
+                    type="button"
+                    disabled={fileOperationsDisabled}
+                    title={entry.name}
+                    className="min-w-0 flex-1 truncate text-left text-sm text-foreground underline-offset-2 hover:underline focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-50"
+                    onClick={() => {
+                      setMutationFeedback(null);
+                      setLocations((current) => [...current, { name: entry.name, path: entry.path }]);
+                    }}
+                  >
+                    {entry.name}
+                  </button>
+                ) : (
+                  <span className="min-w-0 flex-1 truncate text-sm" title={entry.name}>
+                    {entry.name}
+                  </span>
+                )}
+                {entry.kind === "file" ? (
                   <IconButton
-                    label={t("session.files.rename.action", { name: entry.name })}
+                    ref={(element) => {
+                      const path = entry.path.join(",");
+                      if (element) previewButtons.current.set(path, element);
+                      else previewButtons.current.delete(path);
+                    }}
+                    label={t("session.files.preview.action", { name: entry.name })}
                     disabled={fileOperationsDisabled}
                     onClick={() => {
-                      setName("");
-                      setNameDialog({ kind: "rename", entry });
+                      previewFocus.current = { owner: previewOwner, path: entry.path.join(",") };
+                      setPreview({ id: crypto.randomUUID(), owner: previewOwner, entry });
                     }}
+                  >
+                    <Eye aria-hidden="true" className="size-4" />
+                  </IconButton>
+                ) : null}
+                {entry.kind === "file" ? (
+                  <IconButton
+                    label={t("session.editor.action", { name: entry.name })}
+                    disabled={selectionDisabled || !active || editor.loading || editor.snapshot !== null}
+                    onClick={() => setEditDialog({ owner: previewOwner, entry })}
                   >
                     <Pencil aria-hidden="true" className="size-4" />
                   </IconButton>
+                ) : null}
+                {entry.kind === "file" ? (
                   <IconButton
-                    label={t("session.files.delete.action", { name: entry.name })}
-                    disabled={fileOperationsDisabled}
-                    className="hover:bg-[color-mix(in_srgb,var(--attention)_10%,transparent)] hover:text-attention"
-                    onClick={() => deleteEntry(entry)}
+                    label={t("session.files.download", { name: entry.name })}
+                    disabled={selectionDisabled}
+                    onClick={() => enqueue(entry)}
                   >
-                    <Trash2 aria-hidden="true" className="size-4" />
+                    <Download aria-hidden="true" className="size-4" />
                   </IconButton>
-                </>
-              ) : null}
-            </li>
-          ))}
+                ) : null}
+                {entry.kind === "directory" ? (
+                  <IconButton
+                    label={t("session.directoryCopy.download", { name: entry.name })}
+                    disabled={
+                      selectionDisabled || !active || loadedLocation !== previewOwner || !!listingError || !!nameDialog
+                    }
+                    onClick={() =>
+                      setCopyDialog({ owner: previewOwner, commands, direction: "download", path: entry.path })
+                    }
+                  >
+                    <Download aria-hidden="true" className="size-4" />
+                  </IconButton>
+                ) : null}
+                {entry.kind === "file" || entry.kind === "directory" ? (
+                  <>
+                    <IconButton
+                      label={t("session.files.rename.action", { name: entry.name })}
+                      disabled={fileOperationsDisabled}
+                      onClick={() => {
+                        setName("");
+                        setNameDialog({ kind: "rename", entry });
+                      }}
+                    >
+                      <Pencil aria-hidden="true" className="size-4" />
+                    </IconButton>
+                    <IconButton
+                      label={t("session.files.delete.action", { name: entry.name })}
+                      disabled={fileOperationsDisabled}
+                      className="hover:bg-[color-mix(in_srgb,var(--attention)_10%,transparent)] hover:text-attention"
+                      onClick={() => deleteEntry(entry)}
+                    >
+                      <Trash2 aria-hidden="true" className="size-4" />
+                    </IconButton>
+                  </>
+                ) : null}
+              </li>
+            ))}
         </ul>
       </div>
       <div
@@ -658,6 +699,7 @@ export function SessionFiles({
           transportId={transportId}
           connectionLabel={connectionLabel}
           entry={preview.entry}
+          comparison={comparison}
           onClose={() => setPreview((current) => (current?.id === preview.id ? null : current))}
         />
       ) : null}

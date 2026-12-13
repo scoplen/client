@@ -32,6 +32,7 @@ import { useProfile, useProfileCommands } from "./account-profiles";
 import { WorkspacesDialog } from "./workspaces";
 import { canvasMinimum, paneDepth, paneOrder, paneRectangles } from "./terminal-layout";
 import type { SnippetTarget } from "./session-snippets";
+import type { ComparisonPeer } from "./session-file-comparison";
 
 type View = "hosts" | "settings";
 
@@ -107,6 +108,7 @@ export function Shell({
   const activeTab = layout.activeTabId ?? "hosts";
   const setActiveTab = (id: string) => workspace.setActiveTab(id === "hosts" ? null : id);
   const [states, setStates] = useState<Record<string, { state: SessionState; live?: LiveTerminal }>>({});
+  const [comparisonPeers, setComparisonPeers] = useState<Record<string, ComparisonPeer | null>>({});
   const [settingsSection, setSettingsSection] = useState<SettingsSection>("appearance");
   const [setupRequest, setSetupRequest] = useState(0);
   const setupSequence = useRef(0);
@@ -314,6 +316,7 @@ export function Shell({
       setClosingPanes([]);
     }
     setStates((current) => Object.fromEntries(Object.entries(current).filter(([id]) => !closed.includes(id))));
+    setComparisonPeers((current) => Object.fromEntries(Object.entries(current).filter(([id]) => !closed.includes(id))));
     if (failed) {
       selectPane(failed, true);
       setView("hosts");
@@ -417,6 +420,10 @@ export function Shell({
         ];
       })
     : [];
+  const availablePeers = layout.panes.flatMap(({ id }) => {
+    const peer = comparisonPeers[id];
+    return peer && !closingPanes.includes(id) ? [peer] : [];
+  });
   const activeTerminals = new Map(
     orderedPanes.flatMap(({ session: { id }, tab, pane }) => {
       const live = states[id]?.live;
@@ -686,6 +693,14 @@ export function Shell({
                         label={session.label}
                         active={view !== "settings" && session.id === layout.activePaneId}
                         justSaved={session.justSaved}
+                        comparisonPeers={availablePeers}
+                        onComparisonPeer={(peer) =>
+                          setComparisonPeers((current) => {
+                            if (peer) return { ...current, [session.id]: peer };
+                            if (!current[session.id]) return current;
+                            return { ...current, [session.id]: null };
+                          })
+                        }
                         savedOutput={session.snapshot}
                         savedTerminalProfile={session.terminalProfile}
                         sessionId={session.sessionId ?? session.id}

@@ -32,6 +32,7 @@ const sample = {
   login: "deploy",
   route: "Direct",
   method: "Password",
+  reason: "The file was not found.",
   origin: "https://personal.example.test",
   skipped: 2,
   created: 2,

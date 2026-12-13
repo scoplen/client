@@ -282,11 +282,29 @@ mockIPC(
           payload.path?.length === root.length
             ? [
                 { name: "logs", path: logs, kind: "directory", sizeBytes: null },
+                { name: "upstream.toml", path: remotePath(comparisonPath), kind: "file", sizeBytes: "17" },
                 { name: "deploy.log", path: remotePath("./deploy.log"), kind: "file", sizeBytes: "1280" },
               ]
             : [{ name: "today.log", path: remotePath("./logs/today.log"), kind: "file", sizeBytes: "896" }],
       };
     }
+    if (cmd === "session_preview_file") return { text: "timeout_ms = 250\n", sizeBytes: 17 };
+    if (cmd === "session_compare_files")
+      return {
+        identical: false,
+        alignmentLimited: false,
+        omittedRows: 0,
+        differences: 1,
+        rows: [
+          { left: { number: 5, text: "retries = 1\n" }, right: { number: 5, text: "retries = 1\n" }, changed: false },
+          {
+            left: { number: 6, text: "timeout_ms = 250\n" },
+            right: { number: 6, text: "timeout_ms = 2500\n" },
+            changed: true,
+          },
+          { left: { number: 7, text: "[pool]\n" }, right: { number: 7, text: "[pool]\n" }, changed: false },
+        ],
+      };
     if (cmd === "session_download_file") return false;
     if (cmd === "session_upload_file") return { status: "unknown", message: null, stagingMayRemain: true };
     return null;
@@ -501,6 +519,16 @@ function Screen({
           label="api-01"
           onClose={() => onSettings("hosts")}
           onStateChange={setFilesState}
+          comparisonPeers={[
+            {
+              sessionId: "gallery-api-02",
+              transportId: "gallery-transport-02",
+              hostId: "gallery-host-02",
+              host: "api-02",
+              endpoint: "ops@192.0.2.12:22",
+              route: "Current SSH connection",
+            },
+          ]}
         />
       ) : (
         <HostsHome manage onConnect={() => onSettings("files")} />

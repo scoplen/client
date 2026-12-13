@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useProfileCommands } from "./account-profiles";
 import { Button, Dialog } from "@scoplen/ui";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
 import { useI18n } from "./i18n";
 import { type RemoteFileEntry, type RemoteTextPreview, type RemoteTextPreviewIssue } from "./ipc/bindings";
+import { isAbsoluteFilePath, SessionFileComparison, type ComparisonPeers } from "./session-file-comparison";
 
 type PreviewState =
   | { kind: "loading" }
@@ -17,18 +18,24 @@ export function SessionFilePreview({
   connectionLabel,
   entry,
   onClose,
+  comparison,
+  finalFocus,
 }: {
   sessionId: string;
   transportId: string;
   connectionLabel: string;
-  entry: RemoteFileEntry;
+  entry: Pick<RemoteFileEntry, "path" | "name">;
   onClose: () => void;
+  comparison?: ComparisonPeers;
+  finalFocus?: ComponentProps<typeof Dialog>["finalFocus"];
 }) {
   const commands = useProfileCommands();
   const { t } = useI18n();
   const [open, setOpen] = useState(true);
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<PreviewState>({ kind: "loading" });
+  const [comparing, setComparing] = useState(false);
+  const compareButton = useRef<HTMLButtonElement>(null);
   const operation = useRef<string | null>(null);
   const pendingCancellation = useRef<Promise<unknown>>(Promise.resolve());
   const closing = useRef(false);
@@ -80,6 +87,7 @@ export function SessionFilePreview({
   return (
     <Dialog
       open={open}
+      finalFocus={finalFocus}
       onOpenChange={(next) => {
         if (!next) close();
       }}
@@ -88,6 +96,11 @@ export function SessionFilePreview({
       closeLabel={t("session.files.preview.close")}
       footer={
         <>
+          {state.kind === "ready" && comparison && isAbsoluteFilePath(entry.path) ? (
+            <Button ref={compareButton} variant="secondary" onClick={() => setComparing(true)}>
+              {t("compare.title")}
+            </Button>
+          ) : null}
           {state.kind === "error" ? (
             <Button variant="ghost" onClick={() => setAttempt((value) => value + 1)}>
               {t("session.files.retry")}
@@ -131,6 +144,17 @@ export function SessionFilePreview({
             </pre>
           )}
         </>
+      ) : null}
+      {comparing && comparison ? (
+        <SessionFileComparison
+          {...comparison}
+          path={entry.path}
+          finalFocus={compareButton}
+          onClose={() => {
+            setComparing(false);
+            window.requestAnimationFrame(() => compareButton.current?.focus());
+          }}
+        />
       ) : null}
     </Dialog>
   );

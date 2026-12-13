@@ -405,6 +405,19 @@ when several panes or logins match. Escape returns focus to the previous control
 The tab menu's **Open another session** moves keyboard focus into the new terminal.
 In Hosts, the context menu connects with the identity shown in the filtered result.
 
+Select an absolute path in terminal output to preview it, copy it, or locate it in
+Files on the active connection. The file row offers Download and Open in local editor.
+To compare it, choose
+**Compare with another host**, or start from an open text preview. Select a second
+connected host in the same Local or Personal profile. The view reads both files over
+their current SSH connections and compares complete UTF-8 content up to 256 KiB per
+host. It shows login, endpoint, and line numbers on both sides, including differing
+line endings. An incomplete read shows which side failed. Closing the comparison,
+changing panes or profiles, or losing either transport discards the comparison.
+The file panel shows its authenticated SFTP endpoint. If the file service refuses
+startup or doesn't respond within ten seconds, the terminal stays available and
+Files offers Retry.
+
 Set the Host tag `env` to show its value beside the terminal's SSH endpoint.
 Connection details shows the current Login, its authentication method and the
 trust record for each hop.
