@@ -669,6 +669,7 @@ it("targets snippets at the selected ordinary pane without broadcasting to its s
     data: Array.from(new TextEncoder().encode("printf pane-marker\r")),
   });
   await userEvent.keyboard("{Escape}");
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Snippets" })));
   await focusPane("Previous pane", panes(view.container)[0]!.terminal);
   await userEvent.click(screen.getByRole("button", { name: "Snippets" }));
   await userEvent.click(await screen.findByRole("button", { name: "Use snippet" }));
@@ -680,6 +681,10 @@ it("targets snippets at the selected ordinary pane without broadcasting to its s
     transportId: first.transportId,
     data: Array.from(new TextEncoder().encode("printf pane-marker\r")),
   });
+  screen.getByRole("button", { name: "Return to terminal" }).focus();
+  await userEvent.keyboard("{Enter}");
+  await waitFor(() => expect(document.activeElement).toBe(panes(view.container)[0]!.terminal));
+  expect(f.matching("session_input")).toHaveLength(2);
 });
 
 async function snippetPanes(profiles = false) {
@@ -707,7 +712,7 @@ async function selectAllSnippetTargets() {
 }
 
 it("selects ready same-Login sibling panes and another tab without opening connections or saved output", async () => {
-  const { f, first, second, third } = await snippetPanes();
+  const { f, view, first, second, third } = await snippetPanes();
   for (const connection of [first, second, third]) {
     const host = connection.profileId === "login-first" ? "First host" : "Second host";
     await connection.prepare({
@@ -775,6 +780,9 @@ it("selects ready same-Login sibling panes and another tab without opening conne
   expect(f.matching("session_stop_reconnecting")).toHaveLength(0);
   expect(f.matching("session_close_transport")).toHaveLength(0);
   expect(f.matching("workspaces_open")).toHaveLength(0);
+  await userEvent.click(screen.getByRole("button", { name: "Return to terminal" }));
+  await waitFor(() => expect(document.activeElement).toBe(panes(view.container)[1]!.terminal));
+  expect(f.matching("session_input")).toHaveLength(3);
 });
 
 it("does not redirect a reviewed pane to its replacement transport and continues confirmed peers", async () => {

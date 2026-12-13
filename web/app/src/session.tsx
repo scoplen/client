@@ -980,6 +980,7 @@ export function SessionTerminal({
               target={label}
               source={context?.source}
               getTargets={getSnippetTargets}
+              returnInputFocus={returnInputFocus}
               canSend={() => currentTransport.current === transportId && !connectionEnded.current && !closing.current}
             />
           ) : null}

@@ -908,8 +908,10 @@ The transient result list shows **Sent to terminal** only for local queue accept
 **Not sent** for a connection known to be unavailable before invocation, and
 **Result unknown** when an invoked send fails or loses its result. Inspect the terminal
 before a new explicit preparation. The client collects no remote exit result and never
-retries input automatically. Native interaction and narrow-layout acceptance remain
-separate roadmap outcomes.
+retries input automatically. **Return to terminal** gives keyboard focus to the
+originating pane if it is still selected and its connection is current. This also
+applies after sending to several terminals. Escape returns focus to the **Snippets**
+button. Neither action sends input.
 
 ## Connecting a contract
 

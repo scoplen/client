@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import { Button, Dialog, Field, Select, TextAreaField } from "@scoplen/ui";
+import { Button, Dialog, Field, IconButton, Select, TextAreaField } from "@scoplen/ui";
+import { Braces } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useProfileCommands } from "./account-profiles";
 import { useI18n } from "./i18n";
@@ -43,9 +44,9 @@ export function SessionSnippetsButton(props: Omit<Parameters<typeof SessionSnipp
   const opener = useRef<HTMLButtonElement>(null);
   return (
     <>
-      <Button variant="ghost" ref={opener} onClick={() => setOpen(true)}>
-        {t("snippets.open")}
-      </Button>
+      <IconButton label={t("snippets.open")} ref={opener} onClick={() => setOpen(true)}>
+        <Braces aria-hidden="true" className="size-4" />
+      </IconButton>
       {open ? <SessionSnippets {...props} onClose={() => setOpen(false)} finalFocus={() => opener.current} /> : null}
     </>
   );
@@ -59,6 +60,7 @@ export function SessionSnippets({
   onClose,
   canSend,
   finalFocus,
+  returnInputFocus,
   getTargets,
   source,
 }: {
@@ -68,6 +70,7 @@ export function SessionSnippets({
   onClose: () => void;
   canSend: () => boolean;
   finalFocus?: () => HTMLButtonElement | null;
+  returnInputFocus?: () => boolean;
   getTargets?: () => SnippetTarget[];
   source?: TeamSshSource | null;
 }) {
@@ -93,6 +96,7 @@ export function SessionSnippets({
   const [outcomes, setOutcomes] = useState<TargetOutcome[]>([]);
   const [targetIssue, setTargetIssue] = useState<"empty" | "limit" | "duplicate" | "unavailable" | null>(null);
   const alive = useRef(false);
+  const returningToTerminal = useRef(false);
   const inFlight = useRef(false);
   const listRevision = useRef(0);
   const selectionRevision = useRef(0);
@@ -375,7 +379,10 @@ export function SessionSnippets({
       title={t(mode === "edit" ? "snippets.editor" : mode === "preview" ? "snippets.preview" : "snippets.title")}
       description={t("snippets.target", { target })}
       closeLabel={t("snippets.close")}
-      finalFocus={finalFocus}
+      finalFocus={() => {
+        if (returningToTerminal.current && returnInputFocus && canSend()) return returnInputFocus();
+        return finalFocus?.() ?? true;
+      }}
       footer={
         <>
           {mode !== "library" ? (
@@ -423,7 +430,14 @@ export function SessionSnippets({
             </Button>
           ) : null}
           {mode === "results" ? (
-            <Button variant="primary" disabled={busy} onClick={onClose}>
+            <Button
+              variant="primary"
+              disabled={busy}
+              onClick={() => {
+                returningToTerminal.current = true;
+                onClose();
+              }}
+            >
               {t("snippets.return")}
             </Button>
           ) : null}

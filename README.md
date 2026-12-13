@@ -416,7 +416,8 @@ each terminal for the remote result. Unavailable captured connections show Not s
 uncertain invocations show Result unknown and require manual inspection. Switching
 accounts or tabs, closing the dialog, or losing its originating connection stops later
 sends. A selected connection is never redirected to its replacement. Input is never
-automatically replayed.
+automatically replayed. From the results, choose Return to terminal to type in the
+pane that opened Snippets. Escape returns focus to the Snippets button.
 
 Personal is the default Snippet library. From an Organization terminal, explicitly
 choose its read-only Team library to use Snippets from that terminal's current team.
