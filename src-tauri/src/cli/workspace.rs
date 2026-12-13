@@ -46,8 +46,11 @@ Replies carry id, ok and result or error. An optional generation string pins
 a request to one profile opening. Send background:true to leave a request
 running while sending other commands. Resolve all pending work before EOF.
 session_connect runs in the background in shell. Omit its messages argument.
-Channel records contain channel (the request id), index and message. Binary
-messages use {base64:...}. Subscription records contain event and payload.
+Channel records contain channel (the request id), index and message. Decode
+message.base64 and check the first 16 bytes against the active transport UUID
+before using the remaining terminal output. Subscription records contain
+event and payload. A shell supports 64 terminals and 32 other background
+calls. Foreground commands remain available when both limits are reached.
 "#;
 
 #[derive(Default)]
@@ -329,9 +332,40 @@ fn preferences(app: &AppHandle, request: Request) -> io::Result<bool> {
 }
 
 #[derive(Default)]
+struct InFlight {
+    terminals: BTreeSet<u32>,
+    tasks: BTreeSet<u32>,
+}
+
+impl InFlight {
+    fn contains(&self, id: u32) -> bool {
+        self.terminals.contains(&id) || self.tasks.contains(&id)
+    }
+
+    fn reserve(&mut self, request: &Request) -> bool {
+        // The reader waits for a foreground reply before accepting another
+        // request. Keep that path free to close a terminal or cancel a task.
+        if !request.background {
+            return true;
+        }
+        let (ids, limit) = if request.op == "session_connect" {
+            (&mut self.terminals, 64)
+        } else {
+            (&mut self.tasks, 32)
+        };
+        ids.len() < limit && ids.insert(request.id)
+    }
+
+    fn release(&mut self, id: u32) {
+        self.terminals.remove(&id);
+        self.tasks.remove(&id);
+    }
+}
+
+#[derive(Default)]
 struct Session {
     subscriptions: Vec<tauri::EventId>,
-    running: Arc<Mutex<BTreeSet<u32>>>,
+    running: Arc<Mutex<InFlight>>,
 }
 
 impl Session {
@@ -377,7 +411,7 @@ impl Session {
         shell: bool,
     ) -> io::Result<bool> {
         let id = request.id;
-        if id == 0 || self.running.lock().unwrap_or_else(|e| e.into_inner()).contains(&id) {
+        if id == 0 || self.running.lock().unwrap_or_else(|e| e.into_inner()).contains(id) {
             failure(id, "invalidRequestId")?;
             return Ok(false);
         }
@@ -421,6 +455,10 @@ impl Session {
         }
         // This is an internal invocation on the dedicated local window. No
         // caller may set the origin, invocation key, headers or plugin target.
+        if !self.running.lock().unwrap_or_else(|e| e.into_inner()).reserve(&request) {
+            failure(id, "busy")?;
+            return Ok(false);
+        }
         let url = if cfg!(windows) { "http://tauri.localhost/" } else { "tauri://localhost/" };
         let invoke = InvokeRequest {
             cmd: request.op,
@@ -431,21 +469,13 @@ impl Session {
             headers,
             invoke_key: app.invoke_key().to_owned(),
         };
-        {
-            let mut running = self.running.lock().unwrap_or_else(|e| e.into_inner());
-            if running.len() >= 32 {
-                failure(id, "busy")?;
-                return Ok(false);
-            }
-            running.insert(id);
-        }
         let running = self.running.clone();
         let (sent, received) = mpsc::channel();
         window.on_message(
             invoke,
             Box::new(move |_, _, response, _, _| {
                 let result = respond(id, response);
-                running.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
+                running.lock().unwrap_or_else(|e| e.into_inner()).release(id);
                 let _ = sent.send(result);
             }),
         );
@@ -522,6 +552,35 @@ pub(crate) fn serve(app: AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_full_workspace_still_accepts_foreground_input_and_closure() {
+        let request = |id, op: &str, background| Request {
+            id,
+            op: op.into(),
+            args: Map::new(),
+            generation: None,
+            background,
+        };
+        let mut running = InFlight::default();
+        for id in 1..=64 {
+            assert!(running.reserve(&request(id, "session_connect", true)));
+        }
+        for id in 65..=96 {
+            assert!(running.reserve(&request(id, "inventory_hosts", true)));
+        }
+        assert!((1..=96).all(|id| running.contains(id)));
+        assert!(!running.reserve(&request(97, "session_connect", true)));
+        assert!(!running.reserve(&request(98, "inventory_hosts", true)));
+        for op in ["session_input", "session_respond", "session_close_transport"] {
+            assert!(running.reserve(&request(99, op, false)));
+            assert!(!running.contains(99));
+        }
+        running.release(1);
+        running.release(96);
+        assert!(running.reserve(&request(1, "inventory_hosts", true)));
+        assert!(running.reserve(&request(96, "session_connect", true)));
+    }
 
     #[test]
     fn workspace_registry_matches_desktop_bindings_without_plugin_commands() {

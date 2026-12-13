@@ -188,7 +188,12 @@ the system clipboard still requires an explicit action in a foreground window.
 Use positive request IDs, match each reply by ID and keep the pipe open
 until pending requests complete. A request can include `generation` to reject
 a stale profile or `background:true` to keep reading while it runs.
-`session_connect` streams channel messages using its request ID. Provide
+`session_connect` streams channel messages using its request ID. For terminal
+output, decode `message.base64`, match the first 16 bytes to the active
+transport UUID, and pass only the remaining bytes to the terminal. A shell
+can keep 64 terminals open alongside 32 other background operations. Send
+input, prompt replies, cancellation and closure in the foreground so they
+remain available even at these limits. Provide
 secrets through a protected pipe, never as command-line arguments or in
 shell history. Treat output as private. Use `review_local_sync` and inspect
 the destination before calling `apply_local_sync`. Supply the exact selected
