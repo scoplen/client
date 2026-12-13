@@ -52,6 +52,12 @@ The React binding assigns `source` only when the source identity changes. Profil
 theme, sink, and limit updates preserve an existing subscription, so rendering a
 new profile object cannot restart a caller-owned transport.
 
+The component and xterm share one external shadow stylesheet. Its load
+handler repeats the fit because the host may already have been measured
+before its height rules applied. xterm's own runtime style elements in
+`Viewport` and `DomRenderer` still need a compatible approach before the
+native Console can adopt the package under its existing policy.
+
 The static snapshot preview has no renderer lifecycle. It validates the same
 versioned size and byte bounds as restore, writes once to a detached xterm
 parser with input and scrollback disabled, reads the active buffer and disposes

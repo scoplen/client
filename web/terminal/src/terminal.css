@@ -1,0 +1,68 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+:host {
+  display: block;
+  contain: content;
+  background: var(--scoplen-terminal-background, #111827);
+  color: #f3f4f6;
+  min-height: 4rem;
+  position: relative;
+  overflow: hidden;
+}
+
+:host(:focus-visible) {
+  outline: 2px solid #60a5fa;
+  outline-offset: 2px;
+}
+
+.terminal-host {
+  height: 100%;
+  width: 100%;
+  min-height: inherit;
+  overflow: auto;
+}
+
+.terminal-host[hidden],
+.broadcast-indicator[hidden] {
+  display: none;
+}
+
+.fallback-output {
+  box-sizing: border-box;
+  height: 100%;
+  min-height: inherit;
+  margin: 0;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 0.75rem;
+  font:
+    14px/1.45 ui-monospace,
+    SFMono-Regular,
+    Consolas,
+    monospace;
+}
+
+.broadcast-indicator {
+  position: absolute;
+  right: 0.5rem;
+  top: 0.5rem;
+  border: 1px solid #fbbf24;
+  background: #422006;
+  color: #fde68a;
+  padding: 0.125rem 0.375rem;
+  font:
+    600 11px/1.4 ui-sans-serif,
+    system-ui,
+    sans-serif;
+  letter-spacing: 0.02em;
+}
+
+.xterm {
+  height: 100%;
+  width: 100%;
+  min-height: inherit;
+}
+
+.xterm .xterm-viewport {
+  background-color: transparent !important;
+}

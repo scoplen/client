@@ -15,9 +15,14 @@ without pretending to create a connection. Recorded OpenSSH sessions cover Vim,
 Neovim, tmux, GNU Screen, htop, `less`, Midnight Commander, and terminal Emacs.
 Each session checks the return to the original shell.
 
-The package build copies xterm's CSS into `dist`; each custom element loads it
-inside its shadow root so renderer styles apply without leaking into the host
-page. Consumers should run the package build before bundling a workspace app.
+The package build combines xterm's CSS with the component's host and fallback
+styles in `dist/xterm.css`. Each custom element loads that stylesheet inside its
+shadow root and fits its grid again when the styles arrive. Build the package
+before bundling a workspace app. Keep the stylesheet as a same-origin asset
+when testing the Console's Content Security Policy. xterm 6 still creates
+dynamic styles for scrollbars and its DOM renderer. The native Console policy
+blocks those styles, so interactive Console integration remains open. The
+static screen preview described under Serialization avoids those renderers.
 
 ## Direct custom element
 

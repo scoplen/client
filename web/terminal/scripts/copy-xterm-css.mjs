@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-import { copyFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { URL, fileURLToPath } from "node:url";
+import { URL } from "node:url";
 
 const require = createRequire(import.meta.url);
 const source = require.resolve("@xterm/xterm/css/xterm.css");
-const destination = fileURLToPath(new URL("../dist/xterm.css", import.meta.url));
-copyFileSync(source, destination);
+const component = new URL("../src/terminal.css", import.meta.url);
+const destination = new URL("../dist/xterm.css", import.meta.url);
+writeFileSync(destination, readFileSync(source, "utf8") + "\n" + readFileSync(component, "utf8"));

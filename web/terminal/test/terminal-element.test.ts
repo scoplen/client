@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
+import { readFileSync } from "node:fs";
 import {
   ScoplenTerminalElement,
   TerminalBackpressureError,
   TerminalBoundsError,
   TerminalDisconnectedError,
   type TerminalBytes,
-} from "../src";
+} from "@scoplen/terminal";
 
 function mount(options: { source?: ScoplenTerminalElement["source"]; sink?: ScoplenTerminalElement["sink"] } = {}) {
   const element = document.createElement("scoplen-terminal") as ScoplenTerminalElement;
@@ -27,6 +28,16 @@ describe("ScoplenTerminalElement", () => {
     const stylesheet = element.shadowRoot?.querySelector('link[rel="stylesheet"]');
     expect(stylesheet).toBeInstanceOf(HTMLLinkElement);
     expect(stylesheet?.getAttribute("href")).toMatch(/xterm\.css$/);
+  });
+
+  it("ships host and fallback styles in the same package stylesheet without an inline style", () => {
+    const element = document.createElement("scoplen-terminal");
+    expect(element.shadowRoot?.querySelector("style")).toBeNull();
+    const css = readFileSync("dist/xterm.css", "utf8");
+    expect(css).toContain(".xterm-helper-textarea");
+    expect(css).toContain(":host(:focus-visible)");
+    for (const selector of [".terminal-host", ".fallback-output", ".broadcast-indicator[hidden]"])
+      expect(css).toContain(selector);
   });
 
   it("preserves a host-provided accessible label", () => {
