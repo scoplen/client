@@ -70,7 +70,7 @@ describe("startup", () => {
   it("opens on the hosts screen in the core's language and reports ready", async () => {
     const calls = core({ state: "open", protection: "keystore" }, undefined, "zh-Hans");
     const { container } = render(<App />);
-    expect(await screen.findByRole("heading", { level: 2, name: "还没有主机" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { level: 2, name: "连接第一台主机" })).toBeTruthy();
     expect(screen.getAllByRole("button", { name: "添加主机" }).length).toBeGreaterThan(0);
     expect(document.documentElement.lang).toBe("zh-Hans");
     expect(calls.map((c) => c.cmd)).toContain("shell_ready");
@@ -108,7 +108,7 @@ describe("startup", () => {
       { shouldMockEvents: true },
     );
     render(<App />);
-    await screen.findByRole("heading", { name: "No hosts yet" });
+    await screen.findByRole("heading", { name: "Connect to your first host" });
 
     queued = { sequence: 1, origin: first };
     await screen.findByDisplayValue(first, undefined, { timeout: 3000 });
@@ -138,7 +138,7 @@ describe("startup", () => {
     expect(alert.textContent).toContain("ipc unavailable");
     expect(await violations(container)).toEqual([]);
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByRole("heading", { level: 2, name: "No hosts yet" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { level: 2, name: "Connect to your first host" })).toBeTruthy();
   });
 });
 
@@ -166,7 +166,7 @@ describe("unlocking", () => {
     await userEvent.clear(field);
     await userEvent.type(field, "right");
     await userEvent.click(screen.getByRole("button", { name: "Unlock" }));
-    expect(await screen.findByRole("heading", { level: 2, name: "No hosts yet" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { level: 2, name: "Connect to your first host" })).toBeTruthy();
   });
 });
 
@@ -189,7 +189,7 @@ describe("first launch without a keystore", () => {
     await userEvent.clear(screen.getByLabelText("Repeat passphrase"));
     await userEvent.type(screen.getByLabelText("Repeat passphrase"), "one");
     await userEvent.click(screen.getByRole("button", { name: "Continue" }));
-    expect(await screen.findByRole("heading", { level: 2, name: "No hosts yet" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { level: 2, name: "Connect to your first host" })).toBeTruthy();
     expect(calls.find((c) => c.cmd === "create_local_passphrase")?.args).toEqual({ passphrase: "one" });
   });
 });
@@ -210,7 +210,7 @@ describe("unreadable local data", () => {
     await userEvent.click(screen.getByRole("button", { name: "Start with empty data" }));
     const buttons = screen.getAllByRole("button", { name: "Start with empty data" });
     await userEvent.click(buttons[0]!);
-    expect(await screen.findByRole("heading", { level: 2, name: "No hosts yet" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { level: 2, name: "Connect to your first host" })).toBeTruthy();
   });
 
   it("does not offer to start over when a newer version wrote the data", async () => {
@@ -222,11 +222,11 @@ describe("unreadable local data", () => {
 });
 
 describe("settings", () => {
-  it("keeps migration actions in Data settings and out of Hosts and Appearance", async () => {
+  it("offers OpenSSH import on an empty Hosts screen and keeps export in Data settings", async () => {
     core({ state: "open", protection: "keystore" });
     render(<App />);
-    await screen.findByRole("heading", { name: "No hosts yet" });
-    expect(screen.queryByRole("button", { name: "Import OpenSSH config" })).toBeNull();
+    await screen.findByRole("heading", { name: "Connect to your first host" });
+    expect(screen.getByRole("button", { name: "Import OpenSSH config" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Export OpenSSH" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "Import team inventory" })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Settings" }));

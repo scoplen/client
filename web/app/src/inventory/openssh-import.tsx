@@ -12,6 +12,53 @@ import {
   type OpenSshSkipReason,
 } from "./api";
 
+/** Both entry points use the same native picker and reviewed import workflow. */
+export function useOpenSshImport(onDone: (message: string) => void) {
+  const { t } = useI18n();
+  const api = useInventory();
+  const [preview, setPreview] = useState<OpenSshImportPreview | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const start = async () => {
+    if (busy || preview) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const path = await api.chooseOpenSshConfig();
+      if (!path) return;
+      const result = await api.previewOpenSshConfig(path);
+      if (result.status === "ok") setPreview(result.data);
+      else setError(`${t("import.previewError")} ${openSshImportErrorText(t, result.error)}`);
+    } catch {
+      setError(t("import.error.picker"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const dialog = preview ? (
+    <OpenSshImportDialog
+      initial={preview}
+      onClose={() => setPreview(null)}
+      onImported={(result) => {
+        setPreview(null);
+        onDone(
+          t("import.done", {
+            created: result.created,
+            updated: result.updated,
+            unchanged: result.unchanged,
+            skipped: result.skippedHosts.length,
+            trust: result.trustRecords,
+          }),
+        );
+      }}
+    />
+  ) : null;
+
+  return { start, busy, error, dialog };
+}
+
 export function OpenSshImportDialog({
   initial,
   onClose,

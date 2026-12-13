@@ -12,8 +12,15 @@ Maturity: Exploration. Maintenance: Active.
 
 The application shell is in place: a Tauri 2 application for macOS and Windows, the Scoplen identity and design tokens, typed IPC generated from Rust with a binary channel transport, and a design system foundation with keyboard navigation, screen-reader labels, light and dark themes, increased-contrast and reduced-motion support, and ICU localization in English and Simplified Chinese. It keeps an encrypted local store: a SQLCipher database whose key is held in the macOS Keychain or, on Windows, by the TPM or DPAPI, optionally with a local passphrase. The desktop can manage local hosts, groups, tags, favorites, notes, and credentials. OpenSSH migration previews new and previously imported aliases alongside existing inventory, including their usable identity, route and ordinary known host keys. SSH connects directly, through a saved SOCKS5 or HTTP CONNECT proxy with optional username/password authentication, through an explicit saved Jump chain, or through a saved local ProxyCommand. Each SSH host uses its saved password, OpenSSH Ed25519, ECDSA P-256/P-384/P-521, or RSA software key, a generated platform-keystore P-256 device key, or an explicitly selected key in the system SSH agent, after independent host-key review. The target opens an interactive terminal with ANSI rendering, keyboard input, and close handling. Encrypted private keys prompt for a one-time passphrase after that host's review. New or changed keys require explicit acceptance; wildcard-only and CA records do not authorize raw host keys. Other credential kinds and sync follow the client track of [`scoplen-docs/17-implementation-roadmap.md`](../scoplen-docs/17-implementation-roadmap.md).
 
-In Settings > Data > Import and export, choose Import OpenSSH config to select a
-configuration and review Create, Update and
+On an empty Hosts screen, enter a hostname, IP address, `user@host`, or
+`ssh -p 2222 user@host` and choose **Review connection**. Complete the host form
+and choose **Save and connect** or **Save only**. Connect runs the ordinary SSH
+host-key review and authentication after the host is saved. A cancelled or failed
+connection leaves the saved entry in Hosts. Quick connect accepts the `-p` option
+for the port. Use OpenSSH import for saved routes and other options.
+
+On the empty Hosts screen or in Settings > Data > Import and export, choose
+**Import OpenSSH config** to select a configuration and review Create, Update and
 Unchanged rows before confirming. Literal aliases receive applicable global and wildcard
 `Host` rules in source order, including lexically ordered `Include` files. Relative Includes
 use `~/.ssh`; relative identity and known-host paths use the client's working directory.

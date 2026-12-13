@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 import { Button, ChoiceList, Dialog, Field, Mark, Segmented, TextAreaField, type MarkMood } from "@scoplen/ui";
 import { ChevronRight, FileKey } from "lucide-react";
-import { useState, type FocusEvent, type FormEvent } from "react";
+import { useId, useLayoutEffect, useRef, useState, type FocusEvent, type FormEvent } from "react";
 import { useProfile } from "../account-profiles";
 import { useI18n } from "../i18n";
 import { useInventory, type AddHostError, type HostDetails, type SignIn } from "./api";
+import type { QuickConnectTarget } from "../ipc/bindings";
 
 type Method = "password" | "key" | "agent" | "keyboardInteractive";
 type KeySource = "file" | "paste" | "generate";
@@ -32,18 +33,23 @@ export function AddHostDialog({
   open,
   onOpenChange,
   onAdded,
+  initial,
+  canConnect = false,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onAdded: (host: HostDetails) => void;
+  onAdded: (host: HostDetails, connect: boolean) => void;
+  initial?: QuickConnectTarget;
+  canConnect?: boolean;
 }) {
   const { t } = useI18n();
   const api = useInventory();
   const profile = useProfile()?.snapshot;
   const selected = profile?.selected;
   const account = profile?.accounts.find((candidate) => candidate.id === selected);
-  const [address, setAddress] = useState("");
-  const [username, setUsername] = useState("");
+  const formId = useId();
+  const [address, setAddress] = useState(initial?.address ?? "");
+  const [username, setUsername] = useState(initial?.username ?? "");
   const [method, setMethod] = useState<Method>("password");
   const [password, setPassword] = useState("");
   const [keySource, setKeySource] = useState<KeySource>("file");
@@ -51,9 +57,17 @@ export function AddHostDialog({
   const [keyText, setKeyText] = useState("");
   const [more, setMore] = useState(false);
   const [name, setName] = useState("");
-  const [port, setPort] = useState("");
+  const [port, setPort] = useState(initial?.port?.toString() ?? "");
   const [problem, setProblem] = useState<Problem | null>(null);
   const [busy, setBusy] = useState(false);
+  const saving = useRef(false);
+  const currentApi = useRef<typeof api | null>(null);
+  useLayoutEffect(() => {
+    currentApi.current = api;
+    return () => {
+      currentApi.current = null;
+    };
+  }, [api]);
   const [watched, setWatched] = useState<string | null>(null);
   const onFocusField = (event: FocusEvent<HTMLFormElement>) =>
     setWatched((event.target as HTMLElement).dataset.watch ?? null);
@@ -137,9 +151,12 @@ export function AddHostDialog({
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (saving.current) return;
+    const connect = canConnect && (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "connect";
     const checked = check();
     if ("problem" in checked) return setProblem(checked.problem);
     setProblem(null);
+    saving.current = true;
     setBusy(true);
     try {
       const outcome = await api.addHost({
@@ -149,8 +166,9 @@ export function AddHostDialog({
         username: username.trim(),
         signIn: checked.signIn,
       });
+      if (currentApi.current !== api) return;
       if (outcome.status === "ok") {
-        onAdded(outcome.data);
+        onAdded(outcome.data, connect);
         onOpenChange(false);
         reset();
       } else {
@@ -159,18 +177,32 @@ export function AddHostDialog({
         setProblem(next);
       }
     } catch (thrown) {
-      setProblem(errorFor({ kind: "failed", reference: String(thrown) }));
+      if (currentApi.current === api) setProblem(errorFor({ kind: "failed", reference: String(thrown) }));
     } finally {
+      saving.current = false;
       setBusy(false);
     }
   };
 
   const error = (field: Problem["field"]) => (problem?.field === field ? problem.message : undefined);
+  const portInAddress = initial?.port != null;
+  const portField = (
+    <Field
+      label={t("add.port")}
+      inputMode="numeric"
+      placeholder="22"
+      value={port}
+      onChange={(event) => setPort(event.target.value)}
+      data-watch="port"
+      error={error("port")}
+      className="[&_input]:font-mono"
+    />
+  );
 
   return (
     <Dialog
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={(open) => !saving.current && onOpenChange(open)}
       title={t("add.title")}
       description={account ? t("add.description.personal", { origin: account.origin }) : t("add.description")}
       closeLabel={t("add.close")}
@@ -189,33 +221,41 @@ export function AddHostDialog({
           <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={busy}>
             {t("add.cancel")}
           </Button>
-          <Button variant="primary" type="submit" form="add-host" busy={busy}>
-            {t("add.submit")}
+          <Button variant={canConnect ? "secondary" : "primary"} type="submit" form={formId} disabled={busy}>
+            {t(canConnect ? "add.saveOnly" : "add.submit")}
           </Button>
+          {canConnect ? (
+            <Button variant="primary" type="submit" form={formId} value="connect" busy={busy}>
+              {t("add.saveConnect")}
+            </Button>
+          ) : null}
         </>
       }
     >
       <form
-        id="add-host"
+        id={formId}
         onSubmit={(e) => void submit(e)}
         onFocus={onFocusField}
         onBlur={() => setWatched(null)}
         noValidate
         className="flex flex-col gap-5"
       >
-        <Field
-          label={t("add.address")}
-          hint={t("add.address.hint")}
-          value={address}
-          onChange={(e) => setAddress(e.target.value)}
-          error={error("address")}
-          data-watch="address"
-          autoFocus
-          autoCapitalize="off"
-          autoCorrect="off"
-          spellCheck={false}
-          className="[&_input]:font-mono"
-        />
+        <div className={portInAddress ? "grid grid-cols-[minmax(0,1fr)_6rem] gap-3" : undefined}>
+          <Field
+            label={t("add.address")}
+            hint={initial ? undefined : t("add.address.hint")}
+            value={address}
+            onChange={(e) => setAddress(e.target.value)}
+            error={error("address")}
+            data-watch="address"
+            autoFocus={!initial}
+            autoCapitalize="off"
+            autoCorrect="off"
+            spellCheck={false}
+            className="[&_input]:font-mono"
+          />
+          {portInAddress ? portField : null}
+        </div>
         <Field
           label={t("add.username")}
           value={username}
@@ -227,6 +267,7 @@ export function AddHostDialog({
           autoCorrect="off"
           spellCheck={false}
           className="[&_input]:font-mono"
+          autoFocus={!!initial && !initial.username}
         />
 
         <Segmented<Method>
@@ -257,6 +298,7 @@ export function AddHostDialog({
             onChange={(e) => setPassword(e.target.value)}
             error={error("password")}
             data-watch="secret"
+            autoFocus={!!initial?.username}
           />
         ) : null}
 
@@ -338,7 +380,7 @@ export function AddHostDialog({
             {t("add.more")}
           </button>
           {more ? (
-            <div className="mt-4 grid grid-cols-[minmax(0,1fr)_7rem] gap-4">
+            <div className={portInAddress ? "mt-4" : "mt-4 grid grid-cols-[minmax(0,1fr)_7rem] gap-4"}>
               <Field
                 label={t("add.name")}
                 hint={t("add.name.hint")}
@@ -346,16 +388,7 @@ export function AddHostDialog({
                 onChange={(e) => setName(e.target.value)}
                 data-watch="name"
               />
-              <Field
-                label={t("add.port")}
-                inputMode="numeric"
-                placeholder="22"
-                value={port}
-                onChange={(e) => setPort(e.target.value)}
-                data-watch="port"
-                error={error("port")}
-                className="[&_input]:font-mono"
-              />
+              {portInAddress ? null : portField}
             </div>
           ) : null}
         </div>

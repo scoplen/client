@@ -16,6 +16,9 @@ import { Copy, Plug, Plus, RotateCcw, Star, Trash2 } from "lucide-react";
 import { useContext, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useI18n } from "../i18n";
 import { AddHostDialog } from "./add-host";
+import { loginTitle, reviewedLogin, sshEndpoint } from "./connection-login";
+import { QuickConnectForm } from "./quick-connect";
+import { useOpenSshImport } from "./openssh-import";
 import { useInventory, type GroupSummary, type HostSource, type HostSummary, type Id, type RecentSession } from "./api";
 import { HostDetailsPanel } from "./host-details";
 import { InventoryObjects } from "./objects";
@@ -24,11 +27,11 @@ import type { ObjectSection } from "./objects";
 import { useLoad, type Loaded } from "./use-load";
 import { TunnelsHome } from "./tunnels";
 import { ForwardsContext } from "../use-forwards";
-import type { SessionTarget } from "../ipc/bindings";
+import type { HostConnectionLogin, QuickConnectTarget, SessionTarget } from "../ipc/bindings";
 
 type ManageSection = ObjectSection | "tunnels";
 
-type Toast = { message: string; undo?: string; retryHost?: HostSummary } | null;
+type Toast = { message: string; undo?: string; retryHost?: { host: HostSummary; login: HostConnectionLogin } } | null;
 
 /**
  * The Hosts tab: where the inventory is, and the way into every session.
@@ -43,7 +46,7 @@ export function HostsHome({
 }: {
   /** Whether the logins, keys, and routes editors are offered. */
   manage?: boolean;
-  onConnect?: (target: SessionTarget, label: string) => void;
+  onConnect?: (target: SessionTarget, label: string, justSaved?: boolean) => void;
   onViewOutput?: (output: import("../ipc/bindings").SavedTerminalOutput) => void;
   initialSection?: ManageSection | null;
 } = {}) {
@@ -51,32 +54,35 @@ export function HostsHome({
   const api = useInventory();
   const [source, setSource] = useState<HostSource>({ kind: "all" });
   const [query, setQuery] = useState("");
-  const [selected, setSelected] = useState<Id | null>(null);
+  const [selected, setSelected] = useState<{ id: Id; match?: HostSummary } | null>(null);
   const [objects, setObjects] = useState<ManageSection | null>(initialSection);
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState<QuickConnectTarget | "manual" | null>(null);
   const [deleting, setDeleting] = useState<HostSummary | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [toast, setToast] = useState<Toast>(null);
+  const importing = useOpenSshImport((message) => setToast({ message }));
   const [forgetting, setForgetting] = useState<RecentSession | null>(null);
   const forgetTrigger = useRef<HTMLButtonElement | null>(null);
   const [reconnectBusy, setReconnectBusy] = useState<Id | null>(null);
   const search = useRef<HTMLInputElement>(null);
   const connectRequest = useRef(0);
+  const [searchRevision, setSearchRevision] = useState(0);
 
   useLayoutEffect(
     () => () => {
       connectRequest.current += 1;
     },
-    [api],
+    [api, objects, source],
   );
 
   const sourceKey = source.kind === "group" ? `group:${source.id}` : source.kind;
   const areas = useLoad(() => api.areas(), "areas");
   const groups = useLoad(() => api.groups(), "groups");
-  const hosts = useLoad(() => api.hosts(source, query.trim()), `${sourceKey}|${query.trim()}`);
+  const hosts = useLoad(() => api.hosts(source, query.trim()), `${sourceKey}|${searchRevision}|${query.trim()}`);
   const recentSessions = useLoad(() => api.recentSessions(), "recent-sessions");
 
   const groupList = groups.state === "ready" ? groups.data : [];
+  const matchedHost = selected?.match;
   const title =
     source.kind === "all"
       ? t("hosts.title")
@@ -93,7 +99,7 @@ export function HostsHome({
     setDeleteBusy(false);
     setDeleting(null);
     if (outcome.status === "ok") {
-      if (selected === deleting.id) setSelected(null);
+      if (selected?.id === deleting.id) setSelected(null);
       setToast({ message: t("delete.done", { name: deleting.name }), undo: outcome.data.token });
     } else {
       setToast({
@@ -104,9 +110,11 @@ export function HostsHome({
 
   const reconnect = async (sessionId: Id) => {
     if (reconnectBusy || !onConnect) return;
+    const request = ++connectRequest.current;
     setReconnectBusy(sessionId);
     try {
       const outcome = await api.reconnectSession(sessionId);
+      if (request !== connectRequest.current) return;
       if (outcome.status === "ok") {
         onConnect(outcome.data.target, `${outcome.data.hostName} · ${outcome.data.loginName}`);
       } else {
@@ -117,7 +125,7 @@ export function HostsHome({
         setToast({ message });
       }
     } catch {
-      setToast({ message: t("hosts.recentSessions.reconnectFailed") });
+      if (request === connectRequest.current) setToast({ message: t("hosts.recentSessions.reconnectFailed") });
     } finally {
       setReconnectBusy(null);
     }
@@ -125,13 +133,15 @@ export function HostsHome({
 
   const viewOutput = async (sessionId: Id) => {
     if (reconnectBusy || !onViewOutput) return;
+    const request = ++connectRequest.current;
     setReconnectBusy(sessionId);
     try {
       const outcome = await api.savedOutput(sessionId);
+      if (request !== connectRequest.current) return;
       if (outcome.status === "ok") onViewOutput(outcome.data);
       else setToast({ message: t("session.output.unavailable") });
     } catch {
-      setToast({ message: t("session.output.unavailable") });
+      if (request === connectRequest.current) setToast({ message: t("session.output.unavailable") });
     } finally {
       setReconnectBusy(null);
     }
@@ -154,16 +164,16 @@ export function HostsHome({
     }
   };
 
-  // From the host's menu: connect with its default login, as the details panel would.
-  const connectHost = async (host: HostSummary) => {
+  const connectHost = async (host: HostSummary, shownLogin: HostConnectionLogin) => {
     const request = ++connectRequest.current;
+    const retryHost = { host, login: shownLogin };
     setToast((current) => (current?.retryHost ? null : current));
     let outcome;
     try {
       outcome = await api.host(host.id);
     } catch {
       if (request === connectRequest.current) {
-        setToast({ message: t("hosts.connect.failed", { name: host.name }), retryHost: host });
+        setToast({ message: t("hosts.connect.failed", { name: host.name }), retryHost });
       }
       return;
     }
@@ -171,25 +181,26 @@ export function HostsHome({
     if (outcome.status === "error") {
       setToast({
         message: `${t("hosts.connect.failed", { name: host.name })} ${t("startup.error.reference", { reference: outcome.error.reference })}`,
-        retryHost: host,
+        retryHost,
       });
       return;
     }
-    if (!outcome.data) {
-      setToast({ message: t("hosts.connect.unavailable", { name: host.name }), retryHost: host });
-      return;
-    }
-    const login = outcome.data.logins.find((candidate) => candidate.isDefault) ?? outcome.data.logins[0];
+    const login = reviewedLogin(outcome.data, host, shownLogin);
     if (!login) {
-      setToast({ message: t("hosts.connect.unavailable", { name: host.name }), retryHost: host });
+      setSearchRevision((value) => value + 1);
+      setToast({ message: t("hosts.connect.unavailable", { name: host.name }), retryHost });
       return;
     }
-    onConnect?.({ kind: "personal", profileId: login.id }, `${outcome.data.name} · ${login.name ?? login.username}`);
+    onConnect?.({ kind: "personal", profileId: login.id }, `${outcome.data!.name} · ${login.name ?? login.username}`);
   };
 
   const onListKeyDown = (event: KeyboardEvent) => {
     // "/" focuses the search, as in many lists, unless the user is typing.
-    if (event.key === "/" && !(event.target instanceof HTMLInputElement)) {
+    if (
+      event.key === "/" &&
+      event.target instanceof HTMLElement &&
+      !event.target.closest('input, textarea, [contenteditable="true"], [role="dialog"], [role="alertdialog"]')
+    ) {
       event.preventDefault();
       search.current?.focus();
     }
@@ -241,10 +252,13 @@ export function HostsHome({
                 placeholder={t("hosts.search.placeholder")}
                 clearLabel={t("hosts.search.clear")}
                 value={query}
-                onChange={setQuery}
+                onChange={(value) => {
+                  setQuery(value);
+                  setSelected(null);
+                }}
                 className="min-w-40 flex-1 basis-40 @2xl:max-w-64"
               />
-              <Button variant="primary" onClick={() => setAdding(true)} className="gap-1.5 pl-3">
+              <Button variant="primary" onClick={() => setAdding("manual")} className="gap-1.5 pl-3">
                 <Plus aria-hidden="true" className="size-4" />
                 {t("hosts.add")}
               </Button>
@@ -254,7 +268,7 @@ export function HostsHome({
               {source.kind === "recent" ? (
                 <RecentSessionSection
                   sessions={recentSessions}
-                  onSelect={setSelected}
+                  onSelect={(id) => setSelected({ id })}
                   onReconnect={onConnect ? reconnect : undefined}
                   onViewOutput={onViewOutput ? viewOutput : undefined}
                   onForget={(session, button) => {
@@ -279,10 +293,12 @@ export function HostsHome({
               {hosts.state === "ready" ? (
                 <HostList
                   hosts={hosts.data}
-                  selected={selected}
-                  onSelect={setSelected}
+                  selected={selected?.id ?? null}
+                  onSelect={(id) =>
+                    setSelected({ id, match: hosts.data.find((host) => host.id === id && host.loginMatch) })
+                  }
                   onFavorite={(host) => void api.setFavorite(host.id, !host.favorite)}
-                  onConnect={onConnect ? (host) => void connectHost(host) : undefined}
+                  onConnect={onConnect ? (host, login) => void connectHost(host, login) : undefined}
                   onDelete={setDeleting}
                   empty={
                     query.trim() !== "" ? (
@@ -294,12 +310,19 @@ export function HostsHome({
                       </Empty>
                     ) : source.kind === "all" ? (
                       <Empty mood="awake" look={{ x: 0, y: -0.7 }} large>
-                        <h2 className="ui-display text-xl text-foreground">{t("hosts.empty.title")}</h2>
-                        <p className="mt-2 max-w-sm">{t("hosts.empty.body")}</p>
-                        <div className="mt-5 flex flex-wrap justify-center gap-2">
-                          <Button variant="primary" onClick={() => setAdding(true)}>
-                            {t("hosts.add")}
-                          </Button>
+                        <h2 className="ui-display text-xl text-foreground">{t("quick.first")}</h2>
+                        <div className="mt-5 w-full max-w-lg">
+                          <QuickConnectForm onReview={setAdding} />
+                          <div className="mt-4 flex flex-wrap justify-center gap-2">
+                            <Button busy={importing.busy} onClick={() => void importing.start()}>
+                              {t("hosts.importOpenSsh")}
+                            </Button>
+                          </div>
+                          {importing.error ? (
+                            <p role="alert" className="mt-3 text-attention">
+                              {importing.error}
+                            </p>
+                          ) : null}
                         </div>
                       </Empty>
                     ) : (
@@ -321,26 +344,48 @@ export function HostsHome({
 
           {selected ? (
             <HostDetailsPanel
-              id={selected}
+              id={selected.id}
               groups={groupList}
+              matchingLogins={matchedHost?.connectionLogins.map((login) => login.id)}
               onClose={() => setSelected(null)}
               onDelete={(host) => setDeleting(host)}
               onConnect={
-                onConnect ? (profileId, label) => onConnect({ kind: "personal", profileId }, label) : undefined
+                onConnect
+                  ? (profileId, label) => {
+                      if (!matchedHost) {
+                        onConnect({ kind: "personal", profileId }, label);
+                        return;
+                      }
+                      const login = matchedHost.connectionLogins.find((candidate) => candidate.id === profileId);
+                      if (login) void connectHost(matchedHost, login);
+                    }
+                  : undefined
               }
             />
           ) : null}
         </>
       )}
 
-      <AddHostDialog
-        open={adding}
-        onOpenChange={setAdding}
-        onAdded={(host) => {
-          setSelected(host.id);
-          setToast({ message: t("add.done", { name: host.name }) });
-        }}
-      />
+      {adding ? (
+        <AddHostDialog
+          open
+          initial={adding === "manual" ? undefined : adding}
+          canConnect={!!onConnect}
+          onOpenChange={(open) => !open && setAdding(null)}
+          onAdded={(host, connect) => {
+            setSelected({ id: host.id });
+            setToast({ message: t("add.done", { name: host.name }) });
+            const login = host.logins.length === 1 ? host.logins[0] : host.logins.find((login) => login.isDefault);
+            if (connect && login)
+              onConnect?.(
+                { kind: "personal", profileId: login.id },
+                `${host.name} · ${login.name ?? login.username}`,
+                true,
+              );
+          }}
+        />
+      ) : null}
+      {importing.dialog}
 
       <Confirm
         open={deleting !== null}
@@ -384,7 +429,7 @@ export function HostsHome({
                 ? {
                     label: t("startup.error.retry"),
                     onAction: () => {
-                      if (toast.retryHost) void connectHost(toast.retryHost);
+                      if (toast.retryHost) void connectHost(toast.retryHost.host, toast.retryHost.login);
                     },
                   }
                 : undefined
@@ -727,7 +772,7 @@ function HostList({
   selected: Id | null;
   onSelect: (id: Id) => void;
   onFavorite: (host: HostSummary) => void;
-  onConnect?: (host: HostSummary) => void;
+  onConnect?: (host: HostSummary, login: HostConnectionLogin) => void;
   onDelete: (host: HostSummary) => void;
   empty: React.ReactNode;
 }) {
@@ -765,7 +810,7 @@ function HostList({
           onSelect={() => onSelect(host.id)}
           onKeyDown={(event) => move(event, index)}
           onFavorite={() => onFavorite(host)}
-          onConnect={onConnect && host.loginCount > 0 ? () => onConnect(host) : undefined}
+          onConnect={onConnect ? (login) => onConnect(host, login) : undefined}
           onDelete={() => onDelete(host)}
         />
       ))}
@@ -791,12 +836,13 @@ function HostRow({
   onSelect: () => void;
   onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
   onFavorite: () => void;
-  onConnect?: () => void;
+  onConnect?: (login: HostConnectionLogin) => void;
   onDelete: () => void;
 }) {
   const { t } = useI18n();
   const menu = useContextMenu();
-  const address = `${host.username ? `${host.username}@` : ""}${host.address}${host.port !== 22 ? `:${host.port}` : ""}`;
+  const logins = host.loginMatch ? host.connectionLogins : host.connectionLogins.slice(0, 1);
+  const address = sshEndpoint(host.address, host.port, logins.length === 1 ? logins[0]!.username : null);
   const [blinks, setBlinks] = useState(0);
   const tags = Object.entries(host.tags);
   return (
@@ -806,7 +852,13 @@ function HostRow({
         onSelect();
         menu(event, [
           ...(onConnect
-            ? [{ label: t("session.connect"), icon: <Plug className="size-4" />, onSelect: onConnect }]
+            ? logins.map((login) => ({
+                label: host.loginMatch
+                  ? t("hosts.connect.as", { login: loginTitle(login), route: routeText(t, login.route) })
+                  : t("session.connect"),
+                icon: <Plug className="size-4" />,
+                onSelect: () => onConnect(login),
+              }))
             : []),
           { label: t("menu.showDetails"), onSelect },
           "separator",
@@ -848,16 +900,20 @@ function HostRow({
               </span>
             ) : null}
           </span>
-          <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-            <span className="truncate font-mono">
-              {host.username ? `${host.username}@` : ""}
-              {host.address}
-              {host.port !== 22 ? `:${host.port}` : ""}
-            </span>
-            {host.route.kind !== "direct" ? (
-              <span className="shrink-0 truncate">· {routeText(t, host.route)}</span>
-            ) : null}
-          </span>
+          {logins.length ? (
+            logins.map((login) => (
+              <span key={login.id} className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+                <span className="min-w-0 truncate font-mono">
+                  {sshEndpoint(host.address, host.port, login.username)}
+                </span>
+                {login.route.kind !== "direct" ? (
+                  <span className="min-w-0 truncate">· {routeText(t, login.route)}</span>
+                ) : null}
+              </span>
+            ))
+          ) : (
+            <span className="truncate font-mono text-xs text-muted-foreground">{address}</span>
+          )}
         </span>
       </button>
       {tags.length > 0 ? (

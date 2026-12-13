@@ -235,6 +235,29 @@ describe("the host list", () => {
     expect(await screen.findByText("7 hosts")).toBeTruthy();
   });
 
+  it("connects a searched non-default login and refreshes a removed match without falling back", async () => {
+    const api = sampleInventory(sampleHosts());
+    const onConnect = vi.fn();
+    show(api, "en", onConnect);
+    const search = await screen.findByRole("searchbox", { name: "Search hosts" });
+    await userEvent.type(search, "break glass");
+    expect(await screen.findByText("root@10.0.1.24")).toBeTruthy();
+    await openHostMenu("prod-api-01");
+    await userEvent.click(await screen.findByRole("menuitem", { name: /Connect as Break glass \(root\)/ }));
+    await waitFor(() =>
+      expect(onConnect).toHaveBeenCalledWith({ kind: "personal", profileId: "l-1b" }, "prod-api-01 · Break glass"),
+    );
+
+    await openHostMenu("prod-api-01");
+    await act(async () => {
+      await api.deleteAccessProfile("l-1b");
+    });
+    await userEvent.click(await screen.findByRole("menuitem", { name: /Connect as Break glass \(root\)/ }));
+    expect(await screen.findByText(/prod-api-01 or its login is no longer available/)).toBeTruthy();
+    expect(onConnect).toHaveBeenCalledOnce();
+    expect(await screen.findByText(/No hosts match/)).toBeTruthy();
+  });
+
   it("filters by sidebar sources, including nested groups", async () => {
     show(sampleInventory(sampleHosts()));
     await screen.findByText("7 hosts");
@@ -428,9 +451,9 @@ describe("the host list", () => {
 
   it("explains an empty inventory and a failure to load", async () => {
     const { container, unmount } = show(sampleInventory([]));
-    expect(await screen.findByRole("heading", { name: "No hosts yet" })).toBeTruthy();
-    expect(screen.getAllByRole("button", { name: "Add host" })).toHaveLength(2);
-    expect(screen.queryByRole("button", { name: "Import OpenSSH config" })).toBeNull();
+    expect(await screen.findByRole("heading", { name: "Connect to your first host" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Add host" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Import OpenSSH config" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Export OpenSSH" })).toBeNull();
     expect(await violations(container)).toEqual([]);
     unmount();
@@ -439,6 +462,36 @@ describe("the host list", () => {
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("Nothing was changed.");
     expect(alert.textContent).toContain("database is locked");
+  });
+
+  it("reviews a pasted target before saving and opens only the newly saved login", async () => {
+    const api = sampleInventory([]);
+    const save = vi.spyOn(api, "addHost");
+    const onConnect = vi.fn();
+    show(api, "en", onConnect);
+    const user = userEvent.setup();
+    const entry = await screen.findByRole("textbox", { name: "SSH address or command" });
+    await user.click(entry);
+    await user.paste("ssh -p 2222 deploy@first.example\nwhoami");
+    expect(screen.getByText(/Paste a single line/)).toBeTruthy();
+    expect(save).not.toHaveBeenCalled();
+    await user.type(entry, "ssh -p 2222 deploy@first.example");
+    await user.click(screen.getByRole("button", { name: "Review connection" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add host" });
+    expect(within(dialog).getByDisplayValue("first.example")).toBeTruthy();
+    expect(within(dialog).getByDisplayValue("2222")).toBeTruthy();
+    expect(within(dialog).getByDisplayValue("deploy")).toBeTruthy();
+    expect(onConnect).not.toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
+    await user.type(within(dialog).getByLabelText("Password", { selector: 'input[type="password"]' }), "fixture-only");
+    await user.click(within(dialog).getByRole("button", { name: "Save and connect" }));
+    await waitFor(() => expect(onConnect).toHaveBeenCalledOnce());
+    expect(save).toHaveBeenCalledOnce();
+    expect(onConnect).toHaveBeenCalledWith(
+      { kind: "personal", profileId: expect.any(String) },
+      "first.example · deploy",
+      true,
+    );
   });
 });
 
@@ -721,7 +774,7 @@ describe("adding a host", () => {
     expect(add).not.toHaveBeenCalled();
     expect(within(dialog).queryByLabelText("Private key")).toBeNull();
     expect(await violations(dialog)).toEqual([]);
-    await user.click(within(dialog).getByRole("button", { name: "Add host" }));
+    await user.click(within(dialog).getByRole("button", { name: "Save only" }));
     expect(add).toHaveBeenCalledExactlyOnceWith({
       name: null,
       address: "new-key.example",

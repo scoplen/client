@@ -27,6 +27,8 @@ const sample = {
   available: 8,
   bytes: 1024,
   connection: "deploy@fixture.example",
+  login: "deploy",
+  route: "Direct",
   method: "Password",
   origin: "https://personal.example.test",
   skipped: 2,

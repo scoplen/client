@@ -467,7 +467,7 @@ function Screen({
           onStateChange={setFilesState}
         />
       ) : (
-        <HostsHome manage />
+        <HostsHome manage onConnect={() => onSettings("files")} />
       )}
     </Frame>
   );

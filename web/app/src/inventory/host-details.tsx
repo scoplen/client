@@ -22,12 +22,14 @@ import { useLoad } from "./use-load";
 export function HostDetailsPanel({
   id,
   groups,
+  matchingLogins,
   onClose,
   onDelete,
   onConnect,
 }: {
   id: Id;
   groups: GroupSummary[];
+  matchingLogins?: Id[];
   onClose: () => void;
   onDelete: (host: HostDetails) => void;
   onConnect?: (profileId: Id, label: string) => void;
@@ -90,7 +92,7 @@ export function HostDetailsPanel({
           <p className="text-sm text-muted-foreground">{t("host.missing")}</p>
         ) : null}
         {details.state === "ready" && details.data ? (
-          <Body host={details.data} groups={groups} onConnect={onConnect} />
+          <Body host={details.data} groups={groups} matchingLogins={matchingLogins} onConnect={onConnect} />
         ) : null}
       </div>
 
@@ -515,26 +517,29 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 function Body({
   host,
   groups,
+  matchingLogins,
   onConnect,
 }: {
   host: HostDetails;
   groups: GroupSummary[];
+  matchingLogins?: Id[];
   onConnect?: (profileId: Id, label: string) => void;
 }) {
   const { t } = useI18n();
   const tags = Object.entries(host.tags);
   const memberOf = groups.filter((g) => host.groups.includes(g.id));
+  const logins = matchingLogins ? host.logins.filter((login) => matchingLogins.includes(login.id)) : host.logins;
 
   return (
     <>
-      {host.logins.length === 1 ? (
+      {logins.length === 1 ? (
         <Section title={t("host.login")}>
-          <LoginLine login={host.logins[0]!} hostName={host.name} onConnect={onConnect} />
+          <LoginLine login={logins[0]!} hostName={host.name} onConnect={onConnect} />
         </Section>
-      ) : host.logins.length > 1 ? (
+      ) : logins.length > 1 ? (
         <Section title={t("host.logins")}>
           <ul className="m-0 flex list-none flex-col gap-2 p-0">
-            {host.logins.map((login) => (
+            {logins.map((login) => (
               <li key={login.id}>
                 <LoginLine login={login} hostName={host.name} onConnect={onConnect} />
               </li>
