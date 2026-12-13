@@ -5516,7 +5516,7 @@ dependencies = [
 
 [[package]]
 name = "scoplen-client-app"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.3.4",
@@ -5547,7 +5547,7 @@ dependencies = [
 
 [[package]]
 name = "scoplen-client-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -5588,7 +5588,7 @@ dependencies = [
 
 [[package]]
 name = "scoplen-client-platform"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "arboard",
  "base64 0.22.1",
@@ -5650,7 +5650,7 @@ dependencies = [
 
 [[package]]
 name = "scoplen-mosh"
-version = "0.1.0"
+version = "0.1.1"
 
 [[package]]
 name = "scoplen-ssh"
