@@ -42,6 +42,7 @@ mod window_state;
 pub mod workspaces;
 
 use tauri::Manager as _;
+use tauri_plugin_dialog::DialogExt as _;
 use tauri_specta::{Builder, collect_commands, collect_events};
 
 #[derive(Default)]
@@ -327,13 +328,37 @@ pub fn write_bindings(path: &std::path::Path) -> Result<(), specta_typescript::E
 
 /// Starts the application.
 pub fn run() {
+    run_native(false);
+}
+
+fn run_workspace() -> ! {
+    run_native(true);
+    std::process::exit(1);
+}
+
+fn run_native(workspace: bool) {
+    let mut context = tauri::generate_context!();
     let ipc = ipc();
     let smoke = smoke::SmokeTest::from_env();
     let builder = tauri::Builder::default();
     #[cfg(windows)]
-    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, arguments, _| {
-        personal_entry::open_forwarded_setup(app, arguments);
-    }));
+    let builder = if workspace {
+        builder
+    } else {
+        builder.plugin(tauri_plugin_single_instance::init(|app, arguments, _| {
+            personal_entry::open_forwarded_setup(app, arguments);
+        }))
+    };
+    let builder = if workspace {
+        let window = &mut context.config_mut().app.windows[0];
+        window.visible = false;
+        window.focus = false;
+        window.skip_taskbar = true;
+        window.url = tauri::WebviewUrl::App("workspace.html".into());
+        builder.channel_interceptor(cli::workspace::channel)
+    } else {
+        builder
+    };
     builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -344,9 +369,24 @@ pub fn run() {
         .invoke_handler(ipc.invoke_handler())
         .setup(move |app| {
             ipc.mount_events(app);
-            app.state::<smoke::SmokeTest>().arm(app.handle().clone());
+            // Opening two profile catalogs would invalidate the first process's generation.
+            let dir = if let Some(path) = std::env::var_os("SPL_DATA_DIR") {
+                std::path::PathBuf::from(path)
+            } else { app.path().app_data_dir()? };
+            std::fs::create_dir_all(&dir)?;
+            let lock = std::fs::File::options().create(true).read(true).write(true).truncate(false).open(dir.join(".workspace.lock"))?;
+            if lock.try_lock().is_err() {
+                if workspace {
+                    eprintln!("The workspace is open. Close the desktop or other workspace session before retrying.");
+                    std::process::exit(1);
+                }
+                app.dialog().message("Another Scoplen workspace session is using this data folder. Close it before continuing.").blocking_show();
+                std::process::exit(1);
+            }
+            app.manage(lock);
+            if !workspace {app.state::<smoke::SmokeTest>().arm(app.handle().clone());}
             let local = local_data::LocalDataState::start(app.handle());
-            if let (Some(store), Some(window)) =
+            if !workspace && let (Some(store), Some(window)) =
                 (local.store(), window_state::main_window(app.handle()))
             {
                 window_state::restore(&window, &store);
@@ -374,6 +414,10 @@ pub fn run() {
             app.manage(std::sync::Arc::new(
                 scoplen_client_core::personal_inventory::PersonalInventorySettings::default(),
             ));
+            if workspace {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || cli::workspace::serve(handle));
+            }
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -390,7 +434,7 @@ pub fn run() {
                 }
             }
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("the application failed to start")
         .run(|app, event| {
             #[cfg(target_os = "macos")]

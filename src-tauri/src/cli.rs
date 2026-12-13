@@ -23,6 +23,7 @@ use crate::generated_open_ssh::GeneratedOpenSshState;
 
 #[cfg(any(windows, target_os = "macos"))]
 mod connect;
+pub(crate) mod workspace;
 
 const IDENTIFIER: &str = "com.scoplen.client";
 const HELP: &str = "Scoplen CLI (sssh)
@@ -30,6 +31,10 @@ const HELP: &str = "Scoplen CLI (sssh)
 Usage:
   sssh                           Choose a saved Login in a terminal
   sssh host list [options]
+  sssh workspace list
+  sssh workspace describe <operation>
+  sssh workspace run <operation>   Supply a JSON object over stdin
+  sssh workspace shell             Persistent native session over JSON lines
   sssh [connect] [options] [-p port] [user@]host [command ...]
   sssh -- host [command ...]      Use a name that matches a subcommand
   sssh config generate --list-profiles [--catalog-passphrase-file <path>]
@@ -119,7 +124,11 @@ pub fn run() -> ExitCode {
     }
 }
 
-fn dispatch(args: VecDeque<OsString>) -> Result<u8, Failure> {
+fn dispatch(mut args: VecDeque<OsString>) -> Result<u8, Failure> {
+    if args.front().is_some_and(|word| word == "workspace") {
+        args.pop_front();
+        return workspace::dispatch(args);
+    }
     let stdin = io::stdin();
     let stdout = io::stdout();
     let terminal = stdin.is_terminal() && stdout.is_terminal();
