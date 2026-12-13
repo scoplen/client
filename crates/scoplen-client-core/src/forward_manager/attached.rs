@@ -43,15 +43,16 @@ impl AttachedForwardSelection {
     pub(crate) fn capture(store: &Store, login: &PreparationContext) -> Result<Self, ForwardIssue> {
         let profile =
             Uuid::parse_str(&login.profile_id).map_err(|_| ForwardIssue::InvalidConfiguration)?;
+        let vault = store
+            .personal_record()
+            .map_err(|_| ForwardIssue::Unavailable)?
+            .map(|record| record.personal_vault_id);
+        inventory_owner(store, profile, vault)?;
         let saved = Repository::<AccessProfile>::new(store)
             .get(profile)
             .map_err(|_| ForwardIssue::Unavailable)?
             .ok_or(ForwardIssue::NotFound)?;
-        Ok(Self {
-            login: login.clone(),
-            ids: saved.forwards,
-            vault: store.object_vault(profile).map_err(|_| ForwardIssue::Unavailable)?,
-        })
+        Ok(Self { login: login.clone(), ids: saved.forwards, vault })
     }
 }
 
@@ -189,10 +190,7 @@ impl ForwardManager {
         for id in selection.ids {
             let mut entry = Entry { id, name: None, run: None, issue: None };
             let configured = (|| {
-                if store.object_vault(id).map_err(|_| ForwardIssue::Unavailable)? != selection.vault
-                {
-                    return Err(ForwardIssue::NotFound);
-                }
+                inventory_owner(store, id, selection.vault)?;
                 let forward = Repository::<Forward>::new(store)
                     .get(id)
                     .map_err(|_| ForwardIssue::InvalidConfiguration)?

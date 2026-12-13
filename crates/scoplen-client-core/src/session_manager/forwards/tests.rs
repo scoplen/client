@@ -9,6 +9,7 @@ use crate::{
         AccessProfile, AccessProfileChange, Edit, Forward, ForwardChange, ForwardKind, Repository,
     },
 };
+use scoplen_crypto::SecretVec;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
@@ -45,6 +46,76 @@ fn definition(store: &Store, kind: ForwardKind, port: u16, target: &str) -> Uuid
         .unwrap()
         .meta
         .id
+}
+
+#[tokio::test]
+async fn personal_login_attaches_device_local_tunnel_and_rejects_a_foreign_definition() {
+    let peer = Peer::with_authentication(Authentication::Forwarding).await;
+    let (directory, store) = store();
+    let identity =
+        crate::personal_server::tests::fixture_profile(&store, "https://personal.example", true);
+    let access = SecretVec::new(b"disposable-attached-tunnel-access".to_vec());
+    store.save_personal_tokens(access.as_bytes(), b"disposable-refresh", 1000, 2000).unwrap();
+    let identity_record = store.personal_record().unwrap().unwrap();
+    assert!(
+        store.save_personal_sync(&identity_record, &access, None, &identity.snapshot, 100).unwrap()
+    );
+    let host = Inventory::new(store.clone())
+        .add_personal_host(
+            NewHost {
+                name: Some("Personal attached peer".into()),
+                address: "127.0.0.1".into(),
+                port: Some(peer.port),
+                username: "trust-fixture".into(),
+                sign_in: SignIn::Password { password: "disposable-trust-password".into() },
+            },
+            identity_record.personal_vault_id,
+        )
+        .unwrap();
+    let profile = Uuid::parse_str(&host.logins[0].id).unwrap();
+    let port = unused_port().await;
+    let local = definition(&store, ForwardKind::Local, port, "target.example");
+    let foreign = definition(&store, ForwardKind::Local, unused_port().await, "target.example");
+    Repository::<AccessProfile>::new(&store)
+        .update(
+            profile,
+            AccessProfileChange {
+                forwards: [(local, true), (foreign, true)].into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let conn = rusqlite::Connection::open(directory.path().join("attached.db")).unwrap();
+    conn.pragma_update(None, "key", format!("x'{}'", "25".repeat(32))).unwrap();
+    assert_eq!(
+        conn.execute(
+            "UPDATE objects SET vault=?1 WHERE id=?2",
+            rusqlite::params![Uuid::now_v7().as_bytes().as_slice(), foreign.as_bytes().as_slice()],
+        )
+        .unwrap(),
+        1
+    );
+
+    let manager = SessionManager::default();
+    let (task, mut events, _output) = connect(&manager, store.clone(), profile.to_string());
+    let transport = ready(&mut events).await;
+    let results = entries(&manager, &store, &transport, |entries| {
+        entries.len() == 2
+            && entries.iter().all(|entry| {
+                entry.run.as_ref().is_none_or(|run| run.phase != ForwardPhase::Preparing)
+            })
+    })
+    .await;
+    let attached = results.iter().find(|entry| entry.forward_id == local.to_string()).unwrap();
+    assert_eq!(attached.run.as_ref().unwrap().phase, ForwardPhase::Listening);
+    assert_eq!(store.object_vault(local).unwrap(), None);
+    let rejected = results.iter().find(|entry| entry.forward_id == foreign.to_string()).unwrap();
+    assert_eq!(rejected.issue, Some(ForwardIssue::NotFound));
+    assert!(rejected.name.is_none() && rejected.run.is_none());
+    tokio::time::timeout(Duration::from_secs(15), exchange(port, false)).await.unwrap();
+    assert_eq!(peer.authentications.load(Ordering::SeqCst), 1);
+    manager.close_all().unwrap();
+    tokio::time::timeout(Duration::from_secs(10), task).await.unwrap().unwrap().unwrap();
 }
 
 type Connected = (
