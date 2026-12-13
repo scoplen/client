@@ -9,6 +9,8 @@ use crate::{
 use super::*;
 
 mod browser_team_ssh;
+#[cfg(windows)]
+mod desktop_qa;
 mod host_access_request_ssh;
 mod host_grant_ssh;
 mod isolation;
