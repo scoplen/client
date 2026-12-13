@@ -150,6 +150,40 @@ A remote command runs once, forwards standard input and streams standard
 output and error separately. It returns the remote exit status. A connection failure or unknown result
 returns 255. Check remote state before retrying.
 
+### Use the desktop operations from a terminal
+
+`sssh workspace list` discovers the native commands and events compiled into
+this installation. Inspect the operation and its argument types before use.
+
+```sh
+sssh workspace describe inventory_hosts
+sssh workspace run app_info
+sssh workspace shell
+```
+
+Close the desktop before opening its data folder with `workspace run` or
+`workspace shell`. These operations run the native desktop engine in a
+hidden window, require the desktop runtime and may open a system file picker
+or confirmation dialog. The ordinary `sssh host list` and connection commands
+remain available independently. Use `run` with one JSON object on standard
+input. Use the persistent shell for profile selection, reviews, device setup,
+SSH, file transfers and tunnels. Pipe one request per line, for example
+
+```jsonl
+{"id":1,"op":"account_profiles_snapshot"}
+{"id":2,"op":"inventory_hosts","args":{"source":{"kind":"all"},"query":""}}
+{"id":3,"op":"subscribe","args":{"events":["store-changed"]}}
+```
+
+Use positive request IDs, match each reply by ID and keep the pipe open
+until pending requests complete. A request can include `generation` to reject
+a stale profile or `background:true` to keep reading while it runs.
+`session_connect` streams channel messages using its request ID. Provide
+secrets through a protected pipe, never as command-line arguments or in
+shell history. Treat output as private. Use `review_local_sync` and inspect
+the destination before calling `apply_local_sync`. Supply the exact selected
+IDs and separate `secretIds` and `trustIds` arrays, even when empty.
+
 ### Generate or export an OpenSSH configuration
 
 These commands work without opening the desktop.
@@ -885,6 +919,27 @@ device pairing have been retired. An unfinished old setup is preserved as retain
 
 #### Hosted Personal sync
 
+1. Choose **Local → Enable Sync** or **Settings → Account → Continue with airily.io**.
+   Sign in or register in your system browser. Private Alpha requires an invitation.
+   Compare the eight characters with the ones on this computer. Cancel on a mismatch.
+2. Select an existing workspace or review the Space, region and USD 0.00
+   price before enabling free sync. There is one free Personal Shared
+   allocation per user across Spaces. Reuse it for all your computers.
+3. Back in Scoplen, review the server and device. For a new workspace,
+   choose your Scoplen username and password, save the recovery key offline
+   and confirm custody. Existing users enter their Scoplen credentials and
+   choose **Sign in and trust this device**. Finish active transfers, sessions
+   and tunnels before opening the account.
+4. Review any existing Local items. Check dependencies and host fingerprints,
+   authorize selected encrypted secrets or keep the data local. You can
+   return to **Settings → Account → Sync data from Local…** later. Only the
+   account copy syncs. Offline changes wait for the server.
+5. Repeat the browser connection on the second computer and sign in to the
+   same workspace. Check that a saved host appears and that renaming it
+   updates the first computer after it reconnects.
+
+#### Manual setup and server URL fallback
+
 1. In Local, open **Settings → Account**. Everyone signs in here, including
    team members. To start a hosted workspace, choose **Create on airily.io**.
 2. Sign in to airily.io or register with a valid invitation during Private Alpha.
@@ -911,7 +966,7 @@ Keep the file private until registration is confirmed. For a pending operation, 
 original file or **Replace setup file…** when Submit or Retry is available. **Confirm
 original result** uses the original native keys and can run without the file.
 
-The browser entry opens <https://on.airily.io/scoplen/create-instance> by default.
+The manual creation entry opens <https://on.airily.io/scoplen/create-instance> by default.
 Set `SCOPLEN_HOSTED_PERSONAL_URL` at build time to change it or set it to an empty
 string to hide the entry. Other destinations have a neutral label.
 Provide an absolute HTTPS URL with a host and optional path. Leave credentials, query, and

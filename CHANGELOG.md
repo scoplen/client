@@ -4,6 +4,13 @@ All notable changes to the Scoplen desktop client are recorded here.
 
 ## Unreleased
 
+- Enable Sync from Local. Confirm the browser request on airily.io and
+  connect another computer without copying the server address.
+- Copy selected Local data into an account without a temporary archive.
+  Review host fingerprints and shared credentials separately.
+- Discover native operations with `sssh workspace list` and run them
+  individually or through a persistent JSON Lines session.
+
 - Sign in through one Account page and create a hosted Personal instance on
   airily.io from the same page.
 - Check for signed desktop and CLI updates in Settings. Opt in to background

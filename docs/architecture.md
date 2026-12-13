@@ -343,6 +343,29 @@ snapshot, including the current profile binding and friendly alias resolution.
 and writes a standalone directory with the same scoped writer. It requires a
 compatible Login, leaves the wrapper untouched and never switches the desktop.
 
+### Native workspace commands
+
+`sssh workspace` uses the same Specta registry as Tauri. A local, hidden
+window dispatches application commands with a captured profile generation.
+There is no listener, arbitrary plugin invocation or caller-supplied IPC
+header. The desktop and a persistent CLI engine take an exclusive data
+directory lock before starting the profile catalog. Discovery needs no lock.
+
+### Hosted setup and local data
+
+Only an explicit action in the official build starts browser setup. Rust
+registers a fresh verifier at the fixed HTTPS exchange endpoint. The browser
+receives only its SHA-256 challenge and locale. After browser confirmation
+the initiating profile polls for a server origin or a D-182 registration
+grant. The existing setup parser validates the original bytes in memory.
+Registration, recovery key custody and device admission remain native.
+Failure or cancellation never triggers automatic registration replay.
+
+Local copy reviews are single-use, expiring and bound to the active
+destination. Rust checks both encrypted stores again, remaps references,
+requires separate secret and SSH trust selections and commits the copies,
+source receipts and initial sync queue atomically. Local remains independent.
+
 ## Desktop updates
 
 The native Tauri adapter owns the desktop update channel. The WebView can

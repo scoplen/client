@@ -367,6 +367,19 @@ user action for the displayed version. Active work leaves the package ready.
 
 ## Account
 
+**Local → Enable Sync** starts the same request as **Continue with airily.io**.
+The native client shows a short comparison code while the person signs in
+and confirms the destination in the browser. Only the approved server URL,
+grant expiry and suggested fields appear in the form. The hosted sign-in
+button explicitly authorizes trust on this device. Active sessions, transfers
+and tunnels postpone profile installation. The manual entry stays available.
+
+On opening a newly installed account, offer a copy of eligible Local data.
+Show counts, destination and exclusions. Dependency selection invalidates
+prior secret consent. Host trust is opt-in for each fingerprint. A completed
+copy means the encrypted local commit succeeded. Only the sync engine can
+confirm remote delivery. Keep the copy action available under Account.
+
 Settings → Account reads saved public status without network access.
 Local opens the same sign-in form for individuals and team members. The
 official browser action offers one free Personal Shared instance per airily.io
