@@ -6,8 +6,8 @@ Console terminal and recording playback integration. Callers own the binary sour
 sink and transport. Tauri, IPC, client storage and network authentication stay
 in the calling application.
 
-The package now provides the first terminal experience slice: xterm.js core
-emulation with bounded output retention and scrollback, search, copy and paste,
+The package uses xterm.js with WebGL2 or DOM rendering, bounded output
+retention and scrollback, search, copy and paste,
 profiles, Unicode 15 character widths, rendered-state serialization, accessible
 fallback rendering, explicitly confirmed broadcast input, and a DOM-free IME
 composition bridge. `TerminalWorkspace` provides tabs and split-pane layout state
@@ -227,19 +227,24 @@ tables. The full-codepoint regression uses an independent dense width reference
 derived from those inputs with Python `csv` and `bytearray`; integration tests
 consume the built public package through its binary source/sink and snapshot API.
 
+## Renderers
+
+The element uses xterm's WebGL2 renderer when the browser can allocate a
+context. If WebGL2 is unavailable or xterm reports an unrecovered context
+loss, the same terminal switches to DOM rendering. Its connection, screen,
+scrollback and input remain active. Both renderers use the same Unicode 15
+width provider and xterm accessibility tree.
+
+If xterm itself cannot initialize, the element keeps the bounded text preview,
+reports a `renderer` error, and remains keyboard and screen-reader addressable.
+
 ## Current boundaries
 
 The following are deliberately not claimed by this slice:
 
-- WebGL renderer;
 - SIXEL and iTerm2 image protocols;
 - IME behavior verified on every desktop platform;
 - the complete `vttest` and `esctest` suites.
-
-The xterm.js core can render an accessible DOM surface with screen-reader mode
-enabled. If a host cannot initialize the renderer, the element keeps the
-bounded text preview, reports a `renderer` error, and remains keyboard and
-screen-reader addressable.
 
 ## Serialization
 

@@ -13,7 +13,7 @@ state, stores credentials, or performs cryptography.
 caller source (Uint8Array)
         │
         ▼
-ScoplenTerminalElement ── xterm.js core + SearchAddon ── DOM renderer
+ScoplenTerminalElement ── xterm.js core + SearchAddon ── WebGL2 or DOM
         │                         │
         │                         └─ bounded xterm scrollback/profile
         │
@@ -67,6 +67,13 @@ CSS properties from numeric cell data and a fixed palette. No snapshot text is
 parsed as HTML, CSS, a URL or an input command. The desktop Recent view owns
 the scroll container and drops stale results when the dialog or row closes.
 
+The WebGL2 addon loads after xterm opens. Failed allocation or unrecovered
+context loss disposes the addon, returning to xterm's DOM renderer without
+replacing the terminal. In DOM mode a row observer adjusts the widths of spans
+containing soft hyphens or zero-width joiners after content and selection
+redraws. The observer uses xterm 6's row and span structure. Recheck it on
+xterm upgrades along with WebGL context loss, grid fitting and screen readers.
+
 If xterm.js cannot initialize, the element switches to a `pre` text fallback,
 emits a `renderer` error, and keeps the same binary source/sink and accessibility
 surface. This fallback is for host capability failures; it is not a terminal
@@ -104,7 +111,7 @@ emulator and does not claim full-screen program compatibility.
 
 ## Capability boundaries
 
-WebGL, inline image protocols and cross-platform IME verification remain open.
+Inline image protocols and cross-platform IME verification remain open.
 The live `vttest` gate covers VT100 Device Status Reports, all six screens
 of the cursor-movement menu with 80- and 132-column modes, and the custom
 tab-stop page of the screen-features menu. At both widths, the VT102 menu

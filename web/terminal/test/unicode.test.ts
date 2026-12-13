@@ -96,6 +96,30 @@ describe("Unicode 15 widths", () => {
     expect(errors).toEqual([]);
   });
 
+  it("keeps the xterm grid and Unicode widths when WebGL2 context creation fails", async () => {
+    vi.stubGlobal("WebGL2RenderingContext", vi.fn());
+    const contexts = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    try {
+      const { element, replies, errors } = await terminal();
+      const text = "\u00ad\x1b[32mX\x1b[0m\r\n\u{1f469}\u200d\x1b[35m\u{1f4bb}\x1b[32mX\x1b[6n";
+      element.source = { subscribe: (emit) => emit(new TextEncoder().encode(text)) };
+      await element.serialize();
+      expect(contexts.mock.calls.some(([kind]) => kind === "webgl2")).toBe(true);
+      await vi.waitFor(() => expect(replies).toEqual(["\x1b[2;6R"]));
+      const rows = element.shadowRoot?.querySelector(".xterm-rows");
+      await vi.waitFor(() => expect(rows?.textContent).toContain("\u00adX"));
+      element.clipboard = { writeText: async () => undefined };
+      expect(await element.copyAll()).toBe(true);
+      const widths = Array.from(rows!.querySelectorAll("span"))
+        .filter((span) => /[\u00ad\u200d]/u.test(span.textContent))
+        .map((span) => span.style.width);
+      expect(widths).toEqual(["10%", "20%"]);
+      expect(errors).toEqual([]);
+    } finally {
+      contexts.mockRestore();
+    }
+  });
+
   it("wraps a wide cell with one column left and restores its exact rendered state", async () => {
     const { element, replies } = await terminal();
     element.source = { subscribe: (emit) => emit(new TextEncoder().encode("123456789\u{1fae8}X\x1b[6n")) };

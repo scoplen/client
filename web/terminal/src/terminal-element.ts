@@ -24,6 +24,7 @@ import {
 import { TerminalImeCompositionBridge } from "./ime";
 import { Unicode15Provider } from "./unicode15";
 import { installCursorReports } from "./cursor-reports";
+import { installRenderer } from "./renderer";
 import { DEFAULT_MAX_OUTPUT_BYTES, validateSnapshot } from "./snapshot";
 
 export const TERMINAL_TAG_NAME = "scoplen-terminal";
@@ -641,7 +642,8 @@ export class ScoplenTerminalElement extends HTMLElementBase {
     }
     try {
       const terminal = new XtermTerminal(this.xtermOptions());
-      terminal.unicode.register(new Unicode15Provider());
+      const unicode = new Unicode15Provider();
+      terminal.unicode.register(unicode);
       terminal.unicode.activeVersion = "15";
       terminal.open(this.terminalHost);
       this.terminal = terminal;
@@ -655,6 +657,7 @@ export class ScoplenTerminalElement extends HTMLElementBase {
       terminal.loadAddon(this.serializeAddon);
       terminal.options.disableStdin = this._readOnly;
       this.terminalDisposables = [
+        installRenderer(terminal, unicode),
         terminal.parser.registerCsiHandler({ prefix: "?", final: "h" }, (params) => {
           if (params.includes(3))
             terminal.options.windowOptions = { ...terminal.options.windowOptions, setWinLines: true };
