@@ -231,15 +231,14 @@ async fn actual_cli_selects_two_installed_personal_profiles_and_local_without_mu
     let paths = Arc::new(StdMutex::new(BTreeSet::new()));
     let _native_slots = NativeSlots(paths.clone());
     #[cfg(target_os = "macos")]
-    let fixture_helper = binary.clone();
+    let fixture =
+        scoplen_client_platform::keystore::LoginKeychainTestFixture::new(directory.path(), &binary)
+            .unwrap();
     let keys: ExportSlots = Arc::new(move |path| {
         paths.lock().unwrap().insert(path.to_path_buf());
         #[cfg(target_os = "macos")]
         {
-            Some(scoplen_client_platform::keystore::login_keychain_test_fixture(
-                path,
-                &fixture_helper,
-            ))
+            Some(fixture.slot(path))
         }
         #[cfg(windows)]
         {

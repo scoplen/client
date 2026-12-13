@@ -15,6 +15,17 @@ const source = readFileSync(new URL("./check-packaged-cli.mjs", import.meta.url)
 const cases = [
   { name: "cleans successful output" },
   {
+    name: "separates temporary Keychain setup failures from helper refusals",
+    phase: "fixture",
+    fixtureError: [
+      "packaged-helper: step=prepare-keychain",
+      "packaged-helper: error=keychain-fixture-failed",
+      "Private fixture detail",
+    ].join("\n"),
+    step: "prepare-keychain",
+    category: "keychain-fixture-failed",
+  },
+  {
     name: "reports native keychain interaction separately from a missing key or helper timeout",
     helperError:
       "private system detail\nThe system keychain requires user interaction. Unlock it or authorize this helper in an interactive session.\n",

@@ -46,8 +46,12 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       - name: Test
+        env:
+          SCOPLEN_MACOS_TEST_KEYCHAIN: isolated
         run: cargo test --workspace --all-targets --no-fail-fast
       - name: Verify Local and two installed Personal profiles through spl
+        env:
+          SCOPLEN_MACOS_TEST_KEYCHAIN: isolated
         shell: pwsh
         run: ./scripts/test-cli-profile-process.ps1
 
@@ -198,6 +202,8 @@ jobs:
         id: bundle
         run: ${{ matrix.build }}
       - name: Verify the packaged console helper independently
+        env:
+          SCOPLEN_MACOS_TEST_KEYCHAIN: isolated
         run: node scripts/check-packaged-cli.mjs
       - name: Verify first launch, restart, and helper from the Windows installer
         if: runner.os == 'Windows'

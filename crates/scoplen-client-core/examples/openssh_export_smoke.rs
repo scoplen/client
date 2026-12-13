@@ -105,8 +105,11 @@ async fn run(args: &[String]) -> Result<()> {
 fn fixture_local_data(directory: &Path, helper: &Path) -> Result<LocalData> {
     fixture_step("create-directory", || Ok(fs::create_dir_all(directory)?))?;
     #[cfg(target_os = "macos")]
-    let slot =
-        Some(scoplen_client_platform::keystore::login_keychain_test_fixture(directory, helper));
+    let slot = Some(fixture_step("prepare-keychain", || {
+        let fixture =
+            scoplen_client_platform::keystore::LoginKeychainTestFixture::new(directory, helper)?;
+        Ok(fixture.slot(directory))
+    })?);
     #[cfg(not(target_os = "macos"))]
     let slot = {
         let _ = helper;
@@ -144,6 +147,8 @@ fn fixture_step<T>(step: &'static str, operation: impl FnOnce() -> Result<T>) ->
                 LocalDataError::InvalidState => "local-data-invalid-state",
                 LocalDataError::Failed { .. } => "local-data-failed",
             }
+        } else if error.is::<scoplen_client_platform::keystore::KeystoreError>() {
+            "keychain-fixture-failed"
         } else if let Some(error) = error.downcast_ref::<io::Error>() {
             match error.kind() {
                 io::ErrorKind::NotFound => "io-not-found",

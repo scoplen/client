@@ -74,11 +74,11 @@ function run(executable, args, label, options = {}) {
   for (const line of (result.stderr ?? "").split(/\r?\n/)) {
     const phaseMarker = /^packaged-helper: phase=(fixture|helper|openssh|recheck|cleanup)$/.exec(line);
     const stepMarker =
-      /^packaged-helper: step=(create-directory|local-data-start|local-data-status|passphrase-set|passphrase-create|passphrase-write|inventory-open|inventory-preview|resolve-directory|spawn-helper|wait-for-helper|check-helper-output)$/.exec(
+      /^packaged-helper: step=(create-directory|prepare-keychain|local-data-start|local-data-status|passphrase-set|passphrase-create|passphrase-write|inventory-open|inventory-preview|resolve-directory|spawn-helper|wait-for-helper|check-helper-output)$/.exec(
         line,
       );
     const categoryMarker =
-      /^packaged-helper: error=(io-not-found|io-permission-denied|io-other|local-data-wrong-passphrase|local-data-empty-passphrase|local-data-passphrase-required|local-data-invalid-state|local-data-failed|unexpected)$/.exec(
+      /^packaged-helper: error=(io-not-found|io-permission-denied|io-other|keychain-fixture-failed|local-data-wrong-passphrase|local-data-empty-passphrase|local-data-passphrase-required|local-data-invalid-state|local-data-failed|unexpected)$/.exec(
         line,
       );
     if (phaseMarker) {

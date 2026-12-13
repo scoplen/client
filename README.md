@@ -158,7 +158,11 @@ on Windows or macOS. Two local TLS reference peers install independent Personal 
 The built `spl` then lists, reviews, generates and exports configurations for those profiles and
 Local, using each profile's exact passphrase and the same SQLCipher files held open by the
 desktop owner. The test verifies isolation, passphrase refusal and continued desktop use.
-The macOS fixture authorizes the exact helper on its three disposable login Keychain slots.
+The macOS fixture authorizes the exact helper on three disposable Keychain slots.
+For ad hoc binaries, CI sets `SCOPLEN_MACOS_TEST_KEYCHAIN=isolated`. Each fixture
+temporarily adds its own file Keychain to the search list and limits the partitions
+to the writer and helper code hashes. A differently signed copy must still fail.
+Leave the variable unset when checking a signed installation with the login Keychain.
 The Rust CI job runs the test on each platform. The package check below uses the release bundle.
 After `pnpm tauri build --bundles app` on macOS or `pnpm tauri build --bundles nsis` on
 Windows, `node scripts/check-packaged-cli.mjs` exercises help/version/empty generation and

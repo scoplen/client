@@ -5,10 +5,15 @@ use std::{
     os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
     ptr::{null, null_mut},
+    sync::Arc,
 };
 use zeroize::Zeroizing;
 
 use super::{ITEM_NOT_FOUND, Keychain, Keystore, KeystoreError, NAME, SERVICE};
+
+#[path = "macos_fixture_partition.rs"]
+mod partition;
+use partition::IsolatedKeychain;
 
 type Resource = *const c_void;
 
@@ -139,12 +144,42 @@ fn fixture_access(helper: &Path) -> Result<OwnedResource, KeystoreError> {
     })
 }
 
-struct LoginKeychainFixture {
-    item: Keychain,
+/// A test writer and its approved helper. Only the isolated ad hoc test mode
+/// provisions a separate file Keychain and its code-signature partitions.
+#[derive(Clone)]
+pub struct LoginKeychainTestFixture {
     helper: PathBuf,
+    isolated: Option<Arc<IsolatedKeychain>>,
 }
 
-impl Keystore for LoginKeychainFixture {
+impl LoginKeychainTestFixture {
+    /// Prepare one fixture for a temporary Local store and any Personal profiles it owns.
+    ///
+    /// # Errors
+    /// Fails closed if the requested test Keychain cannot be prepared.
+    pub fn new(root: &Path, helper: &Path) -> Result<Self, KeystoreError> {
+        let isolated = match std::env::var_os("SCOPLEN_MACOS_TEST_KEYCHAIN") {
+            None => None,
+            Some(mode) if mode == "isolated" => {
+                Some(Arc::new(IsolatedKeychain::new(root, helper)?))
+            }
+            Some(_) => return Err(error("invalid test Keychain mode")),
+        };
+        Ok(Self { helper: helper.into(), isolated })
+    }
+
+    /// Both processes reopen this slot through the ordinary platform keystore.
+    pub fn slot(&self, data_dir: &Path) -> Box<dyn Keystore> {
+        Box::new(FixtureSlot { item: Keychain::for_data_dir(data_dir), fixture: self.clone() })
+    }
+}
+
+struct FixtureSlot {
+    item: Keychain,
+    fixture: LoginKeychainTestFixture,
+}
+
+impl Keystore for FixtureSlot {
     fn name(&self) -> &'static str {
         self.item.name()
     }
@@ -154,10 +189,16 @@ impl Keystore for LoginKeychainFixture {
     }
 
     fn store(&self, secret: &[u8]) -> Result<(), KeystoreError> {
-        let keychain = OwnedResource::receive(|output| {
-            // SAFETY: `output` points to storage for a retained default Keychain reference.
-            unsafe { SecKeychainCopyDefault(output) }
-        })?;
+        let default;
+        let keychain = if let Some(isolated) = &self.fixture.isolated {
+            isolated.handle()
+        } else {
+            default = OwnedResource::receive(|output| {
+                // SAFETY: `output` points to storage for a retained default Keychain reference.
+                unsafe { SecKeychainCopyDefault(output) }
+            })?;
+            default.0
+        };
         let service_length =
             u32::try_from(SERVICE.len()).map_err(|_| error("invalid fixture service"))?;
         let account = &self.item.account;
@@ -169,7 +210,7 @@ impl Keystore for LoginKeychainFixture {
         // request the retained item without reading or copying its data.
         let found = unsafe {
             SecKeychainFindGenericPassword(
-                keychain.0,
+                keychain,
                 service_length,
                 SERVICE.as_ptr().cast(),
                 account_length,
@@ -194,7 +235,7 @@ impl Keystore for LoginKeychainFixture {
             });
         }
 
-        let access = fixture_access(&self.helper)?;
+        let access = fixture_access(&self.fixture.helper)?;
         let mut attributes = [
             KeychainAttribute {
                 tag: u32::from_be_bytes(*b"svce"),
@@ -217,20 +258,18 @@ impl Keystore for LoginKeychainFixture {
                 &mut attribute_list,
                 length,
                 secret.as_ptr().cast(),
-                keychain.0,
+                keychain,
                 access.0,
                 null_mut(),
             )
-        })
+        })?;
+        if let Some(isolated) = &self.fixture.isolated {
+            isolated.authorize(account)?;
+        }
+        Ok(())
     }
 
     fn delete(&self) -> Result<(), KeystoreError> {
         self.item.delete()
     }
-}
-
-/// Writes a disposable store's login-Keychain item with the fixture writer and exact helper
-/// trusted at creation. Both executables reopen it through the ordinary platform keystore.
-pub fn login_keychain_test_fixture(data_dir: &Path, helper: &Path) -> Box<dyn Keystore> {
-    Box::new(LoginKeychainFixture { item: Keychain::for_data_dir(data_dir), helper: helper.into() })
 }

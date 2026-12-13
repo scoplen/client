@@ -25,10 +25,14 @@ impl Fixture {
     fn new() -> Self {
         let directory = tempfile::tempdir().unwrap();
         #[cfg(target_os = "macos")]
-        let slot = Some(scoplen_client_platform::keystore::login_keychain_test_fixture(
-            directory.path(),
-            Path::new(env!("CARGO_BIN_EXE_spl")),
-        ));
+        let slot = Some(
+            scoplen_client_platform::keystore::LoginKeychainTestFixture::new(
+                directory.path(),
+                Path::new(env!("CARGO_BIN_EXE_spl")),
+            )
+            .unwrap()
+            .slot(directory.path()),
+        );
         #[cfg(windows)]
         let slot = local_key_store(directory.path());
         let data = Arc::new(LocalData::start(directory.path(), slot).unwrap());
@@ -409,6 +413,10 @@ fn a_differently_signed_helper_cannot_export_a_fresh_desktop_store() {
     assert!(refusals.iter().any(|error| reason == error.to_string()));
     assert!(!message.contains("private-fixture.example"));
     assert!(!message.contains("fixture-only-secret"));
+    assert!(!directory.join("openssh").exists());
+    let approved = run(directory, &["config", "generate", "--profile", "local", "--dry-run"]);
+    assert!(approved.status.success(), "the authorized helper must read this exact slot");
+    assert!(text(&approved).contains("Compatible Logins (1)"));
     assert!(!directory.join("openssh").exists());
     let after = slot.load().unwrap().expect("the writer can still read the native key");
     assert!(after.as_slice() == original.as_slice(), "the test-owned slot changed");
