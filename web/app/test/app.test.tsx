@@ -224,6 +224,24 @@ describe("unreadable local data", () => {
 });
 
 describe("settings", () => {
+  it("labels the theme previews and keeps settings tabs keyboard accessible", async () => {
+    core({ state: "open", protection: "keystore" });
+    render(<App />);
+    await userEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    const paper = screen.getByRole("radio", { name: "Paper" });
+    expect(paper.getAttribute("aria-description")).toBe("Warm paper and deep teal.");
+    expect(screen.queryByText("Warm paper and deep teal.")).toBeNull();
+    const appearance = screen.getByRole("tab", { name: "Appearance" });
+    appearance.focus();
+    await userEvent.keyboard("{ArrowRight}");
+    const terminal = screen.getByRole("tab", { name: "Terminal" });
+    expect(document.activeElement).toBe(terminal);
+    expect(terminal.title).toBe("Terminal");
+    expect(terminal.getAttribute("aria-selected")).toBe("true");
+    await userEvent.keyboard("{Home}");
+    expect(document.activeElement).toBe(appearance);
+  });
+
   it("offers OpenSSH import on an empty Hosts screen and keeps export in Data settings", async () => {
     core({ state: "open", protection: "keystore" });
     render(<App />);

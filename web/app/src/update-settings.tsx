@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { Download, RefreshCw } from "lucide-react";
 import { Button } from "@scoplen/ui";
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "./i18n";
@@ -70,7 +71,7 @@ export function UpdateSettings() {
         {t("updates.version", { version: status.currentVersion })}
       </h2>
       <div role="status" className="mt-2 text-sm text-muted-foreground">
-        {!unavailable && (!issue || nextVersion) ? (
+        {phase !== "idle" && !unavailable && (!issue || nextVersion) ? (
           <p>{t(`updates.phase.${phase}`, { version: nextVersion ?? "" })}</p>
         ) : null}
         {issue ? (
@@ -88,11 +89,23 @@ export function UpdateSettings() {
               </Button>
             ) : null}
             {nextVersion && phase === "available" && issue !== "invalid" ? (
-              <Button disabled={busy} onClick={() => void perform({ kind: "download", version: nextVersion })}>
+              <Button
+                className="gap-1.5"
+                disabled={busy}
+                onClick={() => void perform({ kind: "download", version: nextVersion })}
+              >
+                <Download aria-hidden="true" className="size-4" />
                 {t("updates.download")}
               </Button>
             ) : null}
-            <Button variant="secondary" disabled={busy} onClick={() => void perform({ kind: "check" })}>
+            <Button
+              className="gap-1.5"
+              variant="secondary"
+              title={t("updates.phase.idle")}
+              disabled={busy}
+              onClick={() => void perform({ kind: "check" })}
+            >
+              <RefreshCw aria-hidden="true" className="size-4" />
               {t("updates.check")}
             </Button>
           </div>

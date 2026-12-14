@@ -9,6 +9,7 @@ import {
   type SchemeChoice,
   type ThemeId,
 } from "@scoplen/ui";
+import { Check, Database, Palette, RefreshCw, SquareTerminal, UserRound } from "lucide-react";
 import { useState } from "react";
 import { useI18n } from "./i18n";
 import { languageChoices, useLanguage, type LanguageChoice } from "./language";
@@ -22,6 +23,13 @@ import { UpdateSettings } from "./update-settings";
 
 export type SettingsSection = "appearance" | "terminal" | "data" | "updates" | "personal";
 const sections: SettingsSection[] = ["appearance", "terminal", "data", "updates", "personal"];
+const sectionIcons = {
+  appearance: Palette,
+  terminal: SquareTerminal,
+  data: Database,
+  updates: RefreshCw,
+  personal: UserRound,
+};
 
 /**
  * Device preferences, updates and account access.
@@ -45,45 +53,52 @@ export function SettingsView({
   const selectSection = (section: SettingsSection) => setSelection({ section, setupRequest });
   return (
     <main id="main" tabIndex={-1} className="h-full overflow-y-auto focus:outline-none">
-      <div className="mx-auto max-w-3xl px-6 py-10">
+      <div className="mx-auto max-w-3xl px-4 py-6 sm:px-6 sm:py-8">
         <h1 className="ui-display text-3xl">{t("settings.title")}</h1>
         <div
           role="tablist"
           aria-label={t("settings.title")}
-          className="mt-5 flex w-fit max-w-full flex-wrap gap-1 rounded-2xl bg-inset p-1"
+          className="mt-5 flex w-full max-w-full gap-1 rounded-xl bg-inset p-1 sm:w-fit"
         >
-          {sections.map((id) => (
-            <button
-              key={id}
-              id={`settings-tab-${id}`}
-              type="button"
-              role="tab"
-              tabIndex={section === id ? 0 : -1}
-              aria-selected={section === id}
-              aria-controls="settings-panel"
-              onClick={() => selectSection(id)}
-              onKeyDown={(event) => {
-                const index = sections.indexOf(id);
-                const next =
-                  event.key === "Home"
-                    ? sections[0]
-                    : event.key === "End"
-                      ? sections.at(-1)
-                      : event.key === "ArrowRight"
-                        ? sections[(index + 1) % sections.length]
-                        : event.key === "ArrowLeft"
-                          ? sections[(index + sections.length - 1) % sections.length]
-                          : undefined;
-                if (!next) return;
-                event.preventDefault();
-                selectSection(next);
-                document.getElementById(`settings-tab-${next}`)?.focus();
-              }}
-              className="rounded-full border-(length:--scoplen-border-width) border-transparent px-4 py-1.5 text-sm text-muted-foreground transition-[background-color,color,box-shadow] duration-(--duration-state) hover:text-foreground aria-selected:border-border aria-selected:bg-raised aria-selected:font-medium aria-selected:text-foreground aria-selected:shadow-(--scoplen-shadow-control)"
-            >
-              {t(`settings.section.${id}`)}
-            </button>
-          ))}
+          {sections.map((id) => {
+            const Icon = sectionIcons[id];
+            const label = t(`settings.section.${id}`);
+            return (
+              <button
+                key={id}
+                id={`settings-tab-${id}`}
+                type="button"
+                role="tab"
+                aria-label={label}
+                title={label}
+                tabIndex={section === id ? 0 : -1}
+                aria-selected={section === id}
+                aria-controls="settings-panel"
+                onClick={() => selectSection(id)}
+                onKeyDown={(event) => {
+                  const index = sections.indexOf(id);
+                  const next =
+                    event.key === "Home"
+                      ? sections[0]
+                      : event.key === "End"
+                        ? sections.at(-1)
+                        : event.key === "ArrowRight"
+                          ? sections[(index + 1) % sections.length]
+                          : event.key === "ArrowLeft"
+                            ? sections[(index + sections.length - 1) % sections.length]
+                            : undefined;
+                  if (!next) return;
+                  event.preventDefault();
+                  selectSection(next);
+                  document.getElementById(`settings-tab-${next}`)?.focus();
+                }}
+                className="inline-flex min-w-0 flex-1 items-center justify-center gap-2 rounded-lg aria-selected:flex-auto border-(length:--scoplen-border-width) border-transparent px-2 py-2 sm:flex-auto sm:px-3 text-sm text-muted-foreground transition-[background-color,color,box-shadow] duration-(--duration-state) hover:text-foreground aria-selected:border-border aria-selected:bg-raised aria-selected:font-medium aria-selected:text-foreground aria-selected:shadow-(--scoplen-shadow-control)"
+              >
+                <Icon aria-hidden="true" className="size-4 shrink-0" />
+                <span className={section === id ? "truncate" : "hidden sm:inline"}>{label}</span>
+              </button>
+            );
+          })}
         </div>
         <div
           className="scoplen-rise"
@@ -121,12 +136,12 @@ function Appearance() {
 
   return (
     <section aria-labelledby="appearance-title" className="mt-8">
-      <h2 id="appearance-title" className="ui-display text-lg">
+      <h2 id="appearance-title" className="sr-only">
         {t("settings.appearance.title")}
       </h2>
-      <fieldset className="m-0 mt-4 border-0 p-0">
+      <fieldset className="m-0 border-0 p-0">
         <legend className="mb-3 p-0 text-sm font-medium">{t("settings.appearance.theme")}</legend>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <div className="grid grid-cols-2 gap-3 min-[440px]:grid-cols-3 sm:grid-cols-5">
           {themes.map((theme) => (
             <ThemeChoice
               key={theme.id}
@@ -170,7 +185,15 @@ function ThemeChoice({
   const { t } = useI18n();
   return (
     <label className="group flex cursor-pointer flex-col gap-2 rounded-lg p-1 has-focus-visible:outline-2 has-focus-visible:outline-ring">
-      <input type="radio" name="theme" value={id} checked={checked} onChange={onChoose} className="sr-only" />
+      <input
+        type="radio"
+        name="theme"
+        value={id}
+        aria-description={t(`settings.theme.${id}.description`)}
+        checked={checked}
+        onChange={onChoose}
+        className="sr-only"
+      />
       <span
         aria-hidden="true"
         data-theme={id}
@@ -197,12 +220,9 @@ function ThemeChoice({
           {t("session.connect")}
         </span>
       </span>
-      <span className="px-0.5">
-        <span className="flex items-center gap-1.5 text-sm font-medium">
-          {t(`settings.theme.${id}`)}
-          {checked ? <span className="text-xs text-primary">✓</span> : null}
-        </span>
-        <span className="block text-xs text-muted-foreground">{t(`settings.theme.${id}.description`)}</span>
+      <span className="flex items-center gap-1.5 px-0.5 text-sm font-medium">
+        {t(`settings.theme.${id}`)}
+        {checked ? <Check aria-hidden="true" className="size-4 text-primary" /> : null}
       </span>
     </label>
   );

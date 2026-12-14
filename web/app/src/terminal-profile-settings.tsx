@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { Button, Confirm, Dialog, Field, Select } from "@scoplen/ui";
+import { Plus } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { useProfileCommands } from "./account-profiles";
 import { useI18n } from "./i18n";
@@ -32,7 +33,7 @@ export function TerminalProfileSettingsPanel() {
     ? directory?.named.find((entry) => entry.name === selected)?.settings
     : directory?.defaultProfile;
   return (
-    <section className="mt-6 border-t border-border pt-6" aria-labelledby="terminal-profiles-title">
+    <section className="mb-6 border-b border-border pb-6" aria-labelledby="terminal-profiles-title">
       <h3 id="terminal-profiles-title" className="text-base font-medium">
         {t("terminalProfiles.title")}
       </h3>
@@ -51,8 +52,8 @@ export function TerminalProfileSettingsPanel() {
       {directory ? (
         <>
           <div className="mt-4 flex min-w-0 flex-wrap items-end gap-3">
-            <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-              <label htmlFor={selectorId} className="text-sm font-medium">
+            <div className="flex min-w-0 flex-1 basis-40 flex-col gap-1.5">
+              <label htmlFor={selectorId} className="sr-only">
                 {t("terminalProfiles.select")}
               </label>
               <Select
@@ -72,6 +73,7 @@ export function TerminalProfileSettingsPanel() {
               />
             </div>
             <Button
+              className="gap-1.5"
               disabled={busy || directory.named.length >= 32}
               onClick={() => {
                 setNewName("");
@@ -79,7 +81,7 @@ export function TerminalProfileSettingsPanel() {
                 setNotice(false);
               }}
             >
-              {t("terminalProfiles.create")}
+              <Plus aria-hidden="true" className="size-4" /> {t("terminalProfiles.create")}
             </Button>
             {selected ? (
               <Button disabled={busy} onClick={() => setDeleting(true)}>
@@ -87,7 +89,6 @@ export function TerminalProfileSettingsPanel() {
               </Button>
             ) : null}
           </div>
-          <p className="text-xs text-muted-foreground">{t("terminalProfiles.names")}</p>
           {directory.named.length >= 32 ? (
             <p className="text-sm text-muted-foreground">{t("terminalProfiles.issue.limit")}</p>
           ) : null}
