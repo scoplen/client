@@ -184,33 +184,22 @@ emulator and does not claim full-screen program compatibility.
 
 ## Capability boundaries
 
-Inline image protocols and cross-platform IME verification remain open.
-The live `vttest` gate covers VT100 Device Status Reports, all six screens
-of the cursor-movement menu with 80- and 132-column modes, and the custom
-tab-stop page of the screen-features menu. At both widths, the VT102 menu
-checks line insertion and deletion within margins, character insertion and
-deletion, and insert mode. The terminal uses
-xterm's DECCOLM implementation. A grid wider than the pane scrolls inside the
+The terminal uses xterm's DECCOLM implementation. A grid wider than the pane scrolls inside the
 element. Cursor reports use the active origin and clamp xterm's pending-wrap
-position to the last visible column. The esctest2 gate covers both report forms,
-the full DECDSR group, eight ANSI and DEC mode queries, three DECRQSS
-settings, the right margin, and DEC and SCO saved cursors across the main
-and alternate screens. xterm
+position to the last visible column. xterm
 exposes the active application keypad mode. The element uses
 physical keypad codes so navigation aliases cannot override application keys.
 It observes DECANM, ANSI entry and reset sequences through xterm's parser for
 VT52 cursor, PF and keypad input only. Both the host and the focused textarea
 use the same input path for these keys. The display remains ANSI. The window
 report for the text area's rows and columns uses xterm's current grid. Other
-window reports remain disabled. The remaining upstream conformance cases are
-open C4 outcomes.
+window reports remain disabled.
 
 Unicode widths come from checked-in Unicode 15.0.0 UCD intervals with no additional
 runtime dependency. The provider preserves
 xterm's ordinary combining-cell policy and narrow ambiguous characters; it does
 not enable grapheme-cluster width changes. The generator pins both official source
-checksums, and offline full-codepoint and public-package rendering-state regressions
-cover the tables and integration. Source provenance, licensing and regeneration
+checksums. Source provenance, licensing and regeneration
 instructions are in the package README.
 
 Serialization uses xterm's serialize addon after a write-barrier callback, preserving rendered
