@@ -133,8 +133,8 @@ it("opens airily.io only on explicit intent without passing credentials or a des
   f.handlers.set("open_hosted_personal", () => null);
   render(view());
   const hosted = await screen.findByRole("button", { name: "Create on airily.io" });
-  expect(screen.getByText("Don't have an account? You can create a Personal instance for free.")).toBeTruthy();
-  expect(screen.getByText(/One free Personal Shared instance per airily.io user/)).toBeTruthy();
+  const limit = screen.getByText("One free Personal Shared instance per airily.io user across all Spaces.");
+  expect(hosted.getAttribute("aria-describedby")).toBe(limit.id);
   expect(screen.getByRole("button", { name: "Create account" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "Sign in" })).toBeTruthy();
   await fillPasswordForm();

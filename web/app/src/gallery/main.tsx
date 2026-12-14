@@ -140,6 +140,8 @@ mockIPC(
       messages?: { onmessage: (event: SessionEvent | ArrayBuffer) => void };
     };
     if (cmd === "account_profiles_snapshot") return profilePreview;
+    if (cmd === "teams_page") return { teams: [], nextCursor: null };
+    if (cmd === "retained_team_inventory_imports") return { organizationIds: [], nextCursor: null };
     if (cmd === "desktop_update_status") return { ...updatePreview };
     if (cmd === "desktop_update" && payload.action) {
       const action = payload.action;
@@ -225,6 +227,7 @@ mockIPC(
     if (cmd === "remove_local_passphrase" || cmd === "start_with_empty_local_data")
       return { state: "open", protection: "keystore" };
     if (cmd === "session_forward_list") return [];
+    if (cmd === "snippets_list") return [];
     if (cmd === "session_transfer_queue")
       return {
         sessionId: payload.sessionId,

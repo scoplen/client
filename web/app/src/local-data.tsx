@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { Button, Field, Mark, type MarkMood } from "@scoplen/ui";
+import { KeyRound, LockKeyholeOpen } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { useI18n } from "./i18n";
 import { commands, type LocalDataError, type Status, type UnreadableReason } from "./ipc/bindings";
@@ -90,8 +91,7 @@ export function UnlockScreen({ onStatus }: { onStatus: (status: Status) => void 
 
   return (
     <Screen title={t("unlock.title")} mood="closed" shake={error}>
-      <p className="mt-3 text-sm text-muted-foreground">{t("unlock.body")}</p>
-      <form className="mt-8 flex flex-col gap-6" onSubmit={submit} noValidate>
+      <form className="mt-5 flex flex-col gap-5" onSubmit={submit} noValidate>
         <Field
           label={t("unlock.field")}
           type="password"
@@ -101,7 +101,8 @@ export function UnlockScreen({ onStatus }: { onStatus: (status: Status) => void 
           onChange={(e) => setPassphrase(e.target.value)}
           error={error ? errorText(error) : undefined}
         />
-        <Button type="submit" variant="primary" busy={busy} className="w-full">
+        <Button type="submit" variant="primary" busy={busy} className="w-full gap-1.5">
+          <LockKeyholeOpen aria-hidden="true" className="size-4" />
           {t("unlock.submit")}
         </Button>
       </form>
@@ -271,23 +272,25 @@ export function PassphraseSettings({
 
   if (profile?.snapshot.selected)
     return (
-      <section className="mt-10">
+      <section className="mt-8">
         <h2 className="ui-display text-lg">{t("settings.passphrase.title")}</h2>
         <p className="mt-2 text-sm text-muted-foreground">{t("accounts.localProtection")}</p>
       </section>
     );
 
   return (
-    <section aria-labelledby="passphrase-title" className="mt-10">
-      <h2 id="passphrase-title" className="ui-display text-lg">
-        {t("settings.passphrase.title")}
-      </h2>
-      <p className="mt-2 text-sm text-muted-foreground">{t(`settings.passphrase.${status.protection}`)}</p>
-      <p role="status" className="mt-2 text-sm text-primary">
-        {notice}
-      </p>
+    <section aria-labelledby="passphrase-title" className="mt-8 flex flex-wrap items-center justify-between gap-3">
+      <div className="min-w-0 flex-[1_1_20rem]">
+        <h2 id="passphrase-title" className="ui-display text-lg">
+          {t("settings.passphrase.title")}
+        </h2>
+        <p className="mt-2 text-sm text-muted-foreground">{t(`settings.passphrase.${status.protection}`)}</p>
+        <p role="status" className="text-sm text-primary not-empty:mt-2">
+          {notice}
+        </p>
+      </div>
       {editing ? (
-        <div className="mt-4">
+        <div className="min-w-0 basis-full">
           <NewPassphrase
             labels={[t("settings.passphrase.new"), t("settings.passphrase.repeat")]}
             warning={t("settings.passphrase.warning")}
@@ -305,8 +308,9 @@ export function PassphraseSettings({
           />
         </div>
       ) : (
-        <div className="mt-4 flex gap-3">
-          <Button onClick={() => (setNotice(""), setEditing(true))}>
+        <div className="flex flex-wrap gap-2">
+          <Button className="gap-1.5" onClick={() => (setNotice(""), setEditing(true))}>
+            <KeyRound aria-hidden="true" className="size-4" />
             {hasPassphrase ? t("settings.passphrase.change") : t("settings.passphrase.set")}
           </Button>
           {status.protection === "keystoreAndPassphrase" ? (
@@ -327,7 +331,7 @@ export function PassphraseSettings({
         </div>
       )}
       {error && !editing ? (
-        <p role="alert" className="mt-3 text-sm text-attention">
+        <p role="alert" className="basis-full text-sm text-attention">
           {errorText(error)}
         </p>
       ) : null}

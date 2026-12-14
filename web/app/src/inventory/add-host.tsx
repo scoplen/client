@@ -238,12 +238,12 @@ export function AddHostDialog({
         onFocus={onFocusField}
         onBlur={() => setWatched(null)}
         noValidate
-        className="flex flex-col gap-5"
+        className="flex flex-col gap-4"
       >
         <div className={portInAddress ? "grid grid-cols-[minmax(0,1fr)_6rem] gap-3" : undefined}>
           <Field
             label={t("add.address")}
-            hint={initial ? undefined : t("add.address.hint")}
+            placeholder="db.example.com"
             value={address}
             onChange={(e) => setAddress(e.target.value)}
             error={error("address")}
@@ -291,7 +291,7 @@ export function AddHostDialog({
         {method === "password" ? (
           <Field
             label={t("add.password")}
-            hint={t(account ? "add.password.hint.personal" : "add.password.hint")}
+            hint={account ? t("add.password.hint.personal") : undefined}
             type="password"
             autoComplete="new-password"
             value={password}
@@ -312,9 +312,9 @@ export function AddHostDialog({
                 setProblem(null);
               }}
               choices={[
-                { value: "file", label: t("add.key.file"), description: t("add.key.file.description") },
-                { value: "paste", label: t("add.key.paste"), description: t("add.key.paste.description") },
-                { value: "generate", label: t("add.key.generate"), description: t("add.key.generate.description") },
+                { value: "file", label: t("add.key.file") },
+                { value: "paste", label: t("add.key.paste") },
+                { value: "generate", label: t("add.key.generate") },
               ]}
             />
             {keySource === "file" ? (
@@ -364,8 +364,6 @@ export function AddHostDialog({
           </div>
         ) : null}
 
-        {method === "agent" ? <p className="m-0 text-sm text-muted-foreground">{t("add.agent.hint")}</p> : null}
-
         <div>
           <button
             type="button"
@@ -383,7 +381,7 @@ export function AddHostDialog({
             <div className={portInAddress ? "mt-4" : "mt-4 grid grid-cols-[minmax(0,1fr)_7rem] gap-4"}>
               <Field
                 label={t("add.name")}
-                hint={t("add.name.hint")}
+                placeholder={address.trim() || t("add.name.hint")}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 data-watch="name"

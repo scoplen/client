@@ -91,7 +91,7 @@ it("keeps the query and shows fixed text for thrown and unavailable public searc
   const view = render(panel(f.element));
   await userEvent.type(screen.getByRole("textbox"), "keep this query");
   await userEvent.click(screen.getByRole("button", { name: "Next" }));
-  const message = "This output could not be searched. Your query is kept; try Find again.";
+  const message = "Search failed. Try again.";
   expect(screen.getByRole("alert").textContent).toBe(message);
   expect(screen.queryByText("private search diagnostic")).toBeNull();
   expect(screen.getByRole<HTMLInputElement>("textbox").value).toBe("keep this query");
@@ -137,5 +137,9 @@ it("localizes the labeled search and no-match state in Chinese", async () => {
   await userEvent.type(screen.getByRole("textbox", { name: "查找终端输出" }), "missing");
   await userEvent.click(screen.getByRole("button", { name: "下一处" }));
   expect(screen.getByRole("status").textContent).toBe("保留的输出中没有匹配文字。");
-  expect(screen.getByRole("button", { name: "关闭查找" })).toBeTruthy();
+  for (const label of ["上一处", "下一处", "关闭查找"]) {
+    const button = screen.getByRole("button", { name: label });
+    expect(button.title).toBe(label);
+    expect(button.textContent).toBe("");
+  }
 });

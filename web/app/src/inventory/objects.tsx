@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { Button, Confirm, Dialog, Field, IconButton, Mark, Notice, Select, TextAreaField } from "@scoplen/ui";
-import { Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { Pencil, Plus, RotateCcw, Trash2, X } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useI18n } from "../i18n";
 import { TerminalProfileSelect } from "../terminal-profiles";
@@ -73,12 +73,6 @@ export function InventoryObjects({
       : section === "keys"
         ? t("objects.keys.title")
         : t("objects.routes.title");
-  const description =
-    section === "logins"
-      ? t("objects.logins.description")
-      : section === "keys"
-        ? t("objects.keys.description")
-        : t("objects.routes.description");
   const addLabel =
     section === "logins" ? t("objects.add.login") : section === "keys" ? t("objects.add.key") : t("objects.add.route");
 
@@ -122,16 +116,13 @@ export function InventoryObjects({
       className="h-full min-h-0 overflow-y-auto px-6 py-6 focus:outline-none"
     >
       <div className="mx-auto max-w-4xl">
-        <header className="flex flex-wrap items-start gap-4 pb-2">
+        <header className="flex flex-wrap items-center gap-4 pb-2">
           {embedded ? null : (
             <Button variant="ghost" onClick={onBack} className="-ml-3">
               {t("objects.back")}
             </Button>
           )}
-          <div className="min-w-0 flex-1">
-            <h1 className="ui-display text-3xl">{title}</h1>
-            <p className="mt-1 max-w-2xl text-sm text-muted-foreground">{description}</p>
-          </div>
+          <h1 className="ui-display min-w-0 flex-1 text-2xl">{title}</h1>
           <Button variant="primary" onClick={() => setEditing({ kind: section })} className="gap-1.5">
             <Plus aria-hidden="true" className="size-4" />
             {addLabel}
@@ -306,7 +297,8 @@ function ProfileList({
       className="ui-surface m-0 list-none divide-y divide-border overflow-hidden p-0"
     >
       {profiles.map((profile) => {
-        const name = profile.name ?? (orphan ? profile.username : `${profile.username}@${profile.hostName}`);
+        const identity = orphan ? profile.username : `${profile.username}@${profile.hostName}`;
+        const name = profile.name ?? identity;
         const restoreTarget = orphan ? profileOrphanRestoreTarget(profile, routes, forwards) : null;
         const missingLabel =
           profile.hostName === null
@@ -323,6 +315,13 @@ function ProfileList({
                     )
                   ? t("objects.orphaned.missingForward")
                   : t("objects.orphaned.missingObject");
+        const details = [
+          orphan ? missingLabel : name !== identity ? identity : null,
+          routeText(t, profile.route),
+          profile.isDefault && t("host.default"),
+          profile.forwards.length > 0 && t("objects.profile.forwardCount", { count: profile.forwards.length }),
+          profile.restored && t("hosts.restored"),
+        ].filter(Boolean);
         return (
           <li
             key={profile.id}
@@ -330,19 +329,12 @@ function ProfileList({
           >
             <div className="min-w-0 flex-1">
               <p className="m-0 truncate text-sm font-medium">{name}</p>
-              <p className="m-0 truncate font-mono text-xs text-muted-foreground">
-                <span>{orphan ? missingLabel : `${profile.username}@${profile.hostName}`}</span>
-                {" · "}
-                <span>{routeText(t, profile.route)}</span>
-              </p>
-              <p className="m-0 text-xs text-muted-foreground">
-                {profile.isDefault ? t("objects.profile.default") : ""}
-                {profile.forwards.length > 0
-                  ? `${profile.isDefault ? " · " : ""}${t("objects.profile.forwardCount", { count: profile.forwards.length })}`
-                  : ""}
-                {profile.restored ? ` · ${t("hosts.restored")}` : ""}
-                {restoreError?.id === profile.id ? ` · ${restoreError.message}` : ""}
-              </p>
+              <p className="m-0 text-xs wrap-anywhere text-muted-foreground">{details.join(" · ")}</p>
+              {restoreError?.id === profile.id ? (
+                <p role="alert" className="m-0 text-xs text-attention">
+                  {restoreError.message}
+                </p>
+              ) : null}
             </div>
             <RowActions
               name={name}
@@ -655,7 +647,6 @@ function SelectField({
 
 function EditorDialog({
   title,
-  description,
   busy,
   error,
   onClose,
@@ -664,7 +655,6 @@ function EditorDialog({
   children,
 }: {
   title: string;
-  description?: string;
   busy: boolean;
   error: string | null;
   onClose: () => void;
@@ -682,7 +672,6 @@ function EditorDialog({
       open
       onOpenChange={(open) => !open && !busy && onClose()}
       title={title}
-      description={description}
       closeLabel={t("objects.cancel")}
       footer={
         <>
@@ -811,7 +800,6 @@ function ProfileEditor({
       />
       <Field
         label={t("objects.profile.name")}
-        hint={t("objects.profile.nameHint")}
         value={value.name ?? ""}
         onChange={(event) => setValue((current) => ({ ...current, name: event.target.value || null }))}
       />
@@ -839,7 +827,9 @@ function ProfileEditor({
       />
       <fieldset className="flex flex-col gap-2" disabled={forwards.state !== "ready"}>
         <legend className="text-sm font-medium text-foreground">{t("objects.profile.forwards")}</legend>
-        <p className="m-0 text-sm text-muted-foreground">{t("objects.profile.forwardsHint")}</p>
+        {forwards.state === "ready" && forwards.data.length > 0 ? (
+          <p className="m-0 text-sm text-muted-foreground">{t("objects.profile.forwardsHint")}</p>
+        ) : null}
         {forwards.state === "loading" ? (
           <p className="m-0 text-sm text-muted-foreground">{t("objects.loading")}</p>
         ) : null}
@@ -991,7 +981,6 @@ function CredentialEditor({
       title={
         id ? t("objects.edit", { name: existing?.name ?? t("objects.credential.new") }) : t("objects.credential.new")
       }
-      description={t("objects.keys.description")}
       busy={busy}
       canSave={!saveUnknown}
       error={saveUnknown ? t("objects.error.credentialUnknown") : error}
@@ -1179,7 +1168,6 @@ function RouteEditor({
   return (
     <EditorDialog
       title={id ? t("objects.edit", { name: existing?.name ?? t("objects.route.new") }) : t("objects.route.new")}
-      description={t("objects.routes.description")}
       busy={busy}
       error={error}
       onClose={onClose}
@@ -1199,8 +1187,6 @@ function RouteEditor({
       />
       {kind === "jump" ? (
         <div className="flex flex-col gap-2">
-          <p className="m-0 text-sm font-medium text-foreground">{t("objects.route.hops")}</p>
-          <p className="m-0 text-sm text-muted-foreground">{t("objects.route.hopsHint")}</p>
           {(hops.length > 0 ? hops : [""]).map((hop, index) => (
             <div key={`${index}-${hop}`} className="flex items-end gap-2">
               <div className="min-w-0 flex-1">
@@ -1228,18 +1214,22 @@ function RouteEditor({
                 />
               </div>
               {hops.length > 0 ? (
-                <Button
-                  variant="ghost"
-                  type="button"
+                <IconButton
+                  label={t("objects.route.removeHop", { number: index + 1 })}
                   onClick={() => setHops((current) => current.filter((_, item) => item !== index))}
-                  aria-label={t("objects.route.removeHop", { number: index + 1 })}
                 >
-                  {t("objects.route.removeHop", { number: index + 1 })}
-                </Button>
+                  <X aria-hidden="true" className="size-4" />
+                </IconButton>
               ) : null}
             </div>
           ))}
-          <Button variant="ghost" type="button" onClick={() => setHops((current) => [...current, ""])}>
+          <Button
+            variant="ghost"
+            className="gap-1.5"
+            type="button"
+            onClick={() => setHops((current) => [...current, ""])}
+          >
+            <Plus aria-hidden="true" className="size-4" />
             {t("objects.route.addHop")}
           </Button>
         </div>
@@ -1287,7 +1277,6 @@ function RouteEditor({
           label={t("objects.route.gatewayNetwork")}
           value={gatewayNetwork}
           onChange={(event) => setGatewayNetwork(event.target.value)}
-          hint={t("objects.route.managedHint")}
           disabled
         />
       ) : null}

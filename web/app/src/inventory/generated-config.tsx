@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { Button, Dialog } from "@scoplen/ui";
+import { FileCog } from "lucide-react";
 import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import { useI18n } from "../i18n";
 import {
@@ -22,7 +23,6 @@ function sameDestination(status: OpenSshGeneratedStatus, preview: OpenSshGenerat
 export function GeneratedConfigSettings() {
   const api = useInventory();
   const { t } = useI18n();
-  const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -53,23 +53,26 @@ export function GeneratedConfigSettings() {
   };
 
   return (
-    <section aria-labelledby={`${id}-title`} className="mt-8 border-t border-border pt-6">
-      <h3 id={`${id}-title`} className="text-sm font-medium">
-        {t("include.title")}
-      </h3>
-      <p className="mt-2 max-w-lg text-sm text-muted-foreground">{t("include.body")}</p>
-      <Button ref={trigger} className="mt-4" busy={busy} onClick={() => void prepare()}>
-        {t("include.manage")}
+    <>
+      <Button
+        ref={trigger}
+        aria-label={t("include.manage")}
+        className="gap-1.5 px-3!"
+        title={t("include.body")}
+        busy={busy}
+        onClick={() => void prepare()}
+      >
+        <FileCog aria-hidden="true" className="size-4" /> {t("settings.transfer.manage")}
       </Button>
       {error ? (
-        <p role="alert" className="mt-3 text-sm text-attention">
+        <p role="alert" className="order-last basis-full text-sm text-attention">
           {error}
         </p>
       ) : null}
       {initial ? (
         <GeneratedConfigDialog initial={initial} finalFocus={trigger} onClose={() => setInitial(null)} />
       ) : null}
-    </section>
+    </>
   );
 }
 

@@ -5,12 +5,13 @@ import {
   Download,
   Eye,
   File,
+  FilePenLine,
   Folder,
   FolderPlus,
   FolderSync,
   FolderUp,
-  Pencil,
   RefreshCw,
+  TextCursorInput,
   Trash2,
   Upload,
   X,
@@ -427,10 +428,9 @@ export function SessionFiles({
       <header className="flex shrink-0 items-center justify-between gap-2 px-3 py-2">
         <h2 className="m-0 text-sm font-semibold">{t("session.files.title")}</h2>
         <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-1">
-          <Button variant="ghost" className="gap-1 px-2" disabled={selectionDisabled} onClick={() => enqueue()}>
+          <IconButton label={t("session.files.upload.action")} disabled={selectionDisabled} onClick={() => enqueue()}>
             <Upload aria-hidden="true" className="size-4" />
-            {t("session.files.upload.action")}
-          </Button>
+          </IconButton>
           <IconButton
             label={t("session.directoryCopy.upload")}
             disabled={selectionDisabled || !active || loadedLocation !== previewOwner || !!listingError || !!nameDialog}
@@ -548,6 +548,7 @@ export function SessionFiles({
         ref={dropList}
         role="region"
         aria-label={t("session.files.drop.list")}
+        aria-description={dropEnabled ? t("session.files.drop.hint") : undefined}
         className={`min-h-16 flex-1 overflow-auto px-2 pb-2 ${drop?.phase === "over" ? "ring-2 ring-primary ring-inset" : ""}`}
       >
         {loadedLocation === previewOwner && !activity && entries.length === 0 ? (
@@ -565,12 +566,12 @@ export function SessionFiles({
                 key={entry.path.join(",")}
                 ref={entry.path.join(",") === revealedKey ? revealedRow : undefined}
                 aria-current={entry.path.join(",") === revealedKey ? "true" : undefined}
-                className={`flex min-w-0 items-center gap-2 border-b border-border/50 px-1 py-1.5 last:border-0 ${entry.path.join(",") === revealedKey ? "rounded-md bg-inset" : ""}`}
+                className={`flex min-w-0 items-center gap-0.5 border-b border-border/50 px-1 py-1.5 last:border-0 ${entry.path.join(",") === revealedKey ? "rounded-md bg-inset" : ""}`}
               >
                 {entry.kind === "directory" ? (
-                  <Folder aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+                  <Folder aria-hidden="true" className="mr-1 size-4 shrink-0 text-muted-foreground" />
                 ) : (
-                  <File aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+                  <File aria-hidden="true" className="mr-1 size-4 shrink-0 text-muted-foreground" />
                 )}
                 {entry.kind === "directory" ? (
                   <button
@@ -613,7 +614,7 @@ export function SessionFiles({
                     disabled={selectionDisabled || !active || editor.loading || editor.snapshot !== null}
                     onClick={() => setEditDialog({ owner: previewOwner, entry })}
                   >
-                    <Pencil aria-hidden="true" className="size-4" />
+                    <FilePenLine aria-hidden="true" className="size-4" />
                   </IconButton>
                 ) : null}
                 {entry.kind === "file" ? (
@@ -648,7 +649,7 @@ export function SessionFiles({
                         setNameDialog({ kind: "rename", entry });
                       }}
                     >
-                      <Pencil aria-hidden="true" className="size-4" />
+                      <TextCursorInput aria-hidden="true" className="size-4" />
                     </IconButton>
                     <IconButton
                       label={t("session.files.delete.action", { name: entry.name })}
@@ -664,10 +665,11 @@ export function SessionFiles({
             ))}
         </ul>
       </div>
+      {/* Drag feedback must not resize the list and invalidate its native drop target. */}
       <div
         role="status"
         aria-live="polite"
-        className="h-16 shrink-0 overflow-y-auto px-3 py-2 text-xs text-muted-foreground"
+        className="h-10 shrink-0 overflow-y-auto px-3 py-1 text-xs text-muted-foreground"
       >
         {drop
           ? t(
@@ -682,9 +684,7 @@ export function SessionFiles({
             )
           : queueBlocked || !transportId
             ? t(!transportId ? "session.transfers.disconnected" : "session.transfers.browsingBlocked")
-            : dropEnabled
-              ? t("session.files.drop.hint")
-              : null}
+            : null}
       </div>
       <SessionTransferQueue
         listRef={transferList}

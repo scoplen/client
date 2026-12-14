@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { Button, Dialog, Field } from "@scoplen/ui";
+import { FileInput, FileOutput } from "lucide-react";
 import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import { useI18n } from "../i18n";
 import {
@@ -55,31 +56,39 @@ export function PortableTransferSettings() {
   };
 
   return (
-    <section aria-labelledby={`${id}-title`} className="mt-8 border-t border-border pt-6">
-      <h3 id={`${id}-title`} className="text-sm font-medium">
-        {t("archive.title")}
-      </h3>
-      <p className="mt-2 max-w-lg text-sm text-muted-foreground">{t("archive.body")}</p>
-      <div className="mt-4 flex flex-wrap gap-3">
-        <Button
-          ref={importButton}
-          busy={preparing}
-          disabled={exporting || importing !== null}
-          onClick={() => void prepare()}
-        >
-          {t("archive.import")}
-        </Button>
-        <Button
-          ref={exportButton}
-          disabled={preparing || importing !== null || exporting}
-          onClick={() => {
-            setError(null);
-            setDone(null);
-            setExporting(true);
-          }}
-        >
-          {t("archive.export")}
-        </Button>
+    <section aria-labelledby={`${id}-title`} className="mt-8 border-t border-border pt-8">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 id={`${id}-title`} className="ui-display text-lg">
+            {t("archive.title")}
+          </h3>
+          <p className="mt-2 max-w-lg text-sm text-muted-foreground">{t("archive.body")}</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            ref={importButton}
+            aria-label={t("archive.import")}
+            className="gap-1.5 px-3!"
+            busy={preparing}
+            disabled={exporting || importing !== null}
+            onClick={() => void prepare()}
+          >
+            <FileInput aria-hidden="true" className="size-4" /> {t("settings.transfer.import")}
+          </Button>
+          <Button
+            ref={exportButton}
+            aria-label={t("archive.export")}
+            className="gap-1.5 px-3!"
+            disabled={preparing || importing !== null || exporting}
+            onClick={() => {
+              setError(null);
+              setDone(null);
+              setExporting(true);
+            }}
+          >
+            <FileOutput aria-hidden="true" className="size-4" /> {t("settings.transfer.export")}
+          </Button>
+        </div>
       </div>
       {error ? (
         <p role="alert" className="mt-3 text-sm text-attention">

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { Button } from "@scoplen/ui";
+import { FileInput, FileOutput } from "lucide-react";
 import { useState } from "react";
 import { useI18n } from "./i18n";
 import { useInventory, type OpenSshExportPreview } from "./inventory/api";
@@ -36,25 +37,36 @@ export function InventoryTransferSettings() {
 
   return (
     <section aria-labelledby="inventory-transfer-title" className="mt-8 border-t border-border pt-8">
-      <h2 id="inventory-transfer-title" className="ui-display text-lg">
+      <h2 id="inventory-transfer-title" className="sr-only">
         {t("settings.transfer.title")}
       </h2>
-      <p className="mt-2 max-w-lg text-sm text-muted-foreground">{t("settings.transfer.body")}</p>
-      <div className="mt-4 flex flex-wrap gap-3">
-        <Button
-          busy={importing.busy}
-          disabled={preparing}
-          onClick={() => {
-            setError(null);
-            setDone(null);
-            void importing.start();
-          }}
-        >
-          {t("hosts.importOpenSsh")}
-        </Button>
-        <Button busy={preparing} disabled={importing.busy} onClick={() => void prepareExport()}>
-          {t("hosts.exportOpenSsh")}
-        </Button>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h3 className="ui-display text-lg">{t("settings.transfer.openSsh")}</h3>
+        <div className="flex flex-wrap gap-2">
+          <GeneratedConfigSettings />
+          <Button
+            aria-label={t("hosts.importOpenSsh")}
+            className="gap-1.5 px-3!"
+            busy={importing.busy}
+            disabled={preparing}
+            onClick={() => {
+              setError(null);
+              setDone(null);
+              void importing.start();
+            }}
+          >
+            <FileInput aria-hidden="true" className="size-4" /> {t("settings.transfer.import")}
+          </Button>
+          <Button
+            aria-label={t("hosts.exportOpenSsh")}
+            className="gap-1.5 px-3!"
+            busy={preparing}
+            disabled={importing.busy}
+            onClick={() => void prepareExport()}
+          >
+            <FileOutput aria-hidden="true" className="size-4" /> {t("settings.transfer.export")}
+          </Button>
+        </div>
       </div>
       {error || importing.error ? (
         <p role="alert" className="mt-3 text-sm text-attention">
@@ -68,7 +80,6 @@ export function InventoryTransferSettings() {
       ) : null}
       {importing.dialog}
       {exportPreview ? <OpenSshExportDialog initial={exportPreview} onClose={() => setExportPreview(null)} /> : null}
-      <GeneratedConfigSettings />
       <PortableTransferSettings />
     </section>
   );

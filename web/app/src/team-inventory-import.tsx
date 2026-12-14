@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import { Button, Select } from "@scoplen/ui";
+import { RefreshCw } from "lucide-react";
+import { Button, IconButton, Select } from "@scoplen/ui";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useProfileCommands } from "./account-profiles";
 import { useI18n } from "./i18n";
@@ -98,34 +99,40 @@ export function TeamInventoryImportSettings({ onConnect }: { onConnect?: (target
       group: t("teamImport.savedTeams"),
     })),
   ];
+  const hasDestination = options.length > 1 || !!selected;
 
   return (
     <section aria-labelledby={`${id}-title`} className="mt-8 border-t border-border pt-8">
-      <h2 id={`${id}-title`} className="ui-display text-lg">
-        {t("teamImport.title")}
-      </h2>
-      <p className="mt-2 max-w-lg text-sm text-muted-foreground">{t("teamImport.body")}</p>
-      <div className="mt-4 flex flex-wrap items-end gap-3">
-        <Select
-          label={t("teamImport.team")}
-          value={selected}
-          options={options}
+      <div className="flex items-center justify-between gap-3">
+        <h2 id={`${id}-title`} className="ui-display text-lg">
+          {t("teamImport.title")}
+        </h2>
+        <IconButton
+          label={t("teamImport.refreshTeams")}
           disabled={busy || loading}
-          onValueChange={setSelected}
-          size="field"
-          className="min-w-0 max-w-full"
-        />
-        <Button
-          disabled={busy || loading}
-          busy={loading}
+          aria-busy={loading}
           onClick={() => {
             setLoading(true);
             setFailed(null);
             void load(false);
           }}
         >
-          {t("teamImport.refreshTeams")}
-        </Button>
+          <RefreshCw aria-hidden="true" className={`size-4 ${loading ? "motion-safe:animate-spin" : ""}`} />
+        </IconButton>
+      </div>
+      {hasDestination ? <p className="mt-2 max-w-lg text-sm text-muted-foreground">{t("teamImport.body")}</p> : null}
+      <div className="mt-4 flex flex-wrap items-end gap-3 empty:hidden">
+        {hasDestination ? (
+          <Select
+            label={t("teamImport.team")}
+            value={selected}
+            options={options}
+            disabled={busy || loading}
+            onValueChange={setSelected}
+            size="field"
+            className="min-w-0 max-w-full"
+          />
+        ) : null}
         {cursor || savedCursor ? (
           <Button
             disabled={busy || loading}
@@ -144,7 +151,7 @@ export function TeamInventoryImportSettings({ onConnect }: { onConnect?: (target
           {failed}
         </p>
       ) : null}
-      {!loading && !failed && options.length === 1 ? (
+      {!loading && !failed && !hasDestination && !cursor && !savedCursor ? (
         <p role="status" className="mt-3 text-sm text-muted-foreground">
           {t("teamImport.noTeams")}
         </p>

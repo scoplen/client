@@ -129,7 +129,8 @@ it("allows a distinct action after a snapshot settles an action whose reply is s
 
 it("renders empty, interrupted and confirmed recent results without retry actions", () => {
   const rendered = render(view(snapshot([])));
-  expect(screen.getByText("Upload a file or choose Download to add a transfer.")).toBeTruthy();
+  expect(screen.getByText("Upload or download a file to start.")).toBeTruthy();
+  expect(screen.queryByText("Transfers continue when you hide Files.")).toBeNull();
   rendered.rerender(view(snapshot([], [row({ state: "interrupted", canCancel: false })])));
   expect(screen.getByText("Connection ended · Not retried")).toBeTruthy();
   expect(screen.queryByRole("button")).toBeNull();
@@ -145,6 +146,7 @@ it("does not turn invalid byte counts into a broken or misleading progress displ
 
 it.each(["upload", "download"] as const)("requests Pause for the exact running %s", async (direction) => {
   render(view(snapshot([row({ direction, state: "transferring", canPause: true })])));
+  expect(screen.getByText("Transfers continue when you hide Files.")).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: "Pause transfer of archive.bin" }));
   expect(actions.pause).toHaveBeenCalledExactlyOnceWith("session-1", "queue-1", "item-1", "execution-1");
   expect(actions.cancel).not.toHaveBeenCalled();

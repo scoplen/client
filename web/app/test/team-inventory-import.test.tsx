@@ -236,6 +236,17 @@ it("requires an explicit inventory review attempt before expired archive even wh
   expect(commands.discardTeamInventoryImport).toHaveBeenCalledExactlyOnceWith(team.id, pending.operationId);
 });
 
+it("shows the next step without an empty team selector and offers a refresh", async () => {
+  commands.teamsPage.mockResolvedValueOnce(ok({ teams: [], nextCursor: null }));
+  view();
+  await screen.findByText(/Join or create a team/);
+  expect(screen.queryByRole("combobox", { name: "Destination team" })).toBeNull();
+  const refresh = screen.getByRole("button", { name: "Refresh teams" });
+  expect(refresh.title).toBe("Refresh teams");
+  await userEvent.click(refresh);
+  await selectTeam();
+});
+
 it("pages saved destination ids independently and makes unavailable teams recovery-only", async () => {
   commands.teamsPage.mockResolvedValue(ok({ teams: [], nextCursor: null }));
   commands.retainedTeamInventoryImports
@@ -244,6 +255,7 @@ it("pages saved destination ids independently and makes unavailable teams recove
   commands.pendingTeamInventoryImport.mockResolvedValue(ok({ ...pending, phase: "unknown" }));
   view();
   await userEvent.click(await screen.findByRole("button", { name: "Load more teams" }));
+  expect(screen.queryByText(/Join or create a team/)).toBeNull();
   await waitFor(() => expect(commands.retainedTeamInventoryImports).toHaveBeenCalledWith("saved-page"));
   await selectOption(screen.getByRole("combobox", { name: "Destination team" }), /Unavailable team/);
   await screen.findByRole("button", { name: "Confirm original import" });

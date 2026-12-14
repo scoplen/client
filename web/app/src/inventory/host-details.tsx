@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { Button, Dialog, Field, HostEgg, IconButton, Select, Tag, TextAreaField } from "@scoplen/ui";
-import { Pencil, Plus, X } from "lucide-react";
+import { Check, Copy, Pencil, Plus, X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useI18n } from "../i18n";
 import {
@@ -201,7 +201,6 @@ function EditHostDialog({
         open={open}
         onOpenChange={onOpenChange}
         title={t("host.edit.title")}
-        description={t("host.edit.description")}
         closeLabel={t("host.close")}
         footer={
           <>
@@ -506,9 +505,7 @@ function groupErrorText(t: ReturnType<typeof useI18n>["t"], error: GroupError): 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="mb-6 last:mb-0">
-      <h3 className="mt-0 mb-2 text-[0.6875rem] font-semibold tracking-wide text-muted-foreground uppercase">
-        {title}
-      </h3>
+      <h3 className="mt-0 mb-2 text-xs font-medium text-muted-foreground">{title}</h3>
       {children}
     </section>
   );
@@ -533,9 +530,9 @@ function Body({
   return (
     <>
       {logins.length === 1 ? (
-        <Section title={t("host.login")}>
+        <div className="mb-6 last:mb-0">
           <LoginLine login={logins[0]!} hostName={host.name} onConnect={onConnect} />
-        </Section>
+        </div>
       ) : logins.length > 1 ? (
         <Section title={t("host.logins")}>
           <ul className="m-0 flex list-none flex-col gap-2 p-0">
@@ -632,8 +629,9 @@ function CopyPublicKey({ credential }: { credential: CredentialLabel }) {
         type="button"
         title={t("host.publicKey.hint")}
         onClick={() => void copy()}
-        className="mt-1 self-start rounded text-xs text-primary hover:underline"
+        className="mt-1 inline-flex items-center gap-1.5 self-start rounded text-xs text-primary hover:underline"
       >
+        {copied ? <Check aria-hidden="true" className="size-3.5" /> : <Copy aria-hidden="true" className="size-3.5" />}
         <span aria-live="polite">{copied ? t("host.publicKey.copied") : t("host.publicKey.copy")}</span>
       </button>
       {copyFailed ? (

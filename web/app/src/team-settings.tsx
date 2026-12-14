@@ -1,5 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
-import { Button, Field } from "@scoplen/ui";
+import { Button, Field, IconButton } from "@scoplen/ui";
+import {
+  BadgeCheck,
+  FileKey,
+  FolderKanban,
+  FolderOpen,
+  KeyRound,
+  ListChecks,
+  Pencil,
+  RefreshCw,
+  ShieldCheck,
+  UserPlus,
+  Users,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useProfileCommands } from "./account-profiles";
 import { useI18n } from "./i18n";
@@ -314,123 +327,136 @@ export function TeamSettings({
           {t("teams.settings.saved")}
         </p>
       ) : null}
-      <Button className="mt-4" variant="secondary" disabled={locked || !authenticated} onClick={() => query(null)}>
-        {t("teams.refresh")}
-      </Button>
-      <Button
-        ref={joinButton}
-        className="mt-4 ml-2"
-        variant="secondary"
-        disabled={locked || !authenticated}
-        onClick={(event) => {
-          membershipOpener.current = event.currentTarget;
-          setMembership({ teamId: null });
-        }}
-      >
-        {t("teams.membership.join")}
-      </Button>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <IconButton label={t("teams.refresh")} disabled={locked || !authenticated} onClick={() => query(null)}>
+          <RefreshCw aria-hidden="true" className="size-4" />
+        </IconButton>
+        <Button
+          ref={joinButton}
+          className="gap-1.5"
+          variant="secondary"
+          disabled={locked || !authenticated}
+          onClick={(event) => {
+            membershipOpener.current = event.currentTarget;
+            setMembership({ teamId: null });
+          }}
+        >
+          <UserPlus aria-hidden="true" className="size-4" /> {t("teams.membership.join")}
+        </Button>
+      </div>
       {page ? (
         page.teams.length ? (
           <ul aria-label={t("teams.list")} className="mt-4 list-none divide-y divide-border p-0">
             {page.teams.map((team) => (
               <li key={team.id} className="py-3">
-                {summary(team)}
-                <Button
-                  className="mt-3 mr-2"
-                  variant="secondary"
-                  disabled={locked || !authenticated}
-                  onClick={(event) => openAssets(team, event.currentTarget)}
-                >
-                  {t("teams.assets.open")}
-                </Button>
-                <Button
-                  className="mt-3"
-                  variant="secondary"
-                  disabled={locked || !authenticated}
-                  onClick={(event) => {
-                    editOpener.current = event.currentTarget;
-                    readEdit(team.id);
-                  }}
-                >
-                  {t("teams.settings.edit", { name: team.name })}
-                </Button>
-                <Button
-                  className="mt-3 ml-2"
-                  variant="secondary"
-                  disabled={locked || !authenticated}
-                  onClick={(event) => {
-                    membershipOpener.current = event.currentTarget;
-                    setMembership({ teamId: team.id });
-                  }}
-                >
-                  {t("teams.membership.manage")}
-                </Button>
-                <Button
-                  className="mt-3 ml-2"
-                  variant="secondary"
-                  disabled={locked || !authenticated}
-                  onClick={(event) => {
-                    sharedFoldersOpener.current = event.currentTarget;
-                    setSharedFolders(team);
-                  }}
-                >
-                  {t("teams.sharedFolders.title")}
-                </Button>
-                <Button
-                  className="mt-3 ml-2"
-                  variant="secondary"
-                  disabled={locked || !authenticated}
-                  onClick={(event) => {
-                    teammateOpener.current = event.currentTarget;
-                    setTeammateReview(team);
-                  }}
-                >
-                  {t("teams.teammateReview.title")}
-                </Button>
-                <Button
-                  className="mt-3 ml-2"
-                  variant="secondary"
-                  disabled={locked || !authenticated}
-                  onClick={(event) => {
-                    accessOpener.current = event.currentTarget;
-                    setAccessRules(team);
-                  }}
-                >
-                  {t("teams.authoring.access")}
-                </Button>
-                <Button
-                  className="mt-3 ml-2"
-                  variant="secondary"
-                  disabled={locked || !authenticated}
-                  onClick={(event) => {
-                    sshOpener.current = event.currentTarget;
-                    setSshSetup(team);
-                  }}
-                >
-                  {t("teams.ssh.open")}
-                </Button>
-                <Button
-                  className="mt-3 ml-2"
-                  variant="secondary"
-                  disabled={locked || !authenticated}
-                  onClick={(event) => {
-                    requestsOpener.current = event.currentTarget;
-                    setRequests(team);
-                  }}
-                >
-                  {t("teams.requests.open")}
-                </Button>
-                <Button
-                  className="mt-3 ml-2"
-                  variant="secondary"
-                  disabled={locked || !authenticated}
-                  onClick={(event) => {
-                    grantsOpener.current = event.currentTarget;
-                    setGrants(team);
-                  }}
-                >
-                  {t("teams.grants.open")}
-                </Button>
+                <div className="flex items-start justify-between gap-2">
+                  {summary(team)}
+                  <IconButton
+                    label={t("teams.settings.edit", { name: team.name })}
+                    disabled={locked || !authenticated}
+                    onClick={(event) => {
+                      editOpener.current = event.currentTarget;
+                      readEdit(team.id);
+                    }}
+                  >
+                    <Pencil aria-hidden="true" className="size-4" />
+                  </IconButton>
+                </div>
+                <div className="mt-2 grid grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] gap-x-3 gap-y-1">
+                  <Button
+                    className="h-auto min-h-9 justify-start! gap-2 px-2 py-1.5 text-left"
+                    variant="ghost"
+                    disabled={locked || !authenticated}
+                    onClick={(event) => openAssets(team, event.currentTarget)}
+                  >
+                    <FolderOpen aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+                    {t("teams.assets.open")}
+                  </Button>
+                  <Button
+                    className="h-auto min-h-9 justify-start! gap-2 px-2 py-1.5 text-left"
+                    variant="ghost"
+                    disabled={locked || !authenticated}
+                    onClick={(event) => {
+                      membershipOpener.current = event.currentTarget;
+                      setMembership({ teamId: team.id });
+                    }}
+                  >
+                    <Users aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+                    {t("teams.membership.manage")}
+                  </Button>
+                  <Button
+                    className="h-auto min-h-9 justify-start! gap-2 px-2 py-1.5 text-left"
+                    variant="ghost"
+                    disabled={locked || !authenticated}
+                    onClick={(event) => {
+                      sharedFoldersOpener.current = event.currentTarget;
+                      setSharedFolders(team);
+                    }}
+                  >
+                    <FolderKanban aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+                    {t("teams.sharedFolders.title")}
+                  </Button>
+                  <Button
+                    className="h-auto min-h-9 justify-start! gap-2 px-2 py-1.5 text-left"
+                    variant="ghost"
+                    disabled={locked || !authenticated}
+                    onClick={(event) => {
+                      teammateOpener.current = event.currentTarget;
+                      setTeammateReview(team);
+                    }}
+                  >
+                    <BadgeCheck aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+                    {t("teams.teammateReview.title")}
+                  </Button>
+                  <Button
+                    className="h-auto min-h-9 justify-start! gap-2 px-2 py-1.5 text-left"
+                    variant="ghost"
+                    disabled={locked || !authenticated}
+                    onClick={(event) => {
+                      accessOpener.current = event.currentTarget;
+                      setAccessRules(team);
+                    }}
+                  >
+                    <ShieldCheck aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+                    {t("teams.authoring.access")}
+                  </Button>
+                  <Button
+                    className="h-auto min-h-9 justify-start! gap-2 px-2 py-1.5 text-left"
+                    variant="ghost"
+                    disabled={locked || !authenticated}
+                    onClick={(event) => {
+                      sshOpener.current = event.currentTarget;
+                      setSshSetup(team);
+                    }}
+                  >
+                    <FileKey aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+                    {t("teams.ssh.open")}
+                  </Button>
+                  <Button
+                    className="h-auto min-h-9 justify-start! gap-2 px-2 py-1.5 text-left"
+                    variant="ghost"
+                    disabled={locked || !authenticated}
+                    onClick={(event) => {
+                      requestsOpener.current = event.currentTarget;
+                      setRequests(team);
+                    }}
+                  >
+                    <ListChecks aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+                    {t("teams.requests.open")}
+                  </Button>
+                  <Button
+                    className="h-auto min-h-9 justify-start! gap-2 px-2 py-1.5 text-left"
+                    variant="ghost"
+                    disabled={locked || !authenticated}
+                    onClick={(event) => {
+                      grantsOpener.current = event.currentTarget;
+                      setGrants(team);
+                    }}
+                  >
+                    <KeyRound aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+                    {t("teams.grants.open")}
+                  </Button>
+                </div>
               </li>
             ))}
           </ul>
@@ -535,7 +561,6 @@ export function TeamSettings({
             <Field
               ref={editField}
               label={t("teams.settings.name")}
-              hint={t("teams.settings.hint")}
               value={editName}
               onChange={(event) => setEditName(event.target.value)}
               maxLength={128}

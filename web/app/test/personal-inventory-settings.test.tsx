@@ -91,6 +91,17 @@ function fixture({
   };
 }
 
+it("keeps sync available without offering selection or restore actions for empty lists", async () => {
+  const f = fixture();
+  f.set({ ...f.status(), objects: [] });
+  render(f.view());
+  expect(await screen.findByRole("button", { name: "Sync now" })).toBeTruthy();
+  expect(screen.getByText(/No local items to add/)).toBeTruthy();
+  expect(screen.getByText(/No original copies yet/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Review selected|Restore selected copies/ })).toBeNull();
+  expect(screen.queryByText(/Shared credentials include/)).toBeNull();
+});
+
 it("shows the last confirmed time in the device locale and keeps cursors in diagnostics", async () => {
   const f = fixture({ locale: "zh-Hans" });
   const time = Date.UTC(2026, 11, 14, 8, 5);
@@ -110,6 +121,7 @@ it("reads progress locally and requires exact selection, a review, and explicit 
   const f = fixture();
   const { container } = render(f.view());
   expect(await screen.findByText("No sync time recorded yet")).toBeTruthy();
+  expect(screen.getByText(/Shared credentials include/)).toBeTruthy();
   await userEvent.click(screen.getByText("Sync diagnostics"));
   expect(screen.getByText("9007199254740993")).toBeTruthy();
   expect(screen.getByText("9007199254740992")).toBeTruthy();

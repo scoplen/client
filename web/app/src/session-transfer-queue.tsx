@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useProfileCommands } from "./account-profiles";
-import { Button } from "@scoplen/ui";
-import { Download, Upload } from "lucide-react";
+import { Button, IconButton } from "@scoplen/ui";
+import { Download, Pause, Play, Upload, X } from "lucide-react";
 import { useId, useRef, useState, type RefObject } from "react";
 import { useI18n } from "./i18n";
 import { type SessionTransferIssue, type SessionTransferItem, type SessionTransferQueueSnapshot } from "./ipc/bindings";
@@ -119,7 +119,7 @@ export function SessionTransferQueue({
 
   return (
     <section aria-labelledby={headingId} className="min-h-0 shrink-0 border-t border-border">
-      <div className="flex items-center justify-between gap-2 px-3 pt-3">
+      <div className="flex items-center justify-between gap-2 px-3 py-2">
         <h3 id={headingId} className="m-0 text-xs font-semibold">
           {t("session.transfers.title")}
         </h3>
@@ -129,7 +129,9 @@ export function SessionTransferQueue({
           </span>
         ) : null}
       </div>
-      <p className="m-0 px-3 py-2 text-xs text-muted">{t("session.transfers.background")}</p>
+      {snapshot && snapshot.outstanding > 0 ? (
+        <p className="m-0 px-3 pb-2 text-xs text-muted-foreground">{t("session.transfers.background")}</p>
+      ) : null}
       {hasPaused ? <p className="m-0 px-3 pb-2 text-xs text-muted">{t("session.transfers.pausedHelp")}</p> : null}
       {currentIssue ? (
         <p role="alert" className="m-0 px-3 pb-2 text-xs text-attention">
@@ -218,28 +220,25 @@ export function SessionTransferQueue({
               </div>
               <div className="flex flex-wrap justify-end gap-1">
                 {actionAvailable(item, "pause") ? (
-                  <Button
-                    variant="ghost"
+                  <IconButton
                     disabled={visibleAction?.pending}
                     onClick={() => void request(item, "pause")}
-                    aria-label={t("session.transfers.pauseNamed", { name: item.name })}
+                    label={t("session.transfers.pauseNamed", { name: item.name })}
                   >
-                    {t("session.transfers.pause")}
-                  </Button>
+                    <Pause aria-hidden="true" className="size-4" />
+                  </IconButton>
                 ) : null}
                 {actionAvailable(item, "resume") ? (
-                  <Button
-                    variant="ghost"
+                  <IconButton
                     disabled={visibleAction?.pending}
                     onClick={() => void request(item, "resume")}
-                    aria-label={t("session.transfers.resumeNamed", { name: item.name })}
+                    label={t("session.transfers.resumeNamed", { name: item.name })}
                   >
-                    {t("session.transfers.resume")}
-                  </Button>
+                    <Play aria-hidden="true" className="size-4" />
+                  </IconButton>
                 ) : null}
                 {actionAvailable(item, "cancel") ? (
-                  <Button
-                    variant="ghost"
+                  <IconButton
                     disabled={
                       visibleAction?.pending &&
                       !(
@@ -249,10 +248,10 @@ export function SessionTransferQueue({
                       )
                     }
                     onClick={() => void request(item, "cancel")}
-                    aria-label={t("session.transfers.cancelNamed", { name: item.name })}
+                    label={t("session.transfers.cancelNamed", { name: item.name })}
                   >
-                    {t("session.files.cancel")}
-                  </Button>
+                    <X aria-hidden="true" className="size-4" />
+                  </IconButton>
                 ) : null}
                 {actionAvailable(item, "acknowledge") ? (
                   <Button

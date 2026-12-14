@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import { Button, Dialog, Field, Select } from "@scoplen/ui";
+import { Button, Dialog, Field, IconButton, Select } from "@scoplen/ui";
+import { PanelsTopLeft, RefreshCw, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useProfileCommands } from "./account-profiles";
 import { useI18n } from "./i18n";
@@ -172,23 +173,23 @@ export function WorkspacesDialog({
                 </p>
               </div>
               {!item.issue ? (
-                <Button variant="ghost" disabled={busy} onClick={() => open(item, true)}>
-                  {t("workspaces.review")}
-                </Button>
+                <IconButton label={t("workspaces.review")} disabled={busy} onClick={() => open(item, true)}>
+                  <PanelsTopLeft aria-hidden="true" className="size-4" />
+                </IconButton>
               ) : null}
               <Button variant="ghost" disabled={busy || !!item.issue} onClick={() => open(item)}>
                 {t("workspaces.open")}
               </Button>
-              <Button
-                variant="ghost"
+              <IconButton
+                label={t("workspaces.delete")}
                 disabled={busy}
                 onClick={() => {
                   setDeleting(item);
                   setIssue(null);
                 }}
               >
-                {t("workspaces.delete")}
-              </Button>
+                <Trash2 aria-hidden="true" className="size-4" />
+              </IconButton>
             </li>
           ))}
         </ul>
@@ -276,7 +277,9 @@ export function WorkspacesDialog({
               />
               <fieldset disabled={busy || offline || teamSessions} className="m-0 min-w-0 space-y-3 border-0 p-0">
                 <legend className="mb-2 font-medium">{t("workspaces.selectForwards")}</legend>
-                <p className="m-0 text-muted-foreground">{t("workspaces.forwardHelp")}</p>
+                {choices && choices.forwards.length > 0 ? (
+                  <p className="m-0 text-muted-foreground">{t("workspaces.forwardHelp")}</p>
+                ) : null}
                 {!choices && !choicesFailed ? <p role="status">{t("workspaces.loadingForwards")}</p> : null}
                 {choicesFailed ? (
                   <p role="alert" className="text-attention">
@@ -334,7 +337,9 @@ export function WorkspacesDialog({
                       </Button>
                     </div>
                   ))}
-                <p className="m-0 text-xs text-muted-foreground">{t("workspaces.forwardLimit")}</p>
+                {choices && choices.forwards.length > 0 ? (
+                  <p className="m-0 text-xs text-muted-foreground">{t("workspaces.forwardLimit")}</p>
+                ) : null}
               </fieldset>
               {!hasSessions || offline ? (
                 <p className="m-0 text-muted-foreground">
@@ -363,8 +368,8 @@ export function WorkspacesDialog({
                 {list(true)}
               </>
             )}
-            <Button
-              variant="ghost"
+            <IconButton
+              label={t("workspaces.refresh")}
               disabled={busy}
               onClick={() => {
                 setIssue(null);
@@ -372,8 +377,8 @@ export function WorkspacesDialog({
                 void reload();
               }}
             >
-              {t("workspaces.refresh")}
-            </Button>
+              <RefreshCw aria-hidden="true" className="size-4" />
+            </IconButton>
           </>
         )}
         {issue ? (

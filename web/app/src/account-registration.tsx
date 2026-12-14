@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { ExternalLink, FileInput } from "lucide-react";
 import { Button, Field } from "@scoplen/ui";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
@@ -350,9 +351,9 @@ export function AccountRegistration({ setupRequest = 0 }: { setupRequest?: numbe
           <h2 id="hosted-title" className="text-base font-medium">
             {t("sync.title")}
           </h2>
-          <p className="text-muted-foreground">{t("sync.description")}</p>
           {code === null ? (
-            <Button variant="primary" className="mt-1" disabled={busy} onClick={() => void connect()}>
+            <Button className="gap-1.5" disabled={busy} onClick={() => void connect()}>
+              <ExternalLink aria-hidden="true" className="size-4" />
               {t("sync.continue")}
             </Button>
           ) : (
@@ -413,7 +414,8 @@ export function AccountRegistration({ setupRequest = 0 }: { setupRequest?: numbe
                 </p>
               ) : null}
               <div className="flex flex-wrap gap-2">
-                <Button disabled={busy} onClick={() => chooseSetup(null, false)}>
+                <Button className="gap-1.5" disabled={busy} onClick={() => chooseSetup(null, false)}>
+                  <FileInput aria-hidden="true" className="size-4" />
                   {t(entrySetup ? "accounts.setupReplace" : "accounts.setupChoose")}
                 </Button>
                 {entrySetup ? (
@@ -484,14 +486,15 @@ export function AccountRegistration({ setupRequest = 0 }: { setupRequest?: numbe
       {!loading && !pending && !discovered && code === null && mode === "signIn" ? (
         <div className="mt-5 grid justify-items-start gap-3 border-t border-border pt-4 text-sm">
           {hosted ? (
-            <>
+            <div className="grid justify-items-start gap-2">
               {hosted === "official" ? (
-                <div>
-                  <p>{t("accounts.hostedOffer")}</p>
-                  <p className="mt-1 text-xs text-muted-foreground">{t("accounts.hostedLimit")}</p>
-                </div>
+                <p id="hosted-limit" className="text-sm text-muted-foreground">
+                  {t("accounts.hostedLimit")}
+                </p>
               ) : null}
               <Button
+                className="gap-1.5"
+                aria-describedby={hosted === "official" ? "hosted-limit" : undefined}
                 disabled={busy}
                 onClick={() =>
                   void run(async () => {
@@ -500,9 +503,10 @@ export function AccountRegistration({ setupRequest = 0 }: { setupRequest?: numbe
                   })
                 }
               >
+                <ExternalLink aria-hidden="true" className="size-4" />
                 {t(hosted === "official" ? "accounts.hostedPersonal" : "accounts.hostedCustom")}
               </Button>
-            </>
+            </div>
           ) : null}
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className="text-muted-foreground">{t("accounts.existingServer")}</span>

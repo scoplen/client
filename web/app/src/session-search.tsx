@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-import { Button, Field, IconButton } from "@scoplen/ui";
+import { IconButton } from "@scoplen/ui";
 import type { ScoplenTerminalElement } from "@scoplen/terminal";
-import { X } from "lucide-react";
+import { ArrowDown, ArrowUp, CaseSensitive, Search, X } from "lucide-react";
 import { useEffect, useId, useState, type RefObject } from "react";
 import { useI18n } from "./i18n";
 
@@ -57,8 +57,8 @@ export function SessionSearch({
   return (
     <form
       role="search"
+      className="absolute inset-0 flex items-center gap-1 overflow-auto bg-background px-2 text-xs text-muted-foreground"
       aria-label={t("session.find.open")}
-      className="absolute inset-0 overflow-y-auto bg-background px-4 py-1.5"
       onSubmit={(event) => {
         event.preventDefault();
         find();
@@ -76,45 +76,57 @@ export function SessionSearch({
         }
       }}
     >
-      <div className="flex flex-wrap items-end gap-2">
-        <Field
+      <label className="relative flex min-w-20 flex-1 items-center">
+        <Search aria-hidden="true" className="pointer-events-none absolute left-2 size-4" />
+        <input
           ref={input}
-          label={t("session.find.query")}
-          className="min-w-0 flex-[1_1_9rem]"
+          aria-label={t("session.find.query")}
+          placeholder={t("session.find.query")}
           value={query}
           aria-describedby={result === "idle" ? hintId : `${hintId} ${resultId}`}
           aria-invalid={result === "error" || undefined}
           autoComplete="off"
           spellCheck={false}
+          className="ui-input h-8 w-full min-w-0 pr-8 pl-8 text-sm"
           onChange={(event) => {
             setQuery(event.currentTarget.value);
             clear();
           }}
         />
-        <div className="flex flex-wrap items-center gap-1">
-          <Button variant="ghost" disabled={!query} onClick={() => find(true)}>
-            {t("session.find.previous")}
-          </Button>
-          <Button variant="ghost" disabled={!query} type="submit">
-            {t("session.find.next")}
-          </Button>
-          <IconButton label={t("session.find.close")} onClick={close}>
-            <X aria-hidden="true" className="size-4" />
-          </IconButton>
-        </div>
-      </div>
-      <div className="mt-1 flex flex-wrap gap-x-3 text-xs text-muted-foreground">
-        {result !== "idle" ? (
-          <p
-            id={resultId}
-            role={result === "error" ? "alert" : "status"}
-            className={result === "error" ? "text-attention" : undefined}
-          >
-            {t(`session.find.${result}`)}
-          </p>
-        ) : null}
-        <p id={hintId}>{t("session.find.hint")}</p>
-      </div>
+        <span className="absolute right-2" title={t("session.find.hint")}>
+          <CaseSensitive aria-hidden="true" className="size-4" />
+        </span>
+      </label>
+      <span id={hintId} className="sr-only">
+        {t("session.find.hint")}
+      </span>
+      {result !== "idle" ? (
+        <p
+          id={resultId}
+          role={result === "error" ? "alert" : "status"}
+          className={
+            result === "match"
+              ? "sr-only"
+              : `mx-1 my-0 max-h-full max-w-[40%] overflow-y-auto leading-tight ${result === "error" ? "text-attention" : ""}`
+          }
+        >
+          {t(`session.find.${result}`)}
+        </p>
+      ) : null}
+      <IconButton
+        label={t("session.find.previous")}
+        disabled={!query}
+        onClick={() => find(true)}
+        aria-keyshortcuts="Shift+Enter"
+      >
+        <ArrowUp aria-hidden="true" className="size-4" />
+      </IconButton>
+      <IconButton label={t("session.find.next")} disabled={!query} type="submit" aria-keyshortcuts="Enter">
+        <ArrowDown aria-hidden="true" className="size-4" />
+      </IconButton>
+      <IconButton label={t("session.find.close")} onClick={close}>
+        <X aria-hidden="true" className="size-4" />
+      </IconButton>
     </form>
   );
 }

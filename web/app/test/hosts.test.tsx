@@ -377,7 +377,7 @@ describe("the host list", () => {
     expect(rows[0]).toContain("prod-api-01");
     expect(rows[1]).toContain("prod-db-01");
     expect(screen.getByText("dba@10.0.4.12")).toBeTruthy();
-    expect(screen.getByText("· Through prod-jump")).toBeTruthy();
+    expect(screen.getByText("Through prod-jump")).toBeTruthy();
     expect(screen.getByText("mia@jump.example.com:2222")).toBeTruthy();
     expect(await violations(container)).toEqual([]);
   });
@@ -910,7 +910,7 @@ describe("importing an OpenSSH config", () => {
       return result;
     });
     const dialog = await open(api);
-    expect(within(dialog).getByText(/Add a credential in Manage inventory, then refresh/)).toBeTruthy();
+    expect(within(dialog).getByText(/Add a credential in Keys, then refresh/)).toBeTruthy();
     expect(within(dialog).getByRole("button", { name: "Import hosts" }).hasAttribute("disabled")).toBe(true);
   });
 
@@ -1211,6 +1211,6 @@ describe("in Chinese", () => {
     show(sampleInventory(sampleHosts()), "zh-Hans");
     expect(await screen.findByText("7 台主机")).toBeTruthy();
     expect(screen.getByRole("heading", { level: 1, name: "我的主机" })).toBeTruthy();
-    expect(screen.getByText("· 经由堡垒机（staging-net）")).toBeTruthy();
+    expect(screen.getByText("经由堡垒机（staging-net）")).toBeTruthy();
   });
 });

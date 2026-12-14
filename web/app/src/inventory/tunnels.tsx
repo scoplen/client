@@ -96,11 +96,8 @@ export function TunnelsHome() {
   return (
     <div className="h-full min-h-0 overflow-y-auto px-6 py-6">
       <div className="mx-auto max-w-4xl">
-        <header className="flex flex-wrap items-start gap-4 pb-6">
-          <div className="min-w-0 flex-1">
-            <h1 className="ui-display text-3xl">{t("tunnels.title")}</h1>
-            <p className="mt-1 max-w-2xl text-sm text-muted-foreground">{t("tunnels.description")}</p>
-          </div>
+        <header className="flex flex-wrap items-center gap-4 pb-6">
+          <h1 className="ui-display min-w-0 flex-1 text-2xl">{t("tunnels.title")}</h1>
           <Button
             ref={addTrigger}
             variant="primary"

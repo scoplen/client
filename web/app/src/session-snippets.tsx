@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { Button, Dialog, Field, IconButton, Select, TextAreaField } from "@scoplen/ui";
-import { Braces } from "lucide-react";
+import { Braces, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useProfileCommands } from "./account-profiles";
 import { useI18n } from "./i18n";
@@ -385,14 +385,36 @@ export function SessionSnippets({
       }}
       footer={
         <>
-          {mode !== "library" ? (
+          {mode === "library" ? (
+            <IconButton
+              label={t(teamSelected ? "snippets.team.refresh" : "snippets.refresh")}
+              disabled={busy || loading}
+              className="self-center"
+              onClick={() =>
+                void run(async () => {
+                  if (!teamSelected || !source) return reload();
+                  library();
+                  teamFence.current = null;
+                  setItems([]);
+                  setTeamLibrary(null);
+                  setRefreshFailed(false);
+                  const result = await commands.refreshTeamAssets(source.organizationId);
+                  if (!alive.current) return;
+                  setRefreshFailed(result.status === "error");
+                  await reload();
+                })
+              }
+            >
+              <RefreshCw aria-hidden="true" className="size-4" />
+            </IconButton>
+          ) : (
             <Button variant="ghost" disabled={busy} onClick={library}>
               {t("snippets.back")}
             </Button>
-          ) : null}
+          )}
           {mode === "library" && !teamSelected ? (
-            <Button variant="primary" disabled={busy || loading} onClick={() => edit(null)}>
-              {t("snippets.add")}
+            <Button className="gap-1.5" variant="primary" disabled={busy || loading} onClick={() => edit(null)}>
+              <Plus aria-hidden="true" className="size-4" /> {t("snippets.add")}
             </Button>
           ) : null}
           {mode === "edit" ? (
@@ -489,26 +511,6 @@ export function SessionSnippets({
       ) : null}
       {mode === "library" ? (
         <>
-          <Button
-            variant="ghost"
-            disabled={busy || loading}
-            onClick={() =>
-              void run(async () => {
-                if (!teamSelected || !source) return reload();
-                library();
-                teamFence.current = null;
-                setItems([]);
-                setTeamLibrary(null);
-                setRefreshFailed(false);
-                const result = await commands.refreshTeamAssets(source.organizationId);
-                if (!alive.current) return;
-                setRefreshFailed(result.status === "error");
-                await reload();
-              })
-            }
-          >
-            {t(teamSelected ? "snippets.team.refresh" : "snippets.refresh")}
-          </Button>
           {teamSelected && refreshFailed ? (
             <p role="alert" className="mt-3 text-sm text-attention">
               {t("snippets.team.failed")}
@@ -533,7 +535,7 @@ export function SessionSnippets({
           ) : null}
           {!loading && !items.length ? (
             !teamSelected || teamLibrary?.fence ? (
-              <p className="mt-3 text-sm text-muted-foreground">
+              <p className="text-sm text-muted-foreground">
                 {t(teamSelected ? "snippets.team.empty" : "snippets.empty")}
               </p>
             ) : null
@@ -593,11 +595,11 @@ export function SessionSnippets({
                   </Button>
                   {!teamSelected && !snippet.readOnly ? (
                     <>
-                      <Button variant="ghost" disabled={busy} onClick={() => edit(snippet)}>
-                        {t("snippets.edit")}
-                      </Button>
-                      <Button
-                        variant="ghost"
+                      <IconButton label={t("snippets.edit")} disabled={busy} onClick={() => edit(snippet)}>
+                        <Pencil aria-hidden="true" className="size-4" />
+                      </IconButton>
+                      <IconButton
+                        label={t("snippets.delete")}
                         disabled={busy}
                         onClick={() => {
                           setSelected(snippet);
@@ -605,8 +607,8 @@ export function SessionSnippets({
                           setMode("delete");
                         }}
                       >
-                        {t("snippets.delete")}
-                      </Button>
+                        <Trash2 aria-hidden="true" className="size-4" />
+                      </IconButton>
                     </>
                   ) : null}
                 </div>
@@ -758,7 +760,9 @@ export function SessionSnippets({
           {!selected.readOnly && !selected.issue ? (
             <fieldset disabled={busy} className="min-w-0 border-0 border-t border-border p-0 pt-4">
               <legend className="px-1 text-sm font-medium">{t("snippets.targets")}</legend>
-              <p className="mt-1 text-sm text-muted-foreground">{t("snippets.targetsHint")}</p>
+              {targets.length > 1 ? (
+                <p className="mt-1 text-sm text-muted-foreground">{t("snippets.targetsHint")}</p>
+              ) : null}
               <div className="flex max-h-52 flex-col gap-3 overflow-auto">
                 {targets.map((candidate, index) => {
                   const key = targetKey(candidate);

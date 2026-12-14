@@ -12,7 +12,24 @@ import {
   Tag,
   useContextMenu,
 } from "@scoplen/ui";
-import { Copy, Plug, Plus, RotateCcw, Star, Trash2 } from "lucide-react";
+import {
+  Cable,
+  Clock3,
+  Copy,
+  FileInput,
+  Folder,
+  FolderOpen,
+  KeyRound,
+  Plug,
+  Plus,
+  RotateCcw,
+  Route,
+  Server,
+  SquareTerminal,
+  Star,
+  Trash2,
+  UserRound,
+} from "lucide-react";
 import { useContext, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useI18n } from "../i18n";
 import { AddHostDialog } from "./add-host";
@@ -38,7 +55,7 @@ type Toast = { message: string; undo?: string; retryHost?: { host: HostSummary; 
 /**
  * The Hosts tab: where the inventory is, and the way into every session.
  * The sidebar stays in place; choosing a host list, or logins, keys, or
- * routes under Manage inventory, changes what is shown beside it.
+ * routes, changes what is shown beside it.
  */
 export function HostsHome({
   manage = false,
@@ -245,8 +262,8 @@ export function HostsHome({
         <>
           <section aria-labelledby="hosts-title" className="@container flex min-w-0 flex-1 flex-col">
             <header className="flex flex-wrap items-center gap-x-4 gap-y-3 px-6 pt-6 pb-4">
-              <div className="flex min-w-max flex-1 items-baseline gap-3">
-                <h1 id="hosts-title" className="ui-display text-2xl">
+              <div className="flex min-w-0 basis-full items-baseline gap-3 @xl:flex-1">
+                <h1 id="hosts-title" className="ui-display truncate text-2xl" title={title}>
                   {title}
                 </h1>
                 {hosts.state === "ready" ? (
@@ -258,7 +275,7 @@ export function HostsHome({
               <SearchField
                 ref={search}
                 label={t("hosts.search")}
-                placeholder={t("hosts.search.placeholder")}
+                placeholder={t("hosts.search")}
                 clearLabel={t("hosts.search.clear")}
                 value={query}
                 onChange={(value) => {
@@ -324,7 +341,8 @@ export function HostsHome({
                         <div className="mt-5 w-full max-w-lg">
                           <QuickConnectForm onReview={setAdding} />
                           <div className="mt-4 flex flex-wrap justify-center gap-2">
-                            <Button busy={importing.busy} onClick={() => void importing.start()}>
+                            <Button className="gap-1.5" busy={importing.busy} onClick={() => void importing.start()}>
+                              <FileInput aria-hidden="true" className="size-4" />
                               {t("hosts.importOpenSsh")}
                             </Button>
                           </div>
@@ -563,18 +581,23 @@ function RecentSessionRow({
   const date = new Date(Number(session.startedAt));
   const formatted = Number.isNaN(date.getTime()) ? "" : date.toLocaleString();
   const team = session.target.kind !== "personal" ? session.target.source : null;
+  const Kind = session.kind === "terminal" ? SquareTerminal : session.kind === "files" ? FolderOpen : Cable;
+  const kind = t(`hosts.recentSessions.kind.${session.kind}`);
   const content = (
     <>
-      <span className="flex min-w-0 items-center justify-between gap-3">
+      <span className="flex min-w-0 items-center gap-2">
         <span className="truncate text-sm font-medium text-foreground">{session.hostName}</span>
-        <span className="shrink-0 text-xs text-muted-foreground">{t(`hosts.recentSessions.kind.${session.kind}`)}</span>
+        <span className="order-first shrink-0 text-muted-foreground" title={kind}>
+          <Kind aria-hidden="true" className="size-4" />
+          <span className="sr-only">{kind}</span>
+        </span>
       </span>
       {team ? (
-        <span className="break-all text-xs text-muted-foreground">
+        <span className="break-all pl-6 text-xs text-muted-foreground">
           {t("teams.title")} · {team.organizationId} · {team.origin}
         </span>
       ) : null}
-      <span className="flex min-w-0 items-center justify-between gap-3 text-xs text-muted-foreground">
+      <span className="flex min-w-0 items-center justify-between gap-3 pl-6 text-xs text-muted-foreground">
         <span className="truncate font-mono">
           {session.username ? `${session.username}@` : ""}
           {session.address}
@@ -584,7 +607,7 @@ function RecentSessionRow({
           {t(`hosts.recentSessions.${status}`)}
         </span>
       </span>
-      <span className="flex flex-wrap items-center justify-between gap-x-3 text-xs text-muted-foreground">
+      <span className="flex flex-wrap items-center justify-between gap-x-3 pl-6 text-xs text-muted-foreground">
         {formatted ? <time dateTime={date.toISOString()}>{formatted}</time> : null}
         {location && <span>{location}</span>}
       </span>
@@ -662,8 +685,10 @@ function ObjectItem({ current, onClick, children }: { current: boolean; onClick:
   );
 }
 
+const sourceIcons = { all: Server, favorites: Star, recent: Clock3, group: Folder };
+
 const sideItem =
-  "flex h-8 w-auto items-center truncate rounded-md pr-3 pl-3.5 text-left text-sm text-muted-foreground transition-colors duration-(--duration-micro) hover:bg-inset hover:text-foreground aria-[current=page]:bg-raised aria-[current=page]:font-medium aria-[current=page]:text-foreground aria-[current=page]:shadow-(--scoplen-shadow-card) md:w-full";
+  "flex h-8 w-auto items-center gap-2.5 truncate rounded-md pr-3 pl-3.5 text-left text-sm text-muted-foreground transition-colors duration-(--duration-micro) hover:bg-inset hover:text-foreground aria-[current=page]:bg-raised aria-[current=page]:font-medium aria-[current=page]:text-foreground aria-[current=page]:shadow-(--scoplen-shadow-card) md:w-full";
 
 function Sidebar({
   source,
@@ -695,25 +720,29 @@ function Sidebar({
     objects === null &&
     other.kind === source.kind &&
     (other.kind !== "group" || (source.kind === "group" && source.id === other.id));
-  const item = (label: string, target: HostSource, depth = 0, count?: number) => (
-    <li key={target.kind === "group" ? target.id : target.kind} className="relative shrink-0">
-      {is(target) ? <Pick /> : null}
-      <button
-        type="button"
-        aria-current={is(target) ? "page" : undefined}
-        onClick={() => onSource(target)}
-        style={{ paddingLeft: `${0.875 + depth * 0.875}rem` }}
-        className={sideItem}
-      >
-        <span className="truncate">{label}</span>
-        {count !== undefined ? (
-          <span aria-hidden="true" className="ml-auto pl-2 text-xs tabular-nums opacity-70">
-            {count}
-          </span>
-        ) : null}
-      </button>
-    </li>
-  );
+  const item = (label: string, target: HostSource, depth = 0, count?: number) => {
+    const Icon = sourceIcons[target.kind];
+    return (
+      <li key={target.kind === "group" ? target.id : target.kind} className="relative shrink-0">
+        {is(target) ? <Pick /> : null}
+        <button
+          type="button"
+          aria-current={is(target) ? "page" : undefined}
+          onClick={() => onSource(target)}
+          style={{ paddingLeft: `${0.875 + depth * 0.875}rem` }}
+          className={sideItem}
+        >
+          <Icon aria-hidden="true" className="size-4 shrink-0" />
+          <span className="truncate">{label}</span>
+          {count !== undefined ? (
+            <span aria-hidden="true" className="ml-auto pl-2 text-xs tabular-nums opacity-70">
+              {count}
+            </span>
+          ) : null}
+        </button>
+      </li>
+    );
+  };
 
   // Groups nested under their parents, depth first.
   const ordered: { group: GroupSummary; depth: number }[] = [];
@@ -728,7 +757,7 @@ function Sidebar({
   return (
     <nav
       aria-label={t("hosts.sidebar")}
-      className="flex max-w-full shrink-0 items-center gap-3 overflow-x-auto border-b-(length:--scoplen-border-width) border-border bg-inset/40 px-3 py-2 md:w-56 md:flex-col md:items-stretch md:gap-6 md:overflow-y-auto md:border-r-(length:--scoplen-border-width) md:border-b-0 md:py-5"
+      className="flex max-w-full shrink-0 items-center gap-3 overflow-x-auto border-b-(length:--scoplen-border-width) border-border bg-inset/40 px-3 py-2 md:w-56 md:flex-col md:items-stretch md:overflow-y-auto md:border-r-(length:--scoplen-border-width) md:border-b-0 md:py-5"
     >
       <ul className="m-0 flex shrink-0 list-none gap-0.5 p-0 md:flex-col">
         {item(t("hosts.title"), { kind: "all" })}
@@ -736,10 +765,8 @@ function Sidebar({
         {recent ? item(t("hosts.recent"), { kind: "recent" }) : null}
       </ul>
       {ordered.length > 0 ? (
-        <div className="shrink-0 border-l border-border pl-3 md:border-0 md:pl-0">
-          <h2 className="mb-1.5 hidden px-3.5 text-[0.6875rem] font-semibold tracking-wide text-muted-foreground uppercase md:block">
-            {t("hosts.groups")}
-          </h2>
+        <div className="shrink-0 border-l border-border pl-3 md:border-t md:border-l-0 md:pt-3 md:pl-0">
+          <h2 className="sr-only">{t("hosts.groups")}</h2>
           <ul className="m-0 flex list-none gap-0.5 p-0 md:flex-col">
             {ordered.map(({ group, depth }) =>
               item(group.name, { kind: "group", id: group.id }, depth, group.hostCount),
@@ -748,21 +775,21 @@ function Sidebar({
         </div>
       ) : null}
       {onOpenObjects ? (
-        <div className="shrink-0 border-l border-border pl-3 md:border-0 md:pl-0">
-          <h2 className="mb-1.5 hidden px-3.5 text-[0.6875rem] font-semibold tracking-wide text-muted-foreground uppercase md:block">
-            {t("hosts.manage")}
-          </h2>
+        <div className="shrink-0 border-l border-border pl-3 md:border-t md:border-l-0 md:pt-3 md:pl-0">
+          <h2 className="sr-only">{t("hosts.manage")}</h2>
           <ul className="m-0 flex list-none gap-0.5 p-0 md:flex-col">
             <li className="shrink-0">
               <ObjectItem current={objects === "logins"} onClick={() => onOpenObjects("logins")}>
+                <UserRound aria-hidden="true" className="size-4 shrink-0" />
                 {t("frame.logins")}
               </ObjectItem>
             </li>
             <li className="shrink-0">
               <ObjectItem current={objects === "tunnels"} onClick={() => onOpenObjects("tunnels")}>
+                <Cable aria-hidden="true" className="size-4 shrink-0" />
                 {t("tunnels.title")}
                 {attention ? (
-                  <span className="ml-2 text-xs text-attention">
+                  <span className="ml-auto text-xs text-attention">
                     {t("tunnels.attentionCount", { count: attention })}
                   </span>
                 ) : null}
@@ -771,6 +798,7 @@ function Sidebar({
             {keys ? (
               <li className="shrink-0">
                 <ObjectItem current={objects === "keys"} onClick={() => onOpenObjects("keys")}>
+                  <KeyRound aria-hidden="true" className="size-4 shrink-0" />
                   {t("frame.keys")}
                 </ObjectItem>
               </li>
@@ -778,6 +806,7 @@ function Sidebar({
             {routes ? (
               <li className="shrink-0">
                 <ObjectItem current={objects === "routes"} onClick={() => onOpenObjects("routes")}>
+                  <Route aria-hidden="true" className="size-4 shrink-0" />
                   {t("frame.routes")}
                 </ObjectItem>
               </li>
@@ -933,12 +962,18 @@ function HostRow({
           </span>
           {logins.length ? (
             logins.map((login) => (
-              <span key={login.id} className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-                <span className="min-w-0 truncate font-mono">
+              <span
+                key={login.id}
+                className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground"
+              >
+                <span className="min-w-0 font-mono wrap-anywhere">
                   {sshEndpoint(host.address, host.port, login.username)}
                 </span>
                 {login.route.kind !== "direct" ? (
-                  <span className="min-w-0 truncate">· {routeText(t, login.route)}</span>
+                  <span className="inline-flex min-w-0 items-center gap-1 wrap-anywhere">
+                    <Route aria-hidden="true" className="size-3 shrink-0" />
+                    {routeText(t, login.route)}
+                  </span>
                 ) : null}
               </span>
             ))

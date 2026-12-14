@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useProfileCommands } from "./account-profiles";
-import { Button, Confirm, Dialog } from "@scoplen/ui";
+import { Button, Confirm, Dialog, IconButton } from "@scoplen/ui";
+import { RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { catalogs, useI18n } from "./i18n";
 import { PersonalHistorySettings } from "./personal-history-settings";
@@ -132,6 +133,7 @@ export function PersonalInventorySettings({
     setPreview(null);
     setConfirmed(false);
   };
+  const localObjects = status?.objects.filter((object) => !object.personal && !object.deleted) ?? [];
   const label = (object: PersonalInventoryObject) => object.name ?? object.id;
   const selectedRecoveryObjects = new Set(
     status?.recovery.filter((copy) => recoverySelected.has(copy.id)).map((copy) => copy.object.id),
@@ -160,7 +162,6 @@ export function PersonalInventorySettings({
         {t("settings.personal.inventory.title")}
       </h4>
       <p className="mt-2 text-sm text-muted-foreground">{t("settings.personal.inventory.body")}</p>
-      <p className="mt-2 text-sm text-muted-foreground">{t("settings.personal.inventory.content")}</p>
       {failed ? (
         <p role="alert" className="mt-4 text-sm text-attention">
           {t(`settings.personal.inventory.error.${failed}`)}
@@ -201,13 +202,17 @@ export function PersonalInventorySettings({
             </dl>
             <p className="mt-2 break-all">{t("settings.personal.inventory.vault", { id: status.vaultId })}</p>
           </details>
-          <div className="mt-4 flex flex-wrap gap-3">
+          <div className="mt-4 flex flex-wrap items-center gap-2">
             <Button variant="primary" disabled={blocked || !authenticated} onClick={() => sync(null)}>
               {t("settings.personal.inventory.sync")}
             </Button>
-            <Button disabled={blocked} onClick={() => void run(commands.personalInventoryStatus, setStatus)}>
-              {t("settings.personal.inventory.reload")}
-            </Button>
+            <IconButton
+              label={t("settings.personal.inventory.reload")}
+              disabled={blocked}
+              onClick={() => void run(commands.personalInventoryStatus, setStatus)}
+            >
+              <RefreshCw aria-hidden="true" className="size-4" />
+            </IconButton>
           </div>
           {!authenticated ? (
             <p className="mt-2 text-sm text-muted-foreground">{t("settings.personal.inventory.authenticate")}</p>
@@ -253,43 +258,45 @@ export function PersonalInventorySettings({
           ) : null}
           <fieldset className="mt-6 min-w-0" disabled={blocked}>
             <legend className="text-sm font-medium">{t("settings.personal.inventory.local")}</legend>
-            <p className="mt-2 text-sm text-muted-foreground">{t("settings.personal.inventory.selectBody")}</p>
-            <ul className="mt-3 max-h-64 list-none space-y-3 overflow-y-auto p-0">
-              {status.objects
-                .filter((object) => !object.personal && !object.deleted)
-                .map((object) => (
-                  <li key={object.id}>
-                    <label className="flex min-w-0 items-start gap-3 text-sm">
-                      <input
-                        type="checkbox"
-                        className="mt-1 shrink-0 accent-primary"
-                        checked={selected.has(object.id)}
-                        disabled={object.excluded}
-                        onChange={() => toggle(object.id)}
-                      />
-                      <span className="min-w-0">{describe(object)}</span>
-                    </label>
-                  </li>
-                ))}
-            </ul>
-            {!status.objects.some((object) => !object.personal && !object.deleted) ? (
+            {localObjects.length === 0 ? (
               <p className="mt-2 text-sm text-muted-foreground">{t("settings.personal.inventory.empty")}</p>
-            ) : null}
-            <Button
-              className="mt-4"
-              disabled={blocked || selected.size === 0 || !authenticated}
-              onClick={() =>
-                void run(
-                  () => commands.previewPersonalInventory([...selected]),
-                  (data) => {
-                    setPreview(data);
-                    setConfirmed(false);
-                  },
-                )
-              }
-            >
-              {t("settings.personal.inventory.review", { count: selected.size })}
-            </Button>
+            ) : (
+              <>
+                <p className="mt-2 text-sm text-muted-foreground">{t("settings.personal.inventory.content")}</p>
+                <p className="mt-2 text-sm text-muted-foreground">{t("settings.personal.inventory.selectBody")}</p>
+                <ul className="mt-3 max-h-64 list-none space-y-3 overflow-y-auto p-0">
+                  {localObjects.map((object) => (
+                    <li key={object.id}>
+                      <label className="flex min-w-0 items-start gap-3 text-sm">
+                        <input
+                          type="checkbox"
+                          className="mt-1 shrink-0 accent-primary"
+                          checked={selected.has(object.id)}
+                          disabled={object.excluded}
+                          onChange={() => toggle(object.id)}
+                        />
+                        <span className="min-w-0">{describe(object)}</span>
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+                <Button
+                  className="mt-4"
+                  disabled={blocked || selected.size === 0 || !authenticated}
+                  onClick={() =>
+                    void run(
+                      () => commands.previewPersonalInventory([...selected]),
+                      (data) => {
+                        setPreview(data);
+                        setConfirmed(false);
+                      },
+                    )
+                  }
+                >
+                  {t("settings.personal.inventory.review", { count: selected.size })}
+                </Button>
+              </>
+            )}
           </fieldset>
           {status.objects.some((object) => object.personal) ? (
             <details className="mt-6 text-sm">
@@ -319,35 +326,37 @@ export function PersonalInventorySettings({
           />
           <fieldset className="mt-6 min-w-0" disabled={blocked}>
             <legend className="text-sm font-medium">{t("settings.personal.inventory.backups")}</legend>
-            <p className="mt-2 text-sm text-muted-foreground">{t("settings.personal.inventory.restoreBody")}</p>
-            <ul className="mt-3 max-h-64 list-none space-y-3 overflow-y-auto p-0">
-              {status.backups.map((object) => (
-                <li key={object.id}>
-                  <label className="flex min-w-0 items-start gap-3 text-sm">
-                    <input
-                      type="checkbox"
-                      className="mt-1 shrink-0 accent-primary"
-                      checked={backupSelected.has(object.id)}
-                      onChange={() => toggle(object.id, "original")}
-                    />
-                    <span className="min-w-0">{describe(object)}</span>
-                  </label>
-                </li>
-              ))}
-            </ul>
             {status.backups.length === 0 ? (
               <p className="mt-2 text-sm text-muted-foreground">{t("settings.personal.inventory.noBackups")}</p>
-            ) : null}
-            <Button
-              className="mt-4"
-              disabled={blocked || backupSelected.size === 0}
-              onClick={() => {
-                setRestoreSource("original");
-                setRestoring(true);
-              }}
-            >
-              {t("settings.personal.inventory.restore", { count: backupSelected.size })}
-            </Button>
+            ) : (
+              <>
+                <ul className="mt-3 max-h-64 list-none space-y-3 overflow-y-auto p-0">
+                  {status.backups.map((object) => (
+                    <li key={object.id}>
+                      <label className="flex min-w-0 items-start gap-3 text-sm">
+                        <input
+                          type="checkbox"
+                          className="mt-1 shrink-0 accent-primary"
+                          checked={backupSelected.has(object.id)}
+                          onChange={() => toggle(object.id, "original")}
+                        />
+                        <span className="min-w-0">{describe(object)}</span>
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+                <Button
+                  className="mt-4"
+                  disabled={blocked || backupSelected.size === 0}
+                  onClick={() => {
+                    setRestoreSource("original");
+                    setRestoring(true);
+                  }}
+                >
+                  {t("settings.personal.inventory.restore", { count: backupSelected.size })}
+                </Button>
+              </>
+            )}
           </fieldset>
         </>
       ) : !loading ? (

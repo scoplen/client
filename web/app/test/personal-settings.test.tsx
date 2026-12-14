@@ -111,8 +111,8 @@ it("describes the free hosted instance and opens setup only on request in Chines
   f.handlers.set("open_hosted_personal", () => null);
   const { container } = render(view("zh-Hans"));
   const hosted = await screen.findByRole("button", { name: "在 airily.io 上创建" });
-  expect(screen.getByText("还没有账号？你可以免费创建一个 Personal 实例。")).toBeTruthy();
-  expect(screen.getByText(/每位 airily\.io 用户可免费使用一个/)).toBeTruthy();
+  const limit = screen.getByText("每位 airily.io 用户在所有空间合计可免费使用一个 Personal 共享实例。");
+  expect(hosted.getAttribute("aria-describedby")).toBe(limit.id);
   expect(f.matching("open_hosted_personal")).toHaveLength(0);
   expect(await violations(container)).toEqual([]);
   hosted.focus();

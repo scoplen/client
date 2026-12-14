@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { Check } from "lucide-react";
 import { useI18n } from "./i18n";
 import { TerminalProfileSettingsPanel } from "./terminal-profile-settings";
 import { MiniTerminal, TerminalColorFields } from "./terminal-color-fields";
@@ -16,17 +17,16 @@ export function TerminalSettings() {
 
   return (
     <section aria-labelledby="terminal-title" className="mt-8">
-      <h2 id="terminal-title" className="ui-display text-lg">
+      <h2 id="terminal-title" className="sr-only">
         {t("settings.terminal.title")}
       </h2>
-      <p className="mt-1 text-sm text-muted-foreground">{t("settings.terminal.body")}</p>
       <TerminalProfileSettingsPanel />
 
-      <h3 className="mt-6 border-t border-border pt-6 text-base font-medium">{t("settings.terminal.shared")}</h3>
+      <h3 className="text-base font-medium">{t("settings.terminal.shared")}</h3>
       <p className="text-sm text-muted-foreground">{t("settings.terminal.sharedHint")}</p>
 
       <fieldset className="m-0 mt-4 border-0 p-0">
-        <legend className="mb-3 p-0 text-sm font-medium">{t("settings.terminal.scheme")}</legend>
+        <legend className="sr-only">{t("settings.terminal.scheme")}</legend>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           {schemes.map((id) => (
             <label
@@ -48,9 +48,9 @@ export function TerminalSettings() {
                   scheme === id ? "outline-2 outline-offset-2 outline-primary" : "",
                 ].join(" ")}
               />
-              <span className="px-0.5 text-sm font-medium">
+              <span className="flex items-center gap-1.5 px-0.5 text-sm font-medium">
                 {t(`settings.terminal.scheme.${id}`)}
-                {scheme === id ? <span className="ml-1.5 text-xs text-primary">✓</span> : null}
+                {scheme === id ? <Check aria-hidden="true" className="size-4 shrink-0 text-primary" /> : null}
               </span>
             </label>
           ))}
@@ -78,7 +78,7 @@ function Sample({ colors }: { colors: TerminalColors }) {
   );
   return (
     <figure className="m-0 mt-6">
-      <figcaption className="mb-2 text-sm font-medium">{t("settings.terminal.preview")}</figcaption>
+      <figcaption className="sr-only">{t("settings.terminal.preview")}</figcaption>
       <pre
         aria-hidden="true"
         className="m-0 overflow-x-auto rounded-xl border-(length:--scoplen-border-width) border-border p-4 font-mono text-[0.8125rem] leading-6 shadow-(--scoplen-shadow-card)"

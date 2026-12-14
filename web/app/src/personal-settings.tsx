@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import { Button } from "@scoplen/ui";
+import { Check, Copy } from "lucide-react";
+import { Button, IconButton } from "@scoplen/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useI18n } from "./i18n";
 import { type PersonalServerError, type PersonalServerStatus, type SessionTarget } from "./ipc/bindings";
@@ -96,7 +97,7 @@ export function PersonalSettings({
 
   return (
     <section className="mt-6" aria-labelledby="personal-title" aria-busy={busy}>
-      <h2 id="personal-title" className="text-base font-medium">
+      <h2 id="personal-title" className="sr-only">
         {t("settings.personal.title")}
       </h2>
       {failed ? (
@@ -135,7 +136,7 @@ export function PersonalSettings({
               {t("accounts.setupLocalProfile")}
             </p>
           ) : null}
-          <dl className="mt-4 grid gap-3 text-sm">
+          <dl className="mt-4 grid gap-3 text-sm [&>div]:grid sm:[&>div]:grid-cols-[8rem_minmax(0,1fr)] sm:[&>div]:items-baseline">
             {status.origin ? <PersonalServerAddress key={status.origin} origin={status.origin} /> : null}
             <div>
               <dt className="text-muted-foreground">{t("settings.personal.account.id")}</dt>
@@ -199,7 +200,13 @@ function PersonalServerAddress({ origin }: { origin: string }) {
       <dd>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <span className="min-w-0 break-all select-text">{origin}</span>
-          <Button onClick={() => void copy()}>{t("settings.personal.copyServerUrl")}</Button>
+          <IconButton label={t("settings.personal.copyServerUrl")} onClick={() => void copy()}>
+            {copyResult === "copied" ? (
+              <Check aria-hidden="true" className="size-4 text-primary" />
+            ) : (
+              <Copy aria-hidden="true" className="size-4" />
+            )}
+          </IconButton>
           <span role="status" className="text-xs text-muted-foreground">
             {copyResult === "copied" ? t("settings.personal.serverUrlCopied") : null}
           </span>

@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-import { Button, Dialog, Field } from "@scoplen/ui";
+import { Button, Dialog } from "@scoplen/ui";
+import { Cable, FolderOpen, Plug, Search, SquareTerminal, type LucideIcon } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { useI18n } from "../i18n";
 import type { HostConnectionLogin, QuickConnectError, QuickConnectTarget, SessionTarget } from "../ipc/bindings";
+import type { Messages } from "../messages/en";
 import type { SessionState } from "../session";
 import { useInventory, type HostSummary } from "./api";
 import { loginTitle, reviewedLogin, sshEndpoint } from "./connection-login";
@@ -24,7 +26,8 @@ export interface PalettePane {
 
 interface Choice {
   id: string;
-  action: string;
+  action: keyof Messages;
+  icon: LucideIcon;
   title: string;
   detail?: string;
   run?: () => void;
@@ -213,16 +216,18 @@ export function ConnectionPalette({
     if (candidate && pane.revision === candidate.login.revision) detail.push(routeText(t, candidate.login.route));
     return {
       id: `pane-${pane.id}`,
-      action: t(pane.state === "connected" ? "palette.return" : "palette.offline"),
+      icon: SquareTerminal,
+      action: pane.state === "connected" ? "palette.return" : "palette.offline",
       title: pane.identity ?? pane.label,
       detail: detail.join(" · "),
       run: () => onFocusPane(pane.id, false),
     };
   });
   const saved: Choice[] = matchingHosts.flatMap((host) =>
-    host.connectionLogins.map((login) => ({
+    host.connectionLogins.map<Choice>((login) => ({
       id: `login-${login.id}-${login.revision}`,
-      action: t(liveLogins.has(login.id) ? "palette.new" : "session.connect"),
+      icon: Plug,
+      action: liveLogins.has(login.id) ? "palette.new" : "session.connect",
       title: `${host.name} · ${loginTitle(login)}`,
       detail: `${sshEndpoint(host.address, host.port, login.username, true)} · ${routeText(t, login.route)}`,
       run: () => connect(host, login),
@@ -232,7 +237,8 @@ export function ConnectionPalette({
     .filter((pane) => pane.state === "connected")
     .map((pane) => ({
       id: `files-${pane.id}`,
-      action: t("palette.files"),
+      icon: FolderOpen,
+      action: "palette.files",
       title: pane.identity ?? pane.label,
       detail: t("palette.location", { tab: pane.tab, pane: pane.pane }),
       run: () => onFocusPane(pane.id, true),
@@ -245,10 +251,10 @@ export function ConnectionPalette({
     trimmed &&
     (command || (hosts.state === "ready" && !trimmed.includes(" ") && !saved.length && !matchingPanes.length))
   ) {
-    choices.push({ id: "review", action: t("quick.review"), title: trimmed });
+    choices.push({ id: "review", icon: Search, action: "quick.review", title: trimmed });
   }
   if (!reviewed && !unsafePaste && !command && (!trimmed || matches(tunnelLabel, trimmed))) {
-    choices.push({ id: "tunnels", action: tunnelLabel, title: "", run: onTunnels });
+    choices.push({ id: "tunnels", icon: Cable, action: "tunnels.title", title: "", run: onTunnels });
   }
   const changed =
     reviewed &&
@@ -311,24 +317,28 @@ export function ConnectionPalette({
           setError(t("quick.error.invalidText"));
         }}
       >
-        <Field
-          ref={input}
-          autoFocus
-          type="search"
-          spellCheck={false}
-          autoComplete="off"
-          label={t("palette.search")}
-          placeholder={t("palette.placeholder")}
-          value={query}
-          onChange={(event) => {
-            if (pending.current) return;
-            setQuery(event.target.value);
-            setReviewed(undefined);
-            setCursor(null);
-            setUnsafePaste(false);
-            setError("");
-          }}
-        />
+        <label className="relative flex items-center">
+          <Search aria-hidden="true" className="pointer-events-none absolute left-3 size-4 text-muted-foreground" />
+          <input
+            className="ui-input h-10 w-full min-w-0 pr-3 pl-9 text-sm"
+            ref={input}
+            autoFocus
+            type="search"
+            spellCheck={false}
+            autoComplete="off"
+            aria-label={t("palette.search")}
+            placeholder={t("palette.placeholder")}
+            value={query}
+            onChange={(event) => {
+              if (pending.current) return;
+              setQuery(event.target.value);
+              setReviewed(undefined);
+              setCursor(null);
+              setUnsafePaste(false);
+              setError("");
+            }}
+          />
+        </label>
         {error ? (
           <p role="alert" className="mt-2 text-sm text-attention">
             {error}
@@ -358,22 +368,42 @@ export function ConnectionPalette({
                 data-choice={choice.id}
                 variant="ghost"
                 disabled={busy}
+                title={choice.action === "session.connect" ? t(choice.action) : undefined}
                 aria-current={choice.id === selected?.id ? "true" : undefined}
-                className={`h-auto min-h-10 w-full justify-start! px-2 py-1.5 text-left [&>span]:w-full [&>span]:min-w-0 [&>span]:flex-col [&>span]:items-start ${choice.id === selected?.id ? "bg-inset text-primary" : ""}`}
+                className={`h-auto min-h-10 w-full justify-start! px-2 py-1.5 text-left [&>span]:w-full [&>span]:min-w-0 gap-2.5 [&>span]:items-center ${choice.id === selected?.id ? "bg-inset text-primary" : ""}`}
                 onClick={choice.run ?? review}
               >
-                <span className="flex w-full min-w-0 flex-wrap items-baseline justify-between gap-x-2">
-                  <span className="max-w-full break-words">{choice.action}</span>
-                  <span className="min-w-0 break-all font-mono text-xs text-foreground">{choice.title}</span>
+                <choice.icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+                <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3">
+                  <span
+                    className={
+                      choice.action === "session.connect" ? "sr-only" : "order-last text-xs text-muted-foreground"
+                    }
+                  >
+                    {t(choice.action)}
+                  </span>
+                  {choice.title ? (
+                    <span className="flex min-w-0 flex-col wrap-anywhere">
+                      <span>{choice.title}</span>
+                      {choice.detail ? <span className="text-xs text-muted-foreground">{choice.detail}</span> : null}
+                    </span>
+                  ) : null}
                 </span>
-                {choice.detail ? (
-                  <span className="text-xs wrap-anywhere text-muted-foreground">{choice.detail}</span>
-                ) : null}
               </Button>
             </li>
           ))}
         </ul>
-        <p className="mb-0 border-t border-border pt-3 text-xs text-muted-foreground">{t("palette.keys")}</p>
+        <div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-border pt-3 text-xs text-muted-foreground">
+          <span>
+            <kbd>↑ ↓</kbd> {t("palette.choose")}
+          </span>
+          <span>
+            <kbd>Enter</kbd> {t(selected?.action === "session.connect" ? "session.connect" : "palette.open")}
+          </span>
+          <span>
+            <kbd>Esc</kbd> {t("palette.close")}
+          </span>
+        </div>
       </div>
     </Dialog>
   );
