@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Exact D-128 pending bytes. These records never authorize authentication or sync.
+//! Exact pending registration bytes. These records never authorize authentication or sync.
 
 use rusqlite::{OptionalExtension as _, TransactionBehavior, params};
 use scoplen_crypto::SecretVec;

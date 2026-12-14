@@ -59,7 +59,7 @@ fn current(
 }
 
 impl PersonalServer {
-    /// Revalidate only the pre-D-128 personal_server profile's retained keys. D-128 pending
+    /// Revalidate only the legacy profile's retained keys. Pending registration
     /// operations are separate and must never be installed or confirmed through this path.
     pub async fn revalidate_retained_device(
         &self,

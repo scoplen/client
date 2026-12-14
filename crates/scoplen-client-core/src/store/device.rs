@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Device-local records (`scoplen-docs/04-object-model.md` §4.9): what this
+//! Device-local records: what this
 //! device keeps for itself and never replicates. They live in the same
 //! encrypted store as everything else.
 

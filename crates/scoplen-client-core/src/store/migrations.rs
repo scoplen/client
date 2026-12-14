@@ -3,7 +3,7 @@
 //! Versioned schema migrations of the local store.
 //!
 //! Migrations run at startup, all pending ones in one transaction, so a store
-//! is never left between versions (`scoplen-docs/11-client-architecture.md` §2).
+//! is never left between versions.
 //! A migration is never edited once released; a change is a new migration.
 
 /// The ordered migrations. Version `n` is `MIGRATIONS[n - 1]`.
@@ -32,7 +32,7 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     CREATE INDEX objects_by_type ON objects (type, deleted);
     CREATE INDEX objects_by_vault ON objects (vault);
     "#,
-    // 2: device-local records, which never replicate (`04-object-model.md` §4.9).
+    // 2: device-local records, which never replicate.
     r#"
     -- This device's own half of a credential whose binding is device: the
     -- secret held here, or a handle to a key held by a keystore or hardware.
@@ -261,7 +261,7 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     WHEN EXISTS (SELECT 1 FROM personal_admission)
     BEGIN SELECT RAISE(ABORT, 'Personal device keys belong to this profile'); END;
     "#,
-    // 12: D-128 preparation is separate from an admitted identity and local writer id.
+    // 12: Account registration preparation is separate from an admitted identity and local writer id.
     r#"
     CREATE TABLE personal_registration (
         singleton INTEGER PRIMARY KEY CHECK (singleton = 1),

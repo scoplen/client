@@ -2,7 +2,7 @@
 
 //! Reading typed values from object fields and writing field changes.
 //!
-//! Readers treat a cleared (`null`) field as absent (D-57). Writers produce
+//! Readers treat a cleared (`null`) field as absent. Writers produce
 //! the field paths and values of one change; clearing an optional scalar
 //! writes `null`, and removing a map entry writes `null` to that entry.
 

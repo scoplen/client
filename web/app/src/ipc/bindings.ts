@@ -1662,7 +1662,7 @@ export type LocalSyncReview = {
 };
 
 /**
- *  A language the interface is written in (`11-client-architecture.md` §4).
+ *  A language the interface is written in.
  *
  *  English is the source language; every other language is written from it.
  */
@@ -2500,7 +2500,7 @@ export type Platform =
 "macos" |
 /**  Windows. */
 "windows" |
-/**  Any other system; Phase 1 ships only macOS and Windows builds. */
+/**  An unsupported desktop platform. */
 "other";
 
 /**  Archive failures do not embed private inputs or internal database messages. */
@@ -4718,9 +4718,9 @@ export type TeamImportSavedPage = {
 
 /**  One explicitly selected shared source interpretation. */
 export type TeamImportSource =
-/**  D-151's complete five-column CSV profile. */
+/**  The complete five-column CSV profile. */
 "csv" |
-/**  D-153's one-file Direct OpenSSH profile. */
+/**  The one-file Direct OpenSSH profile. */
 "openSsh";
 
 /**  One explicitly requested invitation page. */

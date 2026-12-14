@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! The record and change of every registry type (`scoplen-docs/04-object-model.md` §4).
+//! The record and change of every registry type.
 //!
 //! Field names are those of the specification, which documents each one; they
 //! are not documented again here.

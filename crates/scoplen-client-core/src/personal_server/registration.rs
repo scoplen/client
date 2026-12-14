@@ -163,7 +163,7 @@ pub enum RegistrationError {
     /// A verified HTTPS exchange did not complete; this never proves a handed-off Submit unchanged.
     #[error("The HTTPS exchange did not complete. Check the server certificate and connection.")]
     Network,
-    /// The selected service does not expose the D-128 native routes.
+    /// The selected service does not expose native registration routes.
     #[error("This server does not support native account registration. Contact its operator.")]
     UnsupportedService,
     /// The exact trusted problem reports a request/media failure without business changes.
@@ -193,7 +193,7 @@ pub enum RegistrationError {
 }
 
 impl PersonalServer {
-    /// Generate and locally open all real D-127/D-108 artifacts, then persist their exact signed
+    /// Generate and locally open all registration artifacts, then persist their exact signed
     /// business bytes in SQLCipher. This synchronous method performs the fixed production KDF.
     /// It preserves local objects, the store writer id, archived material and admitted profiles.
     ///

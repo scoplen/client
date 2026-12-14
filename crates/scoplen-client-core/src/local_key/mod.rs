@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Protection of the local database key (`scoplen-docs/05-cryptography-and-keys.md` §9).
+//! Protection of the local database key.
 //!
 //! The key is 32 random bytes generated on first launch. It is held in the
 //! platform keystore. When the user sets a local passphrase, or the platform

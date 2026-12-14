@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Verifies that the application makes no network connection while sync is
-# disabled (roadmap C2), on macOS:
+# disabled, on macOS:
 #
 #     scripts/check-offline.sh target/release/bundle/macos/Scoplen.app
 #

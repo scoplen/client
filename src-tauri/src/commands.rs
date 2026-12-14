@@ -16,7 +16,7 @@ pub enum Platform {
     Macos,
     /// Windows.
     Windows,
-    /// Any other system; Phase 1 ships only macOS and Windows builds.
+    /// An unsupported desktop platform.
     Other,
 }
 

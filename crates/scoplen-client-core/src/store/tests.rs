@@ -509,7 +509,7 @@ fn deleted_objects_leave_lists_but_remain_restorable() {
     let kept = store.get(host.id).unwrap().unwrap();
     assert!(kept.is_tombstoned());
 
-    // A later field write resurrects it (`04-object-model.md` §5 rule 3).
+    // A later field write resurrects it.
     let restored = store
         .write(LocalWrite {
             id: Some(host.id),

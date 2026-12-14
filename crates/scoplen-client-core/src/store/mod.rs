@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! The encrypted local store (`scoplen-docs/11-client-architecture.md` §2).
+//! The encrypted local store.
 //!
-//! One SQLCipher database per Local or Account namespace, keyed by its own local database key
-//! (`05-cryptography-and-keys.md` §9). It holds replicated objects in their
+//! One SQLCipher database per Local or Account namespace, keyed by its own local database key.
+//! It holds replicated objects in their
 //! merged form with per-field clocks, and the device's own records. Every
 //! local write is merged with the stored object through `scoplen-model`, so
 //! that a local edit and a later remote change combine by the same rules.
@@ -41,8 +41,8 @@ use zeroize::Zeroizing;
 
 use self::migrations::MIGRATIONS;
 
-/// Objects per vault (`04-object-model.md` §7). The store enforces it because
-/// it is a collection limit, which a single object cannot check (D-36).
+/// Objects per vault. The store enforces it because
+/// it is a collection limit, which a single object cannot check.
 pub const MAX_OBJECTS_PER_VAULT: u64 = 100_000;
 
 /// A failure of the local store.
@@ -126,8 +126,7 @@ pub enum StoreError {
 
 /// A local change to one object: the fields to set, all under one clock.
 ///
-/// A map-entry path with a `null` value removes that entry
-/// (`04-object-model.md` §4).
+/// A map-entry path with a `null` value removes that entry.
 #[derive(Debug, Clone)]
 pub struct LocalWrite {
     /// The object to change; `None` creates a new object.
@@ -370,7 +369,7 @@ impl Store {
     }
 
     /// Returns the identifiers of every object that is not deleted, for
-    /// resolving references (`04-object-model.md` §5 rule 6).
+    /// resolving references.
     pub fn live_ids(&self) -> Result<HashSet<Uuid>, StoreError> {
         let conn = self.conn();
         let mut statement = conn.prepare_cached("SELECT id FROM objects WHERE deleted = 0")?;

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Storage of the local database key in the operating system's keystore
-//! (`scoplen-docs/11-client-architecture.md` §3, `05-cryptography-and-keys.md` §9).
+//! Storage of the local database key in the operating system's keystore.
 //!
 //! | Platform | Keystore |
 //! |---|---|

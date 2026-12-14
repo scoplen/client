@@ -12,8 +12,7 @@ export interface LockupProps {
 /**
  * The mark beside the wordmark "Scoplen" in Lora 500. The mark's height is
  * the wordmark's cap height plus one third, and the gap is about a fifth of
- * the mark, since the egg is narrower than its square
- * (`scoplen-docs/18-visual-identity.md`). Lora's cap height is 0.7 em.
+ * the mark, since the egg is narrower than its square. Lora's cap height is 0.7 em.
  */
 export function Lockup({ size = "1.5rem", className, mark }: LockupProps) {
   return (

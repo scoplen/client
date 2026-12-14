@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Saved, nonsecret single-line commands for the current terminal (D-131).
+//! Saved, nonsecret single-line commands for the current terminal.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;

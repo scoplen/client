@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Native D-154 preparation and immutable D-151 Device submissions.
+//! Native inventory import preparation and immutable device submissions.
 
 mod types;
 pub use types::*;

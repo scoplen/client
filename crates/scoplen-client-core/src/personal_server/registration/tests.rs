@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Public Rust preparation surface with real D-127 work and independently opened artifacts.
+//! Public Rust preparation surface with registration key generation and independently opened artifacts.
 
 use tokio::sync::MutexGuard;
 

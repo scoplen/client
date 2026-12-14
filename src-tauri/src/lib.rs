@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The Scoplen desktop application shell: window management and the typed
-//! IPC surface between the frontend and `scoplen-client-core`
-//! (`scoplen-docs/11-client-architecture.md` §1, §4).
+//! IPC surface between the frontend and `scoplen-client-core`.
 
 pub mod account_registration;
 pub mod cli;

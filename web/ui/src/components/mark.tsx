@@ -4,7 +4,7 @@ import geometry from "../brand/geometry.json";
 
 const round = (n: number) => Number(n.toFixed(2));
 
-/** The egg outline in mark units, before the tilt (`scoplen-docs/18-visual-identity.md`). */
+/** The egg outline in mark units, before the tilt. */
 export function bodyPath(): string {
   const { top, bottom, halfWidth: w, centerX: cx, waist } = geometry.body;
   const mid = top + (bottom - top) * waist;

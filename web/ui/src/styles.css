@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
- * Scoplen design tokens and base styles (`scoplen-docs/18-visual-identity.md`).
+ * Scoplen design tokens and base styles.
  * Components use only the semantic names, never raw colors. Colors and shapes
  * come from the chosen theme (`themes.css`, `theme.ts`); fonts and motion are
  * shared. Increased contrast and reduced motion are honored in every theme.

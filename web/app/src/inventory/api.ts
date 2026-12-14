@@ -285,8 +285,7 @@ export type GroupError =
   { kind: "emptyName" } | { kind: "parentNotFound" } | { kind: "selfParent" } | { kind: "failed"; reference: string };
 
 /**
- * Which parts of the inventory the user has reached (`01-product-definition.md`
- * §7.6). A part not reached is not shown in the sidebar.
+ * Show inventory areas in the sidebar once the user has reached them.
  */
 export interface Areas {
   favorites: boolean;

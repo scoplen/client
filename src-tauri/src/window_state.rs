@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The main window opens where and as large as it was last closed. Its
-//! geometry is a device-local record (`scoplen-docs/04-object-model.md` §4.9).
+//! geometry is a device-local record.
 
 use scoplen_client_core::store::Store;
 use serde::{Deserialize, Serialize};

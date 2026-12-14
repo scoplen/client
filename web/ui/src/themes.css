@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
- * Themes (`theme.ts`, `scoplen-docs/18-visual-identity.md`). Each theme sets
+ * Themes (`theme.ts`). Each theme sets
  * every color and shape token for each scheme it supports, on any element
  * carrying `data-theme` and `data-scheme`, so a settings preview can show a
  * theme inside a window that uses another. Components read only these

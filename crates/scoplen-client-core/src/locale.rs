@@ -5,7 +5,7 @@
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
-/// A language the interface is written in (`11-client-architecture.md` §4).
+/// A language the interface is written in.
 ///
 /// English is the source language; every other language is written from it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]

@@ -6,7 +6,7 @@
 
 Writes src-tauri/icons/source.png (1024 x 1024): the mark in paper on a
 teal tile with the platform's rounded-square margin, from
-web/ui/src/brand/geometry.json (`scoplen-docs/18-visual-identity.md`).
+web/ui/src/brand/geometry.json.
 Requires Python 3 with Pillow.
 """
 

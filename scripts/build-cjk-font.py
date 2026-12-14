@@ -9,7 +9,7 @@ web/app/src/messages/zh-Hans.ts changes (the catalog tests fail until you do):
 
 Noto Serif SC is published in Unicode-range slices, and Chinese characters are
 spread across many of them. This takes exactly the characters the Chinese
-catalog uses, fixes the weight at 600 (`scoplen-docs/18-visual-identity.md`),
+catalog uses, fixes the weight at 600,
 and merges them into one WOFF2 in web/ui/src/fonts with a manifest of what it
 covers. Requires Python 3 with fontTools and brotli.
 """

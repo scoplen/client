@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 
 /**
  * Text and accent pairs must meet WCAG 2.2 AA (4.5:1 for text) in every
- * theme and scheme (`scoplen-docs/18-visual-identity.md`). The values are read
+ * theme and scheme. The values are read
  * from the stylesheet so that a token change, or a new theme, is checked.
  */
 const css = readFileSync(fileURLToPath(new URL("../src/themes.css", import.meta.url)), "utf8");

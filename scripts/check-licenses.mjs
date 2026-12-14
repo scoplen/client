@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Fails when a dependency shipped in the application carries a license that
-// is not compatible with Apache-2.0 distribution (`scoplen-docs/02-workspace-and-repositories.md` §5).
+// is not compatible with Apache-2.0 distribution.
 // Fonts are OFL-1.1, which permits bundling with software.
 import { execFileSync } from "node:child_process";
 

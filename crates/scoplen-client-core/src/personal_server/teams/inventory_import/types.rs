@@ -10,9 +10,9 @@ use super::super::{TeamAssetsView, TeamError};
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub enum TeamImportSource {
-    /// D-151's complete five-column CSV profile.
+    /// The complete five-column CSV profile.
     Csv,
-    /// D-153's one-file Direct OpenSSH profile.
+    /// The one-file Direct OpenSSH profile.
     OpenSsh,
 }
 

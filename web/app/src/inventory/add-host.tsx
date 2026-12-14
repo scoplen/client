@@ -26,7 +26,7 @@ const watching: Record<string, { mood: MarkMood; look?: { x: number; y: number }
 
 /**
  * Adding a host asks only what the first connection needs: where the host
- * is, who to sign in as, and how (`01-product-definition.md` §7.6, tier 0).
+ * is, who to sign in as, and how.
  * The login, the key or password, and the direct route are created with it.
  */
 export function AddHostDialog({

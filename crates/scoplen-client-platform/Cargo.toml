@@ -37,8 +37,8 @@ windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Security_
 [dev-dependencies]
 tempfile.workspace = true
 
-# The platform layer is the only crate allowed to contain unsafe code
-# (`scoplen-docs/11-client-architecture.md` §3). It is denied by default and
+# The platform layer is the only crate allowed to contain unsafe code.
+# It is denied by default and
 # allowed only on the module that needs it, with each block documented.
 [lints.rust]
 unsafe_code = "deny"

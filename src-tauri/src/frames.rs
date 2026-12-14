@@ -3,8 +3,8 @@
 //! Binary streams to the frontend.
 //!
 //! Terminal output, transfer data, and other byte streams travel over Tauri
-//! channels as raw binary frames, never as JSON
-//! (`scoplen-docs/11-client-architecture.md` §4). The frontend receives each
+//! channels as raw binary frames, never as JSON.
+//! The frontend receives each
 //! frame as an `ArrayBuffer` (`web/app/src/ipc/frames.ts`).
 
 use scoplen_client_core::session_manager::SessionEvent;

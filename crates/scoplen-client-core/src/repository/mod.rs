@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Typed access to each object type (`scoplen-docs/11-client-architecture.md` §2).
+//! Typed access to each object type.
 //!
 //! A record is a typed view of a stored object; a change names only the
 //! fields it sets, so fields this build does not know are never lost. Every
@@ -39,7 +39,7 @@ pub enum RecordError {
         expected: ObjectType,
     },
     /// Objects of this type are authored by the organization's server, not
-    /// on this device (`04-object-model.md` §1).
+    /// on this device.
     #[error("{0} objects are read-only on this device")]
     ReadOnly(ObjectType),
     /// The store failed.
@@ -72,7 +72,7 @@ pub struct Meta {
     /// The object's identifier.
     pub id: Uuid,
     /// A change made after the object was deleted brought it back; the
-    /// interface presents it as restored (`04-object-model.md` §5 rule 3).
+    /// interface presents it as restored.
     pub restored: bool,
 }
 

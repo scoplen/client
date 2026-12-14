@@ -386,7 +386,7 @@ impl PersonalInventorySettings {
             as u32)
     }
 
-    /// Restore selected reconciliation copies locally. They require fresh D-112 consent to upload.
+    /// Restore selected reconciliation copies locally. They require fresh consent to upload.
     pub fn restore_recovery(
         &self,
         personal: &PersonalServer,

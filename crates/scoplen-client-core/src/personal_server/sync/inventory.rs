@@ -91,7 +91,7 @@ impl PersonalServer {
     }
 
     /// Pull and merge before every write attempt. The desktop calls this Rust-owned path
-    /// after its explicit selection preview and confirmation (D-112).
+    /// after its explicit selection preview and confirmation.
     pub async fn sync_personal_inventory(
         &self,
         store: Arc<Store>,

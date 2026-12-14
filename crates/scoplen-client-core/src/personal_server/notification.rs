@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Native D-75 connection. Messages are hints, never replicated state.
+//! Native sync notification connection. Messages are hints, never replicated state.
 
 use std::{sync::Arc, time::Duration};
 

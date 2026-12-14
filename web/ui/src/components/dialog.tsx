@@ -99,8 +99,7 @@ export interface ConfirmProps {
 }
 
 /**
- * A confirmation, used only where `11-client-architecture.md` §4.2 requires
- * one. Focus starts on Cancel, so pressing Enter by habit changes nothing.
+ * Focus starts on Cancel so pressing Enter by habit changes nothing.
  */
 export function Confirm({
   open,
