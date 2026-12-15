@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
-use super::{Failure, argument, data_directory, identifier, passphrase};
+use super::{
+    Failure, argument, data_directory, default_profile, identifier, passphrase, profile_label,
+};
 use scoplen_client_core::{
     connection::cli::{self, Target},
     inventory::{HostSource, Inventory, RouteLabel},
@@ -16,6 +18,7 @@ use std::{
 #[derive(Debug, Default)]
 struct Options {
     list: bool,
+    json: bool,
     profile: Option<uuid::Uuid>,
     catalog: Option<PathBuf>,
     password: Option<PathBuf>,
@@ -47,6 +50,7 @@ fn parse(mut args: VecDeque<OsString>) -> Result<Options, Failure> {
         }
         match args.pop_front().and_then(|arg| arg.into_string().ok()).as_deref() {
             Some("--") if !options.list => break,
+            Some("--json") if options.list && !options.json => options.json = true,
             Some("-p") if !options.list && options.port.is_none() => {
                 let port = argument(&mut args)?;
                 options.port = Some(
@@ -68,6 +72,9 @@ fn parse(mut args: VecDeque<OsString>) -> Result<Options, Failure> {
             }
             _ => return Err(Failure::usage("Unknown or repeated option. See sssh --help.")),
         }
+    }
+    if !profile_set {
+        options.profile = default_profile()?;
     }
     if options.profile.is_none() && options.catalog.is_some() {
         return Err(Failure::usage("Local uses --passphrase-file."));
@@ -152,7 +159,27 @@ pub(super) fn run(args: VecDeque<OsString>, terminal: bool) -> Result<u8, Failur
             Failure::operation("Could not read saved Hosts. Check this profile in Scoplen.")
         })?;
     if options.list {
+        profile.recheck().map_err(Failure::operation)?;
         let mut out = io::stdout().lock();
+        if options.json {
+            let logins = cli::choices(&hosts)
+                .map(|row| {
+                    serde_json::json!({
+                        "loginId": row.login.id, "hostId": row.host.id, "host": row.host.name,
+                        "username": row.login.username, "address": row.host.address,
+                        "port": row.host.port, "route": row.login.route,
+                    })
+                })
+                .collect::<Vec<_>>();
+            writeln!(
+                out,
+                "{}",
+                serde_json::json!({
+                    "version": 1, "profile": profile_label(options.profile), "logins": logins
+                })
+            )?;
+            return Ok(0);
+        }
         writeln!(out, "LOGIN ID  HOST  USER@ADDRESS:PORT  ROUTE")?;
         for row in cli::choices(&hosts) {
             print_login(&mut out, row)?;

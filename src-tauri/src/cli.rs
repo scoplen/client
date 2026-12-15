@@ -30,7 +30,8 @@ const HELP: &str = "Scoplen CLI (sssh)
 
 Usage:
   sssh                           Choose a saved Login in a terminal
-  sssh host list [options]
+  sssh profile list [--json] [--catalog-passphrase-file <path>]
+  sssh host list [--json] [options]
   sssh workspace list
   sssh workspace describe <operation>
   sssh workspace run <operation>   Supply a JSON object over stdin
@@ -49,12 +50,13 @@ Usage:
   sssh --help
   sssh --version
 
-Connections default to Local. Options: --profile <local|profile-uuid>,
+Connections and host list use --profile, then SPL_CLI_PROFILE, then Local.
+Options: --profile <local|profile-uuid>,
 --passphrase-file <path>, --catalog-passphrase-file <path> (Personal).
 Use a saved name, address, [IPv6]:port or Login ID from sssh host list.
 Verify each host key in Scoplen first. Commands run once on the remote shell.
 
-Use an installed device-local profile UUID from --list-profiles.
+Use an installed device-local profile UUID from sssh profile list.
 Passphrase files contain exact nonempty UTF-8; whitespace and final newlines count.
 --dry-run prints the complete review without writing generated files.
 Publication requires an interactive 'yes', or explicit --yes for noninteractive use.
@@ -77,7 +79,6 @@ enum Mode {
 #[derive(Debug)]
 struct OpenSshOptions {
     profile: Option<uuid::Uuid>,
-    list: bool,
     export: Option<PathBuf>,
     choices: Vec<OpenSshExportChoice>,
     catalog_passphrase: Option<PathBuf>,
@@ -89,6 +90,7 @@ struct OpenSshOptions {
 enum Command {
     Help,
     Version,
+    Profiles { catalog_passphrase: Option<PathBuf>, json: bool, legacy: bool },
     OpenSsh(OpenSshOptions),
 }
 
@@ -140,7 +142,10 @@ fn dispatch(mut args: VecDeque<OsString>) -> Result<u8, Failure> {
         return Ok(0);
     }
     #[cfg(any(windows, target_os = "macos"))]
-    if !matches!(first, Some("config" | "export" | "--help" | "-h" | "--version" | "-V")) {
+    if !matches!(
+        first,
+        Some("profile" | "config" | "export" | "--help" | "-h" | "--version" | "-V")
+    ) {
         if (args.is_empty() && !terminal)
             || (matches!(first, Some("connect" | "host"))
                 && args.len() == 2
@@ -164,6 +169,25 @@ fn parse(mut args: VecDeque<OsString>) -> Result<Command, Failure> {
         }
     }
     let exporting = match args.pop_front().as_deref().and_then(|arg| arg.to_str()) {
+        Some("profile") => {
+            match args.pop_front().as_deref().and_then(|arg| arg.to_str()) {
+                Some("list") => {}
+                Some("--help" | "-h") if args.is_empty() => return Ok(Command::Help),
+                _ => return Err(Failure::usage("Use sssh profile list or sssh connect profile.")),
+            }
+            let mut catalog_passphrase = None;
+            let mut json = false;
+            while let Some(flag) = args.pop_front() {
+                match flag.to_str() {
+                    Some("--json") if !json => json = true,
+                    Some("--catalog-passphrase-file") if catalog_passphrase.is_none() => {
+                        catalog_passphrase = Some(PathBuf::from(argument(&mut args)?));
+                    }
+                    _ => return Err(Failure::usage("Unknown or repeated profile list option.")),
+                }
+            }
+            return Ok(Command::Profiles { catalog_passphrase, json, legacy: false });
+        }
         Some("export") => true,
         Some("config") => match args.pop_front().as_deref().and_then(|arg| arg.to_str()) {
             Some("generate") => false,
@@ -242,7 +266,10 @@ fn parse(mut args: VecDeque<OsString>) -> Result<Command, Failure> {
     {
         return Err(Failure::usage("--list-profiles accepts only --catalog-passphrase-file."));
     }
-    if !list && profile.is_none() {
+    if list {
+        return Ok(Command::Profiles { catalog_passphrase, json: false, legacy: true });
+    }
+    if profile.is_none() {
         return Err(Failure::usage(
             "Choose --profile local or an installed profile UUID from --list-profiles.",
         ));
@@ -254,7 +281,6 @@ fn parse(mut args: VecDeque<OsString>) -> Result<Command, Failure> {
     }
     Ok(Command::OpenSsh(OpenSshOptions {
         profile: profile.flatten(),
-        list,
         export,
         choices,
         catalog_passphrase,
@@ -277,6 +303,20 @@ fn identifier(value: OsString) -> Result<uuid::Uuid, Failure> {
         .ok_or_else(|| {
             Failure::usage("Use a valid version-7 UUID from the saved profile or Login.")
         })
+}
+
+fn default_profile() -> Result<Option<uuid::Uuid>, Failure> {
+    match std::env::var_os("SPL_CLI_PROFILE") {
+        None => Ok(None),
+        Some(value) if value == "local" => Ok(None),
+        Some(value) => identifier(value).map(Some).map_err(|_| {
+            Failure::usage("Set SPL_CLI_PROFILE to local or a device-local profile UUID.")
+        }),
+    }
+}
+
+fn profile_label(id: Option<uuid::Uuid>) -> String {
+    id.map_or_else(|| "local".into(), |id| id.to_string())
 }
 
 fn data_directory() -> Result<PathBuf, Failure> {
@@ -319,7 +359,7 @@ fn execute(
     output: &mut impl Write,
     terminal: bool,
 ) -> Result<(), Failure> {
-    let options = match command {
+    match command {
         Command::Help => {
             output.write_all(HELP.as_bytes())?;
             return Ok(());
@@ -328,12 +368,12 @@ fn execute(
             writeln!(output, "sssh {}", env!("CARGO_PKG_VERSION"))?;
             return Ok(());
         }
-        Command::OpenSsh(options) => options,
-    };
-    if !options.list && options.mode == Mode::Interactive && !terminal {
-        return Err(Failure::usage(
-            "Noninteractive publication requires --yes. Use --dry-run to review without publishing.",
-        ));
+        Command::OpenSsh(ref options) if options.mode == Mode::Interactive && !terminal => {
+            return Err(Failure::usage(
+                "Noninteractive publication requires --yes. Use --dry-run to review without publishing.",
+            ));
+        }
+        _ => {}
     }
     let directory = data_directory()?;
     #[cfg(target_os = "macos")]
@@ -344,13 +384,34 @@ fn execute(
             Failure::operation("Could not configure noninteractive keychain access.")
         })?
     };
-    let catalog_passphrase = passphrase(options.catalog_passphrase.as_deref())?;
-    if options.list {
+    if let Command::Profiles { catalog_passphrase, json, legacy } = command {
+        let selected = if legacy { None } else { default_profile()? };
+        let catalog_passphrase = passphrase(catalog_passphrase.as_deref())?;
         let profiles = OpenSshExportProfile::list(
             &directory,
             catalog_passphrase.as_deref().map(String::as_str),
         )
         .map_err(Failure::operation)?;
+        if json {
+            let mut rows = vec![serde_json::json!({"id": "local", "kind": "local"})];
+            rows.extend(profiles.iter().map(|profile| {
+                serde_json::json!({
+                    "id": profile.id.to_string(), "kind": "personal",
+                    "origin": profile.origin, "accountId": profile.account_id.to_string()
+                })
+            }));
+            writeln!(
+                output,
+                "{}",
+                serde_json::json!({
+                    "version": 1, "defaultProfile": profile_label(selected), "profiles": rows
+                })
+            )?;
+            return Ok(());
+        }
+        if !legacy {
+            writeln!(output, "CLI default: {}", profile_label(selected))?;
+        }
         writeln!(output, "Device-local profiles:\nlocal\tLocal")?;
         for profile in profiles {
             writeln!(
@@ -361,6 +422,8 @@ fn execute(
         }
         return Ok(());
     }
+    let Command::OpenSsh(options) = command else { unreachable!() };
+    let catalog_passphrase = passphrase(options.catalog_passphrase.as_deref())?;
     let selected_passphrase = passphrase(options.passphrase.as_deref())?;
     let opening = OpenSshExportProfile::open(
         &directory,

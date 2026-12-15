@@ -191,11 +191,22 @@ fn profile_arguments(
 }
 
 async fn helper(binary: &Path, directory: &Path, args: Vec<OsString>, code: i32) -> Output {
+    checked_helper(binary, directory, args, code, "local").await
+}
+
+async fn checked_helper(
+    binary: &Path,
+    directory: &Path,
+    args: Vec<OsString>,
+    code: i32,
+    default_profile: &str,
+) -> Output {
     let output = tokio::time::timeout(
         Duration::from_secs(60),
         tokio::process::Command::new(binary)
             .args(args)
             .env("SPL_DATA_DIR", directory)
+            .env("SPL_CLI_PROFILE", default_profile)
             .stdin(Stdio::null())
             .kill_on_drop(true)
             .output(),
@@ -298,6 +309,56 @@ async fn actual_cli_selects_two_installed_personal_profiles_and_local_without_mu
     for profile in &installed {
         assert!(listing.contains(&profile.id.to_string()));
         assert!(listing.contains(&profile.account_id.to_string()));
+    }
+    let list_args = |json| {
+        let mut args = vec![
+            "profile".into(),
+            "list".into(),
+            "--catalog-passphrase-file".into(),
+            catalog.as_os_str().to_owned(),
+        ];
+        if json {
+            args.push("--json".into());
+        }
+        args
+    };
+    let default = namespaces[1].selection();
+    let text = checked_helper(&binary, directory.path(), list_args(false), 0, &default).await;
+    assert_eq!(
+        String::from_utf8(text.stdout).unwrap(),
+        format!("CLI default: {default}\n{listing}")
+    );
+    let json = checked_helper(&binary, directory.path(), list_args(true), 0, &default).await;
+    let data: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+    assert_eq!(data["defaultProfile"], default);
+    let rows = data["profiles"].as_array().unwrap();
+    assert_eq!(rows.len(), 3);
+    for profile in &installed {
+        assert!(rows.contains(&serde_json::json!({
+            "kind": "personal", "id": profile.id.to_string(),
+            "origin": profile.origin, "accountId": profile.account_id.to_string()
+        })));
+    }
+    for (i, namespace) in namespaces.iter().enumerate() {
+        let mut args = vec![
+            "host".into(),
+            "list".into(),
+            "--json".into(),
+            "--passphrase-file".into(),
+            namespace.file.as_os_str().to_owned(),
+        ];
+        if i != 1 {
+            args.extend(["--profile".into(), namespace.selection().into()]);
+        }
+        if namespace.profile.is_some() {
+            args.extend(["--catalog-passphrase-file".into(), catalog.as_os_str().to_owned()]);
+        }
+        let output = checked_helper(&binary, directory.path(), args, 0, &default).await;
+        let data: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(data["profile"], namespace.selection());
+        let logins = data["logins"].as_array().unwrap();
+        assert_eq!(logins.len(), 1);
+        assert_eq!(logins[0]["host"], namespace.name);
     }
     for namespace in &namespaces {
         let catalog = namespace.profile.as_ref().map(|_| catalog.as_path());

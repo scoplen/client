@@ -52,6 +52,7 @@ impl Drop for Fixture {
 fn helper(directory: &Path, args: &[&std::ffi::OsStr]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_sssh"))
         .env("SPL_DATA_DIR", directory)
+        .env_remove("SPL_CLI_PROFILE")
         .args(args)
         .stdin(Stdio::null())
         .output()
@@ -72,6 +73,7 @@ fn help_version_usage_and_missing_data_never_initialize_a_store() {
     let missing = parent.path().join("not-created");
     for args in [
         vec!["--help"],
+        vec!["profile", "--help"],
         vec!["--version"],
         vec!["config", "generate", "--help"],
         vec!["export", "--help"],
@@ -81,6 +83,12 @@ fn help_version_usage_and_missing_data_never_initialize_a_store() {
         assert!(!text(&output).is_empty());
     }
     for args in [
+        vec!["profile"],
+        vec!["profile", "list", "--json", "--json"],
+        vec!["profile", "list", "--profile", "local"],
+        vec!["profile", "list", "--passphrase-file", "key"],
+        vec!["host", "list", "--json", "--json"],
+        vec!["--json", "test"],
         vec!["config", "generate"],
         vec!["config", "generate", "--profile", "local"],
         vec!["config", "generate", "--clear"],
@@ -95,6 +103,8 @@ fn help_version_usage_and_missing_data_never_initialize_a_store() {
         assert_eq!(output.status.code(), Some(2));
     }
     for args in [
+        vec!["profile", "list", "--json"],
+        vec!["host", "list", "--json"],
         vec!["config", "generate", "--profile", "local", "--yes"],
         vec!["config", "generate", "--list-profiles"],
         vec!["export", "--profile", "local", "--output", "copy", "--yes"],
@@ -130,10 +140,58 @@ fn saved_targets_require_exact_users_and_ports_and_hide_secrets() {
     assert!(listing.contains(r"test\n\u{1b}[31m  qa@[2001:db8::1]:22  Direct"));
     assert!(!listing.contains("fixture-omitted-secret"));
     assert!(!listing.contains('\u{1b}'));
+    let profiles = run(directory, &["profile", "list", "--json"]);
+    assert!(profiles.status.success());
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&profiles.stdout).unwrap(),
+        serde_json::json!({"version": 1, "defaultProfile": "local", "profiles": [{"id": "local","kind": "local"}]})
+    );
+    let output = run(directory, &["host", "list", "--json"]);
+    assert!(output.status.success());
+    assert!(!text(&output).contains("fixture-omitted-secret"));
+    assert!(!text(&output).contains('\u{1b}'));
+    let document: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(document["version"], 1);
+    assert_eq!(document["profile"], "local");
+    let logins = document["logins"].as_array().unwrap();
+    assert_eq!(logins.len(), 2);
+    let ipv6 = logins.iter().find(|row| row["address"] == "2001:db8::1").unwrap();
+    assert_eq!(ipv6["host"], "test\n\u{1b}[31m");
+    assert_eq!(ipv6["route"]["kind"], "direct");
+    assert_eq!(ipv6["port"], 22);
+    assert_eq!(ipv6["username"], "qa");
+    assert!(ipv6.get("revision").is_none());
+    assert!(ipv6.get("credential").is_none());
     for target in ["a.test:22", "other@build", "qa@[2001:db8::1]:2222", "buil"] {
         let result = run(directory, &[target, "true"]);
         assert_eq!(result.status.code(), Some(1));
         assert!(String::from_utf8_lossy(&result.stderr).contains("No matching saved Login"));
+    }
+}
+
+#[test]
+fn invalid_or_stale_shell_default_never_falls_back_to_local() {
+    let fixture = Fixture::new();
+    let list = |profile: &str, flags: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_sssh"))
+            .env("SPL_DATA_DIR", fixture.directory.path())
+            .env("SPL_CLI_PROFILE", profile)
+            .args(["host", "list", "--json"])
+            .args(flags)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap()
+    };
+    let stale = uuid::Uuid::now_v7().to_string();
+    for (value, code) in [("invalid", 2), (stale.as_str(), 1)] {
+        let rejected = list(value, &[]);
+        assert_eq!(rejected.status.code(), Some(code));
+        assert!(rejected.stdout.is_empty());
+        let overridden = list(value, &["--profile", "local"]);
+        assert!(overridden.status.success());
+        let document: serde_json::Value = serde_json::from_slice(&overridden.stdout).unwrap();
+        assert_eq!(document["profile"], "local");
+        assert_eq!(document["logins"], serde_json::json!([]));
     }
 }
 
