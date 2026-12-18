@@ -15,12 +15,14 @@ On Windows, open a new PowerShell after installing Rust so `%USERPROFILE%\.cargo
 
 Set `SPL_DATA_DIR` to run the application against a separate data directory, for example a temporary one; the default is the platform's application data directory. On macOS the key of each data directory is a separate Keychain item, service `com.scoplen.client`, account `local-database-key:<directory>`.
 
-The manual creation entry opens <https://on.airily.io/scoplen/create-instance> by default.
-Set `SCOPLEN_HOSTED_PERSONAL_URL` at build time to change it or set it to an empty
-string to hide the entry. Other destinations have a neutral label.
-Provide an absolute HTTPS URL with a host and optional path. Leave credentials, query, and
-fragment empty. Native **Create account** and **Sign in** work for self-hosted servers
-with or without this setting.
+**Enable Sync** opens the self-hosted form first. **Sign in** and **Create account**
+work independently of the build-time `SCOPLEN_HOSTED_PERSONAL_URL` setting.
+
+| Build setting | Additional option |
+| --- | --- |
+| Unset or `https://on.airily.io/scoplen/create-instance` | Users can select **airily.io**. Only **Continue with airily.io** starts browser authorization. |
+| Another absolute HTTPS URL with a host and optional path | **Open hosted setup** opens that URL. Omit credentials, query and fragment. |
+| Empty or invalid | No hosted option. |
 
 ## Desktop release candidates
 
@@ -57,49 +59,36 @@ that location and open a fresh terminal to run `sssh --version`.
 
 ## Signed desktop updates
 
-Development builds omit the updater key and cannot check for or install updates.
-For each distribution channel, provision a dedicated Tauri signing identity
-once and retain it across builds. Keep the private key and its password in
-the signing environment (`TAURI_SIGNING_PRIVATE_KEY` and
-`TAURI_SIGNING_PRIVATE_KEY_PASSWORD`). Never ship them with the application.
-The public verification key is committed in `src-tauri/tauri.conf.json`. Keep the
-private key and password out of the checkout. Release jobs sign only after the tested
-packages are assembled, then verify the signed manifest against this public key.
+Source builds use the public verification key in `src-tauri/tauri.conf.json`.
+On macOS, updates require the application bundle. Running a standalone
+executable from the build directory disables in-app updates.
+The published `v0.1.0-rc.1` installers lack this key and require a
+[manual upgrade](interface.md#desktop-updates).
 
-```json
-{
-  "bundle": { "createUpdaterArtifacts": true },
-  "plugins": { "updater": { "pubkey": "<Tauri public key>", "requireSignedVersion": true } }
-}
-```
+Restrict the `desktop-updates` GitHub environment to `main`. Store
+`TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` there.
+Keep both out of the checkout and packages. Use the same Tauri signing
+identity for release candidates and stable releases. Platform signing
+and notarization are separate.
 
-Set the application version to a strictly newer version before building. The release
-workflow uses the committed public key and the protected signing environment. Use
-`pnpm tauri build --bundles nsis` on Windows and
-`pnpm tauri build --bundles app` on macOS.
-Keep the resulting NSIS installer or macOS `.app.tar.gz` alongside its
-`.sig`. Tauri update signatures are separate from platform code signing
-and notarization. Verify that each package includes the matching `sssh`.
+Build a strictly newer version. After installation checks, **Desktop release**
+signs the Windows NSIS installer and the universal macOS `.app.tar.gz`,
+both with the matching `sssh`. It signs `latest.json` and verifies all
+signatures against the embedded key. Use the macOS `.pkg` for manual installs.
 
-Prepare one manifest in a new output directory using the same signing
-environment. Supply a target, artifact and stable HTTPS URL for each platform.
-For example, run the following with a signed Windows build.
-
-```bash
-node scripts/prepare-desktop-update.mjs 0.1.1 update-0.1.1 windows-x86_64 Scoplen_0.1.1_x64-setup.exe https://github.com/scoplen/client/releases/download/v0.1.1/Scoplen_0.1.1_x64-setup.exe
-```
-
-Append additional triples such as `darwin-aarch64 Scoplen.app.tar.gz <url>`
-in the same invocation. The script creates `latest.json` and `latest.json.sig`
-locally. When publishing an approved release, make every versioned package
-available at its listed URL before exposing the two manifest files at
-`https://github.com/scoplen/client/releases/latest/download/`. Preserve
-the exact signed bytes. A missing manifest returns an unavailable channel.
+For an approved release, attach the tested packages, their `.sig` files,
+`latest.json` and `latest.json.sig` to the same GitHub release tagged
+`v<version>`. Keep filenames and signed bytes intact. Stable builds check
+GitHub's latest stable release. Release candidates select the highest
+stable or `-rc.N` version in the public release index. If either manifest
+file is missing, the channel is unavailable. The signed version must match
+the tag.
 
 Administrators can set `{"disabled":true}` or
 `{"manifestUrl":"https://mirror.example.org/scoplen/latest.json"}` in
 `%ProgramData%\Scoplen\updates.json` on Windows or
 `/Library/Application Support/Scoplen/updates.json` on macOS. Protect the
-file with administrator-only write access. The mirror must serve the matching
-`.sig` beside the manifest and use the same signing identity. Invalid policy
-blocks updates. Use HTTPS URLs without credentials, queries or fragments.
+file with administrator-only write access. A mirror replaces GitHub discovery.
+Serve the matching `.sig` beside the manifest. Changing a package URL requires
+a new manifest signature from the trusted signer. Invalid policy blocks updates.
+Use HTTPS URLs without credentials, queries or fragments.

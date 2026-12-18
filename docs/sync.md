@@ -2,9 +2,14 @@
 
 Use the same Scoplen account on both computers. [Local data](architecture.md#data-and-privacy) stays on its original device until you choose what to copy.
 
-Open **Local → Enable Sync** or **Settings → Account**. Both open the same
-screen. **Self-hosted** is selected first. Neither opening the screen nor
-switching between options contacts airily.io or launches a browser.
+**Using `v0.1.0-rc.1`?** For self-hosting, go directly to **Settings → Account**
+and enter your server's HTTPS address. **Local → Enable Sync** starts
+airily.io authorization in your browser in this release.
+
+In builds from the current source, **Local → Enable Sync** and
+**Settings → Account** both open the same screen with **Self-hosted**
+selected. Opening the screen or switching options keeps you in Scoplen
+without contacting airily.io.
 
 ## Self-hosted accounts
 
