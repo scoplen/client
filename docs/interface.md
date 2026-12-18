@@ -87,8 +87,8 @@ Checking eligibility alone does not submit it.
 
 ## Desktop updates
 
-**Using `v0.1.0-rc.1`?** This build has no update verification key. When a
-version with signed updates is available, install it manually once from
+**Using `v0.1.0-rc.1`?** This build has no update verification key.
+Install `v0.1.0-rc.2` or a newer release manually once from
 [Releases](https://github.com/scoplen/client/releases).
 
 In builds with signed updates, open **Settings → Updates** and choose

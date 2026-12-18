@@ -5516,7 +5516,7 @@ dependencies = [
 
 [[package]]
 name = "scoplen-client-app"
-version = "0.1.0-rc.1"
+version = "0.1.0-rc.2"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.3.4",
