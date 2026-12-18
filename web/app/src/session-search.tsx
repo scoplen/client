@@ -22,6 +22,7 @@ export function SessionSearch({
   const hintId = useId();
   const resultId = useId();
   const [query, setQuery] = useState("");
+  const [matchCase, setMatchCase] = useState(true);
   const [result, setResult] = useState<"idle" | "match" | "none" | "error">("idle");
 
   useEffect(() => {
@@ -40,12 +41,12 @@ export function SessionSearch({
     clear();
     onClose();
   };
-  const find = (previous = false) => {
+  const find = (previous = false, caseSensitive = matchCase) => {
     if (!query) return clear();
     try {
       const element = terminal.current;
       if (!element) return setResult("error");
-      const options = { caseSensitive: true, regex: false, wholeWord: false };
+      const options = { caseSensitive, regex: false, wholeWord: false };
       const found = previous ? element.findPrevious(query, options) : element.findNext(query, options);
       setResult(found ? "match" : "none");
     } catch {
@@ -76,7 +77,7 @@ export function SessionSearch({
         }
       }}
     >
-      <label className="relative flex min-w-20 flex-1 items-center">
+      <div className="relative flex min-w-20 flex-1 items-center">
         <Search aria-hidden="true" className="pointer-events-none absolute left-2 size-4" />
         <input
           ref={input}
@@ -87,16 +88,28 @@ export function SessionSearch({
           aria-invalid={result === "error" || undefined}
           autoComplete="off"
           spellCheck={false}
-          className="ui-input h-8 w-full min-w-0 pr-8 pl-8 text-sm"
+          className="ui-input h-8 w-full min-w-0 pr-9 pl-8 text-sm"
           onChange={(event) => {
             setQuery(event.currentTarget.value);
             clear();
           }}
         />
-        <span className="absolute right-2" title={t("session.find.hint")}>
+        <IconButton
+          label={t("session.find.matchCase")}
+          pressed={matchCase}
+          className="absolute right-1 size-6! rounded-sm! aria-pressed:bg-primary/15 aria-pressed:ring-1 aria-pressed:ring-inset aria-pressed:ring-primary/40"
+          onClick={() => {
+            setMatchCase(!matchCase);
+            if (query) {
+              clear();
+              find(false, !matchCase);
+            }
+            input.current?.focus();
+          }}
+        >
           <CaseSensitive aria-hidden="true" className="size-4" />
-        </span>
-      </label>
+        </IconButton>
+      </div>
       <span id={hintId} className="sr-only">
         {t("session.find.hint")}
       </span>

@@ -647,7 +647,7 @@ export class ScoplenTerminalElement extends HTMLElementBase {
     if (this.searchAddon && this.terminal) {
       return this.searchAddon.findNext(term, options);
     }
-    return this.outputBytes.text().includes(term);
+    return this.findInText(term, options);
   }
 
   findPrevious(term: string, options?: ISearchOptions): boolean {
@@ -657,7 +657,12 @@ export class ScoplenTerminalElement extends HTMLElementBase {
     if (this.searchAddon && this.terminal) {
       return this.searchAddon.findPrevious(term, options);
     }
-    return this.outputBytes.text().includes(term);
+    return this.findInText(term, options);
+  }
+
+  private findInText(term: string, options?: ISearchOptions): boolean {
+    const text = this.outputBytes.text();
+    return options?.caseSensitive === false ? text.toLowerCase().includes(term.toLowerCase()) : text.includes(term);
   }
 
   clearSearch(): void {

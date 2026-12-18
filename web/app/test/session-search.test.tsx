@@ -67,7 +67,7 @@ it("finds exact literal text through the public terminal export without writing 
   expect(f.element.getOutput()).toEqual(original);
 });
 
-it("clears empty queries and reports fixed case-sensitive no-match status", async () => {
+it("toggles case sensitivity immediately and clears empty queries without sending terminal input", async () => {
   const f = await fixture();
   const clear = vi.spyOn(f.element, "clearSearch");
   render(panel(f.element));
@@ -75,6 +75,15 @@ it("clears empty queries and reports fixed case-sensitive no-match status", asyn
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "Next" }).disabled).toBe(true);
   await userEvent.type(query, "TOKEN [[x].*");
   await userEvent.click(screen.getByRole("button", { name: "Next" }));
+  expect(screen.getByRole("status").textContent).toBe("No matching text in retained output.");
+  const toggle = screen.getByRole("button", { name: "Match case", pressed: true });
+  await userEvent.click(toggle);
+  expect(toggle.getAttribute("aria-pressed")).toBe("false");
+  expect(document.activeElement).toBe(query);
+  expect(screen.getByRole("status").textContent).toBe("Match selected.");
+  await userEvent.keyboard("{Shift>}{Enter}{/Shift}");
+  expect(screen.getByRole("status").textContent).toBe("Match selected.");
+  await userEvent.click(toggle);
   expect(screen.getByRole("status").textContent).toBe("No matching text in retained output.");
   await userEvent.clear(query);
   expect(clear).toHaveBeenCalled();
@@ -125,6 +134,9 @@ it("uses the same literal case-sensitive profile in the public text fallback", a
   const options = { caseSensitive: true, regex: false, wholeWord: false };
   expect(f.element.findNext("token [x].*", options)).toBe(true);
   expect(f.element.findPrevious("TOKEN [x].*", options)).toBe(false);
+  expect(f.element.findPrevious("TOKEN [x].*", { ...options, caseSensitive: false })).toBe(true);
+  expect(f.element.findNext("TOKEN [x].*", { ...options, caseSensitive: false })).toBe(true);
+  expect(f.element.findNext("TOKEN [x].*")).toBe(false);
   expect(f.element.findNext("token x", options)).toBe(false);
   f.element.clearSearch();
   expect(f.write).not.toHaveBeenCalled();
@@ -137,7 +149,7 @@ it("localizes the labeled search and no-match state in Chinese", async () => {
   await userEvent.type(screen.getByRole("textbox", { name: "查找终端输出" }), "missing");
   await userEvent.click(screen.getByRole("button", { name: "下一处" }));
   expect(screen.getByRole("status").textContent).toBe("保留的输出中没有匹配文字。");
-  for (const label of ["上一处", "下一处", "关闭查找"]) {
+  for (const label of ["区分大小写", "上一处", "下一处", "关闭查找"]) {
     const button = screen.getByRole("button", { name: label });
     expect(button.title).toBe(label);
     expect(button.textContent).toBe("");

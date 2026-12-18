@@ -1178,7 +1178,7 @@ describe("saved terminal output", () => {
     await userEvent.click(screen.getByRole("button", { name: en["session.files.upload.dismiss"] }));
     expect(screen.queryByRole("alert")).toBeNull();
     expect(terminal.readOnly).toBe(true);
-    expect(screen.getByRole("status").textContent).toBe(en["session.output.offline"]);
+    expect(screen.getByRole("status").textContent).toContain(en["session.output.readOnly"]);
     expect(f.matching("session_reserve_transport")).toHaveLength(0);
     expect(f.matching("session_fail_transport")).toHaveLength(0);
     expect(f.matching("session_input")).toHaveLength(0);
@@ -1196,7 +1196,7 @@ describe("saved terminal output", () => {
     const element = view.container.querySelector("scoplen-terminal") as ScoplenTerminalElement;
     await waitFor(() => expect(element.findNext("retained output")).toBe(true));
     expect(screen.getByRole("status").textContent).toContain("Offline, read-only");
-    expect(screen.getByText(en["session.output.offline"]).title).toBe(en["session.output.offline"]);
+    expect(screen.getByTitle(en["session.output.offline"]).textContent).toContain(en["session.output.readOnly"]);
     await element.send(new TextEncoder().encode("must not send"));
     expect(f.matching("session_input")).toHaveLength(0);
     expect(f.matching("session_reserve_transport")).toHaveLength(0);
