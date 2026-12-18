@@ -108,16 +108,22 @@ it("describes the free hosted instance and opens setup only on request in Chines
   const f = fixture();
   f.handlers.set("hosted_personal_available", () => true);
   f.handlers.set("hosted_personal_official", () => true);
-  f.handlers.set("open_hosted_personal", () => null);
+  f.handlers.set("start_hosted_sync", () => "0A23BCDF");
   const { container } = render(view("zh-Hans"));
-  const hosted = await screen.findByRole("button", { name: "在 airily.io 上创建" });
+  expect(await screen.findByRole("radio", { name: "自托管", checked: true })).toBeTruthy();
+  expect(screen.getByLabelText("服务器地址")).toBeTruthy();
+  await userEvent.click(screen.getByRole("radio", { name: "airily.io" }));
+  const hosted = await screen.findByRole("button", { name: "通过 airily.io 继续" });
+  expect(screen.getAllByRole("button", { name: /airily\.io/ })).toHaveLength(1);
   const limit = screen.getByText("每位 airily.io 用户在所有空间合计可免费使用一个 Personal 共享实例。");
   expect(hosted.getAttribute("aria-describedby")).toBe(limit.id);
+  expect(f.matching("start_hosted_sync")).toHaveLength(0);
   expect(f.matching("open_hosted_personal")).toHaveLength(0);
   expect(await violations(container)).toEqual([]);
   hosted.focus();
   await userEvent.keyboard("{Enter}");
-  expect(f.matching("open_hosted_personal")).toHaveLength(1);
+  expect(f.matching("start_hosted_sync")).toHaveLength(1);
+  expect(f.matching("open_hosted_personal")).toHaveLength(0);
 });
 
 it("copies the server URL for signing in on another device", async () => {

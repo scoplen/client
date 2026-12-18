@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { ExternalLink, FileInput } from "lucide-react";
-import { Button, Field } from "@scoplen/ui";
+import { Button, Field, Segmented } from "@scoplen/ui";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   commands as applicationCommands,
@@ -27,6 +27,7 @@ export function AccountRegistration({ setupRequest = 0 }: { setupRequest?: numbe
   const [manualOrigin, setManualOrigin] = useState("");
   const [setup, setSetup] = useState<{ preview: RegistrationSetupView; operationId: string | null } | null>(null);
   const [hosted, setHosted] = useState<"official" | "custom" | null>(null);
+  const [connection, setConnection] = useState<"server" | "hosted">("server");
   const [discovered, setDiscovered] = useState<HostedWorkspace | null>(null);
   const [code, setCode] = useState<string | null>(null);
   const browser = useRef<string | null>(null);
@@ -116,13 +117,14 @@ export function AccountRegistration({ setupRequest = 0 }: { setupRequest?: numbe
     },
     [],
   );
-  const cancelBrowser = () => {
+  const cancelBrowser = useCallback(() => {
     const id = browser.current;
     browser.current = null;
     setCode(null);
+    setConnection("server");
     if (id) void commands.cancelHostedSync(id).catch(() => undefined);
-  };
-  const connect = useCallback(async () => {
+  }, [commands]);
+  const connect = async () => {
     if (browser.current || ticket.current) return;
     const id = crypto.randomUUID();
     browser.current = id;
@@ -162,21 +164,17 @@ export function AccountRegistration({ setupRequest = 0 }: { setupRequest?: numbe
         setCode(null);
       }
     }
-  }, [commands, locale]);
+  };
   useLayoutEffect(() => {
     // Focus before the first keystroke can land in the newly displayed form.
     if (discovered && code === null) heading.current?.focus();
   }, [discovered, code]);
-  useEffect(() => {
-    if (!profile?.startSync || loading || !hosted) return;
-    const timer = window.setTimeout(() => {
-      profile.requestSync(false);
-      if (hosted === "official" && !pending && !setupRequest && !setup) {
-        void connect();
-      }
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, [connect, hosted, loading, pending, profile, setup, setupRequest]);
+  const openHostedSetup = () => {
+    void run(async () => {
+      const result = await applicationCommands.openHostedPersonal();
+      return result.status === "ok" ? { status: "ok", data: null } : result;
+    });
+  };
   const prepare = () => {
     const current = form.current;
     if (!current || !current.reportValidity()) return;
@@ -221,6 +219,7 @@ export function AccountRegistration({ setupRequest = 0 }: { setupRequest?: numbe
   };
   const switchMode = (next: "registration" | "signIn") => {
     form.current?.reset();
+    setConnection("server");
     setDiscovered(null);
     setManualOrigin("");
     setFailed(null);
@@ -284,6 +283,7 @@ export function AccountRegistration({ setupRequest = 0 }: { setupRequest?: numbe
       if (result.status === "ok" && mounted.current) {
         setSetup(null);
         setDiscovered(null);
+        setConnection("server");
         setManualOrigin("");
       }
       return result.status === "ok" ? { status: "ok", data: null } : result;
@@ -307,11 +307,7 @@ export function AccountRegistration({ setupRequest = 0 }: { setupRequest?: numbe
     )
       return;
     handledSetup.current = setupRequest;
-    if (browser.current) {
-      const id = browser.current;
-      browser.current = null;
-      void commands.cancelHostedSync(id).catch(() => undefined);
-    }
+    cancelBrowser();
     const operationId = pending?.operationId ?? null;
     void run(async (id) => {
       const result = await commands.stageRegistrationSetup(id, operationId, setupRequest);
@@ -319,13 +315,12 @@ export function AccountRegistration({ setupRequest = 0 }: { setupRequest?: numbe
       if (result.data && mounted.current) {
         form.current?.reset();
         setDiscovered(null);
-        setCode(null);
         setMode("registration");
         setSetup({ preview: result.data, operationId });
       }
       return { status: "ok", data: null };
     });
-  }, [busy, canChoosePendingSetup, commands, loading, pending, retained, run, setupRequest]);
+  }, [busy, cancelBrowser, canChoosePendingSetup, commands, loading, pending, retained, run, setupRequest]);
   const expiry = (selection: RegistrationSetupView) =>
     t("accounts.setupExpiry", { time: new Date(Number(selection.expiresAtMs)).toLocaleString(locale) });
   const setupFileActions = canChoosePendingSetup ? (
@@ -340,22 +335,62 @@ export function AccountRegistration({ setupRequest = 0 }: { setupRequest?: numbe
   ) : null;
   if (profile?.snapshot.retainedProfile)
     return <p className="mt-4 text-sm text-muted-foreground">{t("accounts.retainedBody")}</p>;
+  const choosing = !loading && !pending && !discovered && mode === "signIn";
+  const showHosted = choosing && hosted === "official" && connection === "hosted";
+  const hostedLabel = t("sync.continue");
+  const [beforeBrand, afterBrand] = hostedLabel.split(t("sync.airilyio"));
   return (
     <section
       className="mt-6 max-w-lg"
-      aria-labelledby={code === null ? "registration-title" : "hosted-title"}
+      aria-labelledby={showHosted ? undefined : "registration-title"}
+      aria-label={showHosted ? t("sync.title") : undefined}
       aria-busy={busy || loading}
     >
-      {!loading && !pending && !discovered && hosted === "official" && mode === "signIn" ? (
-        <div className="mb-5 grid justify-items-start gap-2 border-b border-border pb-5 text-sm">
-          <h2 id="hosted-title" className="text-base font-medium">
-            {t("sync.title")}
-          </h2>
+      {choosing && hosted === "official" ? (
+        <div className="mb-5" inert={busy || code !== null}>
+          <Segmented<"server" | "hosted">
+            legend={t("sync.title")}
+            value={connection}
+            options={[
+              { value: "server", label: t("sync.selfHosted") },
+              { value: "hosted", label: t("sync.airilyio") },
+            ]}
+            onChange={(value) => {
+              setFailed(null);
+              setConnection(value);
+            }}
+          />
+        </div>
+      ) : null}
+      {showHosted ? (
+        <div className="scoplen-reveal grid justify-items-start gap-3 text-sm">
           {code === null ? (
-            <Button className="gap-1.5" disabled={busy} onClick={() => void connect()}>
-              <ExternalLink aria-hidden="true" className="size-4" />
-              {t("sync.continue")}
-            </Button>
+            <>
+              <p>{t("sync.hostedBody")}</p>
+              <p id="hosted-limit" className="text-muted-foreground">
+                {t("accounts.hostedLimit")}
+              </p>
+              <Button
+                variant="primary"
+                aria-label={hostedLabel}
+                aria-describedby="hosted-limit"
+                className="gap-2 border-white/20! bg-[#181c26]! text-white! hover:bg-[#2a3140]!"
+                disabled={busy}
+                onClick={() => void connect()}
+              >
+                {beforeBrand}
+                <img
+                  src="/airilyio-wordmark.svg"
+                  alt=""
+                  width={508}
+                  height={79}
+                  className="h-4 w-auto forced-colors:hidden"
+                />
+                <span className="hidden forced-colors:inline">{t("sync.airilyio")}</span>
+                {afterBrand}
+                <ExternalLink aria-hidden="true" className="size-3.5" />
+              </Button>
+            </>
           ) : (
             <>
               <p role="status">{code ? t("sync.compare", { code }) : t("sync.starting")}</p>
@@ -364,7 +399,7 @@ export function AccountRegistration({ setupRequest = 0 }: { setupRequest?: numbe
           )}
         </div>
       ) : null}
-      <h2 hidden={code !== null} id="registration-title" ref={heading} tabIndex={-1} className="text-base font-medium">
+      <h2 hidden={showHosted} id="registration-title" ref={heading} tabIndex={-1} className="text-base font-medium">
         {t(mode === "signIn" ? "accounts.signInTitle" : "accounts.createTitle")}
       </h2>
       {loading ? (
@@ -373,7 +408,7 @@ export function AccountRegistration({ setupRequest = 0 }: { setupRequest?: numbe
         </p>
       ) : null}
       {failed ? <AccountError code={failed} /> : null}
-      {!pending && !loading && code === null ? (
+      {!pending && !loading && !showHosted ? (
         <form
           key={entrySetup?.origin ?? discovered?.origin ?? mode}
           ref={form}
@@ -483,37 +518,20 @@ export function AccountRegistration({ setupRequest = 0 }: { setupRequest?: numbe
           </div>
         </form>
       ) : null}
-      {!loading && !pending && !discovered && code === null && mode === "signIn" ? (
+      {choosing && !showHosted ? (
         <div className="mt-5 grid justify-items-start gap-3 border-t border-border pt-4 text-sm">
-          {hosted ? (
-            <div className="grid justify-items-start gap-2">
-              {hosted === "official" ? (
-                <p id="hosted-limit" className="text-sm text-muted-foreground">
-                  {t("accounts.hostedLimit")}
-                </p>
-              ) : null}
-              <Button
-                className="gap-1.5"
-                aria-describedby={hosted === "official" ? "hosted-limit" : undefined}
-                disabled={busy}
-                onClick={() =>
-                  void run(async () => {
-                    const result = await applicationCommands.openHostedPersonal();
-                    return result.status === "ok" ? { status: "ok", data: null } : result;
-                  })
-                }
-              >
-                <ExternalLink aria-hidden="true" className="size-4" />
-                {t(hosted === "official" ? "accounts.hostedPersonal" : "accounts.hostedCustom")}
-              </Button>
-            </div>
-          ) : null}
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className="text-muted-foreground">{t("accounts.existingServer")}</span>
             <Button variant="ghost" disabled={busy} onClick={() => switchMode("registration")}>
               {t("accounts.create")}
             </Button>
           </div>
+          {hosted === "custom" ? (
+            <Button className="gap-1.5" disabled={busy} onClick={openHostedSetup}>
+              <ExternalLink aria-hidden="true" className="size-4" />
+              {t("accounts.hostedCustom")}
+            </Button>
+          ) : null}
         </div>
       ) : null}
       {pending ? (

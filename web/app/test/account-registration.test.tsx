@@ -115,6 +115,7 @@ it("compares the browser code and cancels discovery without disclosing credentia
   f.handlers.set("start_hosted_sync", () => "0A23BCDF");
   f.handlers.set("cancel_hosted_sync", () => null);
   render(view());
+  await userEvent.click(await screen.findByRole("radio", { name: "airily.io" }));
   const start = await screen.findByRole("button", { name: "Continue with airily.io" });
   expect(f.calls.some((call) => call.command === "start_hosted_sync")).toBe(false);
   await userEvent.click(start);
@@ -124,26 +125,52 @@ it("compares the browser code and cancels discovery without disclosing credentia
   await userEvent.click(screen.getByRole("button", { name: "Cancel connection" }));
   expect(f.calls.some((call) => call.command === "cancel_hosted_sync")).toBe(true);
   expect(screen.getByLabelText("Server URL")).toBeTruthy();
+  expect(screen.getByRole("radio", { name: "Self-hosted", checked: true })).toBeTruthy();
 });
 
 it("opens airily.io only on explicit intent without passing credentials or a destination", async () => {
   const f = fixture();
   f.handlers.set("hosted_personal_available", () => true);
   f.handlers.set("hosted_personal_official", () => true);
-  f.handlers.set("open_hosted_personal", () => null);
+  f.handlers.set("start_hosted_sync", () => Promise.reject("syncNetwork"));
   render(view());
-  const hosted = await screen.findByRole("button", { name: "Create on airily.io" });
-  const limit = screen.getByText("One free Personal Shared instance per airily.io user across all Spaces.");
-  expect(hosted.getAttribute("aria-describedby")).toBe(limit.id);
+  const direct = await screen.findByRole("radio", { name: "Self-hosted", checked: true });
   expect(screen.getByRole("button", { name: "Create account" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "Sign in" })).toBeTruthy();
   await fillPasswordForm();
+  direct.focus();
+  await userEvent.keyboard("{ArrowRight}");
+  const hosted = await screen.findByRole("button", { name: "Continue with airily.io" });
+  expect(screen.getAllByRole("button", { name: /airily\.io/ })).toHaveLength(1);
+  expect(hosted.querySelector("img")?.getAttribute("src")).toBe("/airilyio-wordmark.svg");
+  const limit = screen.getByText("One free Personal Shared instance per airily.io user across all Spaces.");
+  expect(hosted.getAttribute("aria-describedby")).toBe(limit.id);
+  expect(screen.queryByLabelText("Account password")).toBeNull();
+  expect(f.calls.some((call) => call.command === "start_hosted_sync")).toBe(false);
   expect(f.calls.some((call) => call.command === "open_hosted_personal")).toBe(false);
   await userEvent.click(hosted);
-  expect(f.calls.filter((call) => call.command === "open_hosted_personal")).toEqual([
-    { command: "open_hosted_personal", args: {} },
+  expect((await screen.findByRole("alert")).textContent).toContain("Could not reach airily.io");
+  expect(f.calls.filter((call) => call.command === "start_hosted_sync")).toEqual([
+    { command: "start_hosted_sync", args: { ticket: expect.any(String), chinese: false } },
   ]);
+  expect(f.calls.some((call) => call.command === "open_hosted_personal")).toBe(false);
   expect(f.calls.some((call) => call.command === "begin_password_sign_in")).toBe(false);
+  await userEvent.click(direct);
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByLabelText("Server URL")).toHaveProperty("value", preparation.origin);
+  expect(screen.getByLabelText("Account password")).toHaveProperty("value", "");
+});
+
+it("keeps an unresolved device admission ahead of both hosting choices", async () => {
+  const f = fixture(null, { ...signInPreparation, phase: "outcomeUnknown" });
+  f.handlers.set("hosted_personal_available", () => true);
+  f.handlers.set("hosted_personal_official", () => true);
+  render(view());
+  await screen.findByRole("button", { name: "Confirm original result" });
+  expect(screen.queryByRole("radio", { name: "airily.io" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /airily\.io/ })).toBeNull();
+  expect(screen.queryByLabelText("Account password")).toBeNull();
+  expect(f.calls.some((call) => call.command === "start_hosted_sync")).toBe(false);
 });
 
 it("keeps a custom hosted setup available without claiming the airily.io offer", async () => {
@@ -196,6 +223,26 @@ it("stages a file opened by the OS for native review without preparing or submit
   expect(f.calls.some((call) => call.command === "exchange_account_registration")).toBe(false);
 });
 
+it("cancels the browser request when a setup file is opened and keeps direct entry usable on error", async () => {
+  const f = fixture();
+  f.handlers.set("hosted_personal_available", () => true);
+  f.handlers.set("hosted_personal_official", () => true);
+  f.handlers.set("start_hosted_sync", () => "0A23BCDF");
+  f.handlers.set("cancel_hosted_sync", () => null);
+  f.handlers.set("stage_registration_setup", () => Promise.reject("setupFile"));
+  const { rerender } = render(view());
+  await userEvent.click(await screen.findByRole("radio", { name: "airily.io" }));
+  await userEvent.click(screen.getByRole("button", { name: "Continue with airily.io" }));
+  await screen.findByText(/0A23BCDF/);
+  rerender(view(1));
+  await screen.findByRole("alert");
+  expect(f.calls.filter((call) => call.command === "cancel_hosted_sync")).toHaveLength(1);
+  expect(f.calls.filter((call) => call.command === "start_hosted_sync")).toHaveLength(1);
+  expect(screen.queryByText(/0A23BCDF/)).toBeNull();
+  expect(screen.getByRole("radio", { name: "Self-hosted", checked: true })).toBeTruthy();
+  expect(screen.getByLabelText("Server URL")).toHaveProperty("disabled", false);
+});
+
 it("prepares only on intent, clears the password, and requires native recovery export and explicit confirmation", async () => {
   const f = fixture();
   const account = { id: "new-profile", origin: preparation.origin, accountId: "new-account", ready: true };
@@ -212,7 +259,7 @@ it("prepares only on intent, clears the password, and requires native recovery e
   }));
   const { container } = render(view());
   await userEvent.click(await screen.findByRole("button", { name: "Create account" }));
-  expect(screen.queryByRole("button", { name: "Create on airily.io" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /airily\.io/ })).toBeNull();
   expect(f.calls.some((call) => call.command === "prepare_account_registration")).toBe(false);
   await userEvent.type(screen.getByLabelText("Server URL"), preparation.origin);
   await userEvent.type(screen.getByLabelText("Username"), preparation.username);
@@ -716,6 +763,7 @@ it("uses the approved server and a single explicit trust action without interrup
   });
   f.handlers.set("install_password_sign_in_profile", () => Promise.reject("activeWork"));
   render(view());
+  await userEvent.click(await screen.findByRole("radio", { name: "airily.io" }));
   await userEvent.click(await screen.findByRole("button", { name: "Continue with airily.io" }));
   const trust = await screen.findByRole("button", { name: "Sign in and trust this device" }, { timeout: 5000 });
   expect(document.activeElement).toBe(document.getElementById("registration-title"));
@@ -780,6 +828,8 @@ it("sends explicit independent secret and host trust selections when copying Loc
 
 it("signs in only on explicit intent and requires device admission before installation without recovery export", async () => {
   const f = fixture();
+  f.handlers.set("hosted_personal_available", () => true);
+  f.handlers.set("hosted_personal_official", () => true);
   const account = { id: "joined-profile", origin: preparation.origin, accountId: "joined-account", ready: true };
   f.handlers.set("exchange_password_sign_in", () => {
     const next = { ...signInPreparation, phase: "committed" as const };
@@ -825,6 +875,9 @@ it("signs in only on explicit intent and requires device admission before instal
     },
   ]);
   expect(f.calls.some((call) => call.command === "save_registration_recovery")).toBe(false);
+  expect(f.calls.some((call) => call.command === "start_hosted_sync" || call.command === "open_hosted_personal")).toBe(
+    false,
+  );
 });
 
 it("restores unknown sign-in with Confirm only, then safely restarts a known unchanged expired capability", async () => {

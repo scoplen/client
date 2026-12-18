@@ -2,9 +2,25 @@
 
 Use the same Scoplen account on both computers. [Local data](architecture.md#data-and-privacy) stays on its original device until you choose what to copy.
 
+Open **Local → Enable Sync** or **Settings → Account**. Both open the same
+screen. **Self-hosted** is selected first. Neither opening the screen nor
+switching between options contacts airily.io or launches a browser.
+
+## Self-hosted accounts
+
+1. [Host a Scoplen server](https://github.com/scoplen/server) or ask your
+   administrator for its HTTPS address. No airily.io account is needed.
+2. Enter the address, username, password and device name. Choose **Sign in**
+   for an existing account, then **Admit this device**. Team members sign in
+   here too. If registration is open, choose **Create account** to register
+   instead. Save your recovery key offline and confirm that you have it.
+3. On the second computer, use the same server URL and Scoplen credentials
+   with a different device name. You can copy the URL under **Settings →
+   Account → Copy server URL**. The first computer can be offline.
+
 ## Hosted Personal sync
 
-1. Choose **Local → Enable Sync** or **Settings → Account → Continue with airily.io**.
+1. Select **airily.io** and choose **Continue with airily.io**.
    Sign in or register in your system browser. Private Alpha requires an invitation.
    Compare the eight characters with the ones on this computer. Cancel on a mismatch.
 2. Select an existing workspace or review the Space, region and USD 0.00
@@ -25,26 +41,16 @@ Use the same Scoplen account on both computers. [Local data](architecture.md#dat
    same workspace. Check that a saved host appears and that renaming it
    updates the first computer after it reconnects.
 
-## Manual setup and server URL fallback
+## Use a setup file
 
-1. In Local, open **Settings → Account**. Everyone signs in here, including
-   team members. To start a hosted workspace, choose **Create on airily.io**.
-2. Sign in to airily.io or register with a valid invitation during Private Alpha.
-   Verify your email, select or create a Space and choose **Personal → Shared**.
-   Each user has one free Shared allocation across all Spaces. Confirm the
-   displayed price before creating an instance. Reuse an existing instance
-   when you want both computers to share its inventory.
-3. Open the one-time `.scoplen-setup` file from the instance details in Scoplen.
-   Alternatively use **Create account → Choose setup file…**. Review the
-   server address, enter a Scoplen username, password and device name, save the
-   recovery key and confirm registration. Scoplen opens the verified workspace.
-4. Select the account in the header and add a Host. Existing Local data stays
-   in Local. In **Settings → Account**, choose **Copy server URL**.
-5. On the second computer open **Settings → Account**. Enter the instance URL,
-   your Scoplen username and password and a new device name. Choose **Sign in**,
-   then **Admit this device**. You don't need the first computer online.
-   After sync, check that the Host appears, rename it and check the first
-   computer for the change.
+If you already have a one-time `.scoplen-setup` file, open it in Scoplen or
+choose **Self-hosted → Create account → Choose setup file…**. Review the server
+address, enter a Scoplen username, password and device name, save the recovery
+key and confirm registration. For another computer, use the same HTTPS address
+and choose **Sign in**. You don't need another setup file.
+
+Builds without official hosting show the server form directly. If your build
+provides a custom setup site, **Open hosted setup** opens it in your browser.
 
 The packaged macOS and Windows apps handle a `.scoplen-setup` file opened through the
 operating system. If Scoplen is already running, its existing window handles the review.
@@ -52,7 +58,3 @@ When several files arrive before the app is ready to review them, it keeps the l
 Keep the file private until registration is confirmed. For a pending operation, use its
 original file or **Replace setup file…** when Submit or Retry is available. **Confirm
 original result** uses the original native keys and can run without the file.
-
-## Self-hosted accounts
-
-Use **Settings → Account** and the HTTPS address provided by your administrator. Choose **Sign in** for an existing account or **Create account** if registration is enabled. Team members use the same sign-in screen. Learn how to [host a Scoplen server](https://github.com/scoplen/server).

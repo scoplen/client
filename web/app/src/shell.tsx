@@ -606,10 +606,10 @@ export function Shell({
           {view === "settings" ? (
             <InventoryContext.Provider value={inventory}>
               <SettingsView
-                key={settingsSection}
                 status={status}
                 onStatus={onStatus}
                 section={settingsSection}
+                onSectionChange={setSettingsSection}
                 setupRequest={setupRequest}
                 onConnect={(target) => openSession(target, target.profileId)}
               />

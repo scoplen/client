@@ -239,6 +239,35 @@ function shell(locale: "en" | "zh-Hans" = "en", profiles = false) {
   );
 }
 
+it.each(["en", "zh-Hans"] as const)("opens Enable Sync locally every time (%s)", async (locale) => {
+  const f = fixture();
+  f.handlers.set("personal_server_status", () => ({ phase: "not_configured" }));
+  f.handlers.set("hosted_personal_available", () => true);
+  f.handlers.set("hosted_personal_official", () => true);
+  f.handlers.set("start_hosted_sync", () => "0A23BCDF");
+  shell(locale, true);
+  const zh = locale === "zh-Hans";
+  const openSync = async () => {
+    await userEvent.click(await screen.findByRole("combobox", { name: zh ? "打开配置" : "Open profile" }));
+    await userEvent.click(await screen.findByRole("option", { name: zh ? "开启同步" : "Enable Sync" }));
+    await userEvent.click(await screen.findByLabelText(zh ? "服务器地址" : "Server URL"));
+    expect(f.matching("start_hosted_sync")).toHaveLength(0);
+    expect(f.matching("open_hosted_personal")).toHaveLength(0);
+    expect(f.matching("select_account_profile")).toHaveLength(0);
+    expect(screen.getByRole("radio", { name: zh ? "自托管" : "Self-hosted", checked: true })).toBeTruthy();
+  };
+  await openSync();
+  await userEvent.click(screen.getByRole("tab", { name: zh ? "外观" : "Appearance" }));
+  await openSync();
+  await userEvent.click(screen.getByRole("radio", { name: "airily.io" }));
+  expect(f.matching("start_hosted_sync")).toHaveLength(0);
+  expect(f.matching("open_hosted_personal")).toHaveLength(0);
+  await userEvent.click(screen.getByRole("button", { name: zh ? "通过 airily.io 继续" : "Continue with airily.io" }));
+  expect(await screen.findByText(/0A23BCDF/)).toBeTruthy();
+  expect(f.matching("start_hosted_sync")).toHaveLength(1);
+  expect(f.matching("start_hosted_sync")[0]!.args).toEqual({ ticket: expect.any(String), chinese: zh });
+});
+
 function panes(container: HTMLElement) {
   return Array.from(container.querySelectorAll<HTMLDivElement>("[data-pane-id]")).map((pane) => ({
     pane,

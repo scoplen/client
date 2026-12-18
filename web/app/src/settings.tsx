@@ -38,19 +38,21 @@ export function SettingsView({
   status,
   onStatus,
   section: initial = "appearance",
+  onSectionChange,
   setupRequest = 0,
   onConnect,
 }: {
   status: Status & { state: "open" };
   onStatus: (status: Status) => void;
   section?: SettingsSection;
+  onSectionChange?: (section: SettingsSection) => void;
   setupRequest?: number;
   onConnect?: (target: SessionTarget) => void;
 }) {
   const { t } = useI18n();
   const [selection, setSelection] = useState({ section: initial, setupRequest });
-  const section = selection.setupRequest === setupRequest ? selection.section : initial;
-  const selectSection = (section: SettingsSection) => setSelection({ section, setupRequest });
+  const section = onSectionChange || selection.setupRequest !== setupRequest ? initial : selection.section;
+  const selectSection = onSectionChange ?? ((section: SettingsSection) => setSelection({ section, setupRequest }));
   return (
     <main id="main" tabIndex={-1} className="flex h-full flex-col focus:outline-none">
       <div className="shrink-0 border-b border-border bg-raised/40">
