@@ -15,7 +15,13 @@ SSH, SFTP and port forwarding for macOS and Windows.</p>
 
 ## Connect to your first host
 
-Start in **Local**. No account is required. [Build from source](docs/development.md) or open the installed app.
+Find the universal macOS `.pkg` and Windows x64 installer in
+[Releases](https://github.com/scoplen/client/releases). Both include `sssh`.
+The macOS package is signed and notarized. The Windows preview is unsigned
+and may trigger SmartScreen. Check the release instructions to verify the
+download, or [build from source](docs/development.md).
+
+Open Scoplen and start in **Local**. No account is required.
 
 1. In **Hosts**, enter `user@host` and choose **Review connection**.
 2. Choose a credential. Under **More options**, set **Name** to `build` and select **Save and connect**.
@@ -26,9 +32,9 @@ credentials, jump hosts and known keys before saving anything.
 
 ## Connect with `sssh`
 
-The Windows installer and macOS `.pkg` include `sssh`. Open a new terminal after
-installation. With a verified host and a login that needs no prompts, you can
-list your hosts, open a shell or run a single command.
+Open a new terminal after installation and run `sssh --version`. With a verified
+host and a login that needs no prompts, you can close the desktop and list
+your hosts, open a shell or run a single command.
 
 ```sh
 sssh host list

@@ -22,6 +22,39 @@ Provide an absolute HTTPS URL with a host and optional path. Leave credentials, 
 fragment empty. Native **Create account** and **Sign in** work for self-hosted servers
 with or without this setting.
 
+## Desktop release candidates
+
+The **Desktop release** workflow builds the desktop app and bundled `sssh`
+from one revision for Apple silicon, Intel Macs and Windows x64. Set the desktop version
+in `src-tauri/Cargo.toml`, its lockfile entry and `web/app/package.json`.
+The shared libraries have their own version. Dispatch the workflow on
+`main` with the exact release candidate version without the `v` prefix.
+The unsigned Windows NSIS build runs without Apple credentials. It checks
+installation, repair, command registration, startup and uninstallation.
+
+Restrict the `macos-release` GitHub environment to the `main` branch.
+Configure these environment secrets only for that repository.
+
+| Name | Value |
+| --- | --- |
+| `APPLE_APPLICATION_P12` | Base64 PKCS#12 with the Developer ID Application identity |
+| `APPLE_INSTALLER_P12` | Base64 PKCS#12 with the Developer ID Installer identity |
+| `APPLE_P12_PASSWORD` | Password protecting both exports |
+| `APPLE_NOTARY_KEY_P8` | Base64 App Store Connect team private key for notarization |
+| `APPLE_NOTARY_KEY_ID`, `APPLE_NOTARY_ISSUER_ID` | Matching key and issuer identifiers |
+
+The build job runs without signing credentials. A separate runner signs
+the command, app and package, requests notarization and staples the ticket.
+A fresh runner checks Gatekeeper, command conflicts, installation, launch,
+offline behavior and reinstallation. Inspect the final `desktop-release`
+artifact, dependency inventory and GitHub attestations before publishing.
+The workflow does not create a tag or publish downloads.
+
+Use the `.pkg` for manual installs. Installing places Scoplen in
+`/Applications` and links `/usr/local/bin/sssh` to the bundled command.
+The package stops if another program owns the command. Keep the app in
+that location and open a fresh terminal to run `sssh --version`.
+
 ## Signed desktop updates
 
 Development builds omit the updater key and cannot check for or install updates.

@@ -5,7 +5,8 @@ param(
     [string]$Installer,
     [Parameter(Mandatory)]
     [string]$HelperFixture,
-    [string]$ProductName = 'Scoplen'
+    [string]$ProductName = 'Scoplen',
+    [string]$ExpectedVersion
 )
 
 $ErrorActionPreference = 'Stop'
@@ -97,8 +98,12 @@ try {
         if ((Get-Command sssh -CommandType Application).Source -ine $helper) {
             throw 'A new terminal did not resolve the installed CLI'
         }
-        if ((& sssh --version) -notmatch '^sssh ' -or $LASTEXITCODE -ne 0) {
+        $cliVersion = & sssh --version
+        if ($cliVersion -notmatch '^sssh ' -or $LASTEXITCODE -ne 0) {
             throw 'The installed CLI did not start by name'
+        }
+        if ($ExpectedVersion -and $cliVersion -cne "sssh $ExpectedVersion") {
+            throw 'The installed CLI does not match the requested release'
         }
     } finally {
         $env:Path = $savedPath
