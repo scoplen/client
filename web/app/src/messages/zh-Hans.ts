@@ -407,7 +407,7 @@ export const zhHans: Messages = {
   "updates.phase.downloading": "正在下载并验证 Scoplen {version}…",
   "updates.phase.ready": "Scoplen {version} 已通过签名验证，可以安装。",
   "updates.phase.installing": "正在启动安装程序…",
-  "updates.issue.unconfigured": "此版本未配置更新签名公钥。请安装发行方提供的支持签名更新的版本。",
+  "updates.issue.unconfigured": "此版本无法在应用内更新。请安装支持签名更新的发行版。",
   "updates.issue.disabled": "此设备的更新由管理员负责。",
   "updates.issue.policy": "更新策略无效，请联系管理员检查。",
   "updates.issue.unpublished": "发行方尚未发布更新清单，请稍后再试。",

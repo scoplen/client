@@ -460,8 +460,7 @@ export const en = {
   "updates.phase.downloading": "Downloading and verifying Scoplen {version}…",
   "updates.phase.ready": "Scoplen {version} is verified and ready to install.",
   "updates.phase.installing": "Starting the installer…",
-  "updates.issue.unconfigured":
-    "This build has no update signing key. Install a build from your distributor that supports signed updates.",
+  "updates.issue.unconfigured": "In-app updates are unavailable in this build. Install a release with signed updates.",
   "updates.issue.disabled": "Your administrator manages updates for this device.",
   "updates.issue.policy": "Check the update policy with your administrator.",
   "updates.issue.unpublished": "Your distributor has not published an update list yet. Check again later.",

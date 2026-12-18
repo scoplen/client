@@ -34,6 +34,7 @@ scoplen-client-core.workspace = true
 scoplen-client-platform.workspace = true
 scoplen-crypto.workspace = true
 scoplen-model.workspace = true
+semver = "1"
 uuid.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }

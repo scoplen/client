@@ -10,6 +10,7 @@ use std::{
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use minisign_verify::{PublicKey, Signature};
+use semver::Version;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::{AppHandle, Manager as _, Url};
@@ -18,6 +19,8 @@ use tauri_plugin_updater::{Update, UpdaterExt as _};
 use crate::profile_context::NativeProfiles;
 
 const RELEASES: &str = "https://github.com/scoplen/client/releases/latest/download/latest.json";
+const PREVIEWS: &str = "https://api.github.com/repos/scoplen/client/releases";
+const INDEX_LIMIT: usize = 2 * 1024 * 1024;
 const MANIFEST_LIMIT: usize = 256 * 1024;
 const PACKAGE_LIMIT: usize = 256 * 1024 * 1024;
 
@@ -39,7 +42,23 @@ fn policy_path() -> Option<PathBuf> {
     None
 }
 
+// The macOS updater replaces a whole directory. A standalone executable has no
+// application bundle to replace, even if it contains our verification key.
+#[cfg(any(target_os = "macos", test))]
+fn is_macos_bundle(executable: &std::path::Path) -> bool {
+    let Some(contents) = executable.parent().and_then(std::path::Path::parent) else {
+        return false;
+    };
+    executable.ends_with("Contents/MacOS/scoplen")
+        && contents.parent().and_then(std::path::Path::extension).is_some_and(|ext| ext == "app")
+        && contents.join("Info.plist").is_file()
+}
+
 fn policy() -> Result<Policy, Issue> {
+    #[cfg(target_os = "macos")]
+    if !tauri::utils::platform::current_exe().is_ok_and(|exe| is_macos_bundle(&exe)) {
+        return Err(Issue::Unconfigured);
+    }
     let path = policy_path().ok_or(Issue::Policy)?;
     match std::fs::read(path) {
         Ok(data) if data.len() <= 8192 => serde_json::from_slice(&data).map_err(|_| Issue::Policy),
@@ -57,11 +76,12 @@ fn secure_address(url: &Url) -> bool {
         && url.fragment().is_none()
 }
 
-fn endpoint(policy: Policy) -> Result<Url, Issue> {
+fn endpoint(policy: Policy, version: &Version) -> Result<Url, Issue> {
     if policy.disabled {
         return Err(Issue::Disabled);
     }
-    let raw = policy.manifest_url.as_deref().unwrap_or(RELEASES);
+    let channel = if version.pre.is_empty() { RELEASES } else { PREVIEWS };
+    let raw = policy.manifest_url.as_deref().unwrap_or(channel);
     let url = Url::parse(raw).map_err(|_| Issue::Policy)?;
     if !secure_address(&url)
         || raw.chars().any(|c| c.is_whitespace() || c.is_control() || c == '\\')
@@ -69,6 +89,43 @@ fn endpoint(policy: Policy) -> Result<Url, Issue> {
         return Err(Issue::Policy);
     }
     Ok(url)
+}
+
+// GitHub's "latest" excludes release candidates. Use only release names from the
+// public index, never accept a download URL or a signing key from it.
+fn preview_version(bytes: &[u8]) -> Result<Version, Issue> {
+    #[derive(Deserialize)]
+    struct Release {
+        tag_name: String,
+        draft: bool,
+        assets: Vec<Asset>,
+    }
+    #[derive(Deserialize)]
+    struct Asset {
+        name: String,
+    }
+    let releases: Vec<Release> = serde_json::from_slice(bytes).map_err(|_| Issue::Invalid)?;
+    let (version, release) = releases
+        .into_iter()
+        .filter(|release| !release.draft)
+        .filter_map(|release| {
+            let version = Version::parse(release.tag_name.strip_prefix('v')?).ok()?;
+            Some((version, release))
+        })
+        .filter(|(v, _)| {
+            v.build.is_empty()
+                && (v.pre.is_empty()
+                    || v.pre.as_str().strip_prefix("rc.").is_some_and(|n| n.parse::<u64>().is_ok()))
+        })
+        .max_by(|a, b| a.0.cmp(&b.0))
+        .ok_or(Issue::Unpublished)?;
+    if !["latest.json", "latest.json.sig"]
+        .iter()
+        .all(|name| release.assets.iter().any(|asset| asset.name == *name))
+    {
+        return Err(Issue::Unpublished);
+    }
+    Ok(version)
 }
 
 fn decode(value: &str) -> Result<String, Issue> {
@@ -198,7 +255,10 @@ pub fn start(app: &AppHandle) {
         .map(PathBuf::from)
         .or_else(|| app.path().app_data_dir().ok())
         .map(|dir| dir.join("automatic-updates.enabled"));
-    let issue = policy().and_then(endpoint).and_then(|_| key(app)).err();
+    let issue = policy()
+        .and_then(|p| endpoint(p, &app.package_info().version))
+        .and_then(|_| key(app))
+        .err();
     let automatic = preference.as_ref().is_some_and(|path| path.is_file());
     app.manage(DesktopUpdates {
         status: Mutex::new(DesktopUpdateStatus {
@@ -231,6 +291,7 @@ async fn fetch(url: Url, limit: usize) -> Result<Vec<u8>, Issue> {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let timeout = if limit == PACKAGE_LIMIT { 300 } else { 20 };
     let client = reqwest::Client::builder()
+        .user_agent("Scoplen-Desktop-Updater")
         .https_only(true)
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(timeout))
@@ -257,14 +318,29 @@ async fn fetch(url: Url, limit: usize) -> Result<Vec<u8>, Issue> {
     Ok(bytes)
 }
 
-async fn check(app: &AppHandle, url: Url, key: &PublicKey) -> Result<Option<Candidate>, Issue> {
+async fn check(app: &AppHandle, channel: Url, key: &PublicKey) -> Result<Option<Candidate>, Issue> {
+    let (url, expected) = if channel.as_str() == PREVIEWS {
+        let version = preview_version(&fetch(channel.clone(), INDEX_LIMIT).await?)?;
+        let path =
+            format!("https://github.com/scoplen/client/releases/download/v{version}/latest.json");
+        (Url::parse(&path).map_err(|_| Issue::Invalid)?, Some(version))
+    } else {
+        (channel.clone(), None)
+    };
     let signature_url = Url::parse(&format!("{url}.sig")).map_err(|_| Issue::Policy)?;
     let bytes = fetch(url.clone(), MANIFEST_LIMIT).await?;
     let signature = fetch(signature_url, 8192).await?;
     let json = manifest(key, &bytes, &signature)?;
+    let version =
+        json["version"].as_str().and_then(|v| Version::parse(v).ok()).ok_or(Issue::Invalid)?;
+    if expected.is_some_and(|v| version != v)
+        || (app.package_info().version.pre.is_empty() && !version.pre.is_empty())
+    {
+        return Err(Issue::Invalid);
+    }
     let updater = app
         .updater_builder()
-        .endpoints(vec![url.clone()])
+        .endpoints(vec![url])
         .map_err(|_| Issue::Policy)?
         .build()
         .map_err(|_| Issue::Unconfigured)?;
@@ -276,7 +352,7 @@ async fn check(app: &AppHandle, url: Url, key: &PublicKey) -> Result<Option<Cand
     if !secure_address(&update.download_url) {
         return Err(Issue::Invalid);
     }
-    Ok(Some(Candidate { endpoint: url, update, package: None }))
+    Ok(Some(Candidate { endpoint: channel, update, package: None }))
 }
 
 fn install(app: &AppHandle, candidate: &Candidate) -> Result<(), Issue> {
@@ -316,7 +392,7 @@ async fn run(
             state.automatic(false)?;
             return Ok(());
         }
-        let url = endpoint(policy()?)?;
+        let url = endpoint(policy()?, &app.package_info().version)?;
         let public_key = key(app)?;
         if let DesktopUpdateAction::Automatic { enabled: true } = action {
             state.automatic(true)?;
@@ -403,13 +479,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn macos_updater_requires_an_installed_bundle() {
+        let dir = tempfile::tempdir().unwrap();
+        let contents = dir.path().join("Scoplen.app/Contents");
+        std::fs::create_dir_all(contents.join("MacOS")).unwrap();
+        let executable = contents.join("MacOS/scoplen");
+        assert!(!is_macos_bundle(&executable));
+        std::fs::write(contents.join("Info.plist"), "").unwrap();
+        assert!(is_macos_bundle(&executable));
+        assert!(!is_macos_bundle(&contents.join("MacOS/sssh")));
+        assert!(!is_macos_bundle(&dir.path().join("target/debug/scoplen")));
+    }
+
+    #[test]
     fn only_https_mirrors_and_known_policy_fields_are_allowed() {
-        assert_eq!(endpoint(Policy::default()).unwrap().as_str(), RELEASES);
-        assert_eq!(endpoint(Policy { disabled: true, ..Default::default() }), Err(Issue::Disabled));
+        let stable = Version::new(1, 0, 0);
+        let preview = Version::parse("0.1.0-rc.1").unwrap();
+        assert_eq!(endpoint(Policy::default(), &stable).unwrap().as_str(), RELEASES);
+        assert_eq!(endpoint(Policy::default(), &preview).unwrap().as_str(), PREVIEWS);
+        assert_eq!(
+            endpoint(Policy { disabled: true, ..Default::default() }, &preview),
+            Err(Issue::Disabled)
+        );
         assert!(serde_json::from_str::<Policy>(r#"{"disable":true}"#).is_err());
         let mirror = "https://mirror.example.org/desktop/latest.json";
         assert_eq!(
-            endpoint(Policy { disabled: false, manifest_url: Some(mirror.into()) })
+            endpoint(Policy { disabled: false, manifest_url: Some(mirror.into()) }, &preview)
                 .unwrap()
                 .as_str(),
             mirror
@@ -423,10 +518,45 @@ mod tests {
             " https://host.test/",
         ] {
             assert_eq!(
-                endpoint(Policy { disabled: false, manifest_url: Some(value.into()) }),
+                endpoint(Policy { disabled: false, manifest_url: Some(value.into()) }, &stable),
                 Err(Issue::Policy)
             );
         }
+    }
+
+    #[test]
+    fn preview_index_requires_a_complete_manifest_pair_and_orders_by_version() {
+        let release = |tag: &str, draft: bool| {
+            serde_json::json!({
+                "tag_name": tag, "draft": draft,
+                "assets": [{"name":"latest.json"}, {"name":"latest.json.sig"}]
+            })
+        };
+        let mut list = vec![
+            release("v1.0.0", true),
+            release("v0.3.0-nightly", false),
+            release("v0.4.0/other", false),
+            serde_json::json!({"tag_name":"v0.2.0","draft":false,"assets":[{"name":"latest.json"}]}),
+        ];
+        let selected = |items: &[_]| preview_version(&serde_json::to_vec(items).unwrap());
+        assert_eq!(selected(&list), Err(Issue::Unpublished));
+        list.push(release("v0.1.0-rc.10", false));
+        assert_eq!(selected(&list), Err(Issue::Unpublished));
+        list.remove(3);
+        list.push(release("v0.1.0-rc.2", false));
+        assert_eq!(selected(&list).unwrap().to_string(), "0.1.0-rc.10");
+        list.push(release("v0.1.0", false));
+        assert_eq!(selected(&list).unwrap(), Version::new(0, 1, 0));
+        assert_eq!(preview_version(b"{}"), Err(Issue::Invalid));
+    }
+
+    #[test]
+    fn default_desktop_build_has_a_version_bound_verification_key() {
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let updater = &config["plugins"]["updater"];
+        assert_eq!(updater["requireSignedVersion"], true);
+        PublicKey::decode(&decode(updater["pubkey"].as_str().unwrap()).unwrap()).unwrap();
     }
 
     #[test]
