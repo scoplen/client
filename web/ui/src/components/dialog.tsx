@@ -75,7 +75,9 @@ export function Dialog({
             </div>
             <div className="px-6 py-5">{children}</div>
           </div>
-          <div className="flex shrink-0 flex-wrap justify-end gap-3 px-6 pt-2 pb-5">{footer}</div>
+          {footer != null ? (
+            <div className="flex shrink-0 flex-wrap justify-end gap-3 px-6 pt-2 pb-5">{footer}</div>
+          ) : null}
         </BaseDialog.Popup>
       </BaseDialog.Portal>
     </BaseDialog.Root>

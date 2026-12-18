@@ -22,7 +22,7 @@ export interface SegmentedProps<T extends string> {
 export function Segmented<T extends string>({ legend, options, value, onChange }: SegmentedProps<T>) {
   const name = useId();
   return (
-    <fieldset className="m-0 flex flex-col gap-1.5 border-0 p-0">
+    <fieldset className="m-0 flex min-w-0 flex-col gap-1.5 border-0 p-0">
       <legend className="mb-1.5 p-0 text-sm font-medium text-foreground">{legend}</legend>
       <div
         className={`${options.length > 3 ? "grid grid-cols-2 sm:flex" : "inline-flex"} w-full rounded-md border-(length:--scoplen-border-width) border-border-strong bg-inset p-0.5`}
@@ -30,7 +30,7 @@ export function Segmented<T extends string>({ legend, options, value, onChange }
         {options.map((option) => (
           <label
             key={option.value}
-            className="relative flex-1 cursor-pointer rounded-sm px-3 py-1.5 text-center text-sm whitespace-nowrap text-muted-foreground transition-[background-color,color,box-shadow] duration-(--duration-state) ease-(--ease-out) hover:text-foreground has-checked:bg-raised has-checked:font-medium has-checked:text-foreground has-checked:shadow-(--scoplen-shadow-control) has-focus-visible:outline-2 has-focus-visible:outline-ring"
+            className="relative flex min-h-9 flex-auto cursor-pointer items-center justify-center rounded-sm px-2 py-1.5 text-center text-sm wrap-anywhere text-muted-foreground transition-[background-color,color,box-shadow] duration-(--duration-state) ease-(--ease-out) hover:text-foreground has-checked:bg-raised has-checked:font-medium has-checked:text-primary has-checked:shadow-(--scoplen-shadow-control) has-focus-visible:outline-2 has-focus-visible:outline-ring"
           >
             <input
               type="radio"

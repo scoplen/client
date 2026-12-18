@@ -80,10 +80,10 @@ export function Frame({
   }, [active, activeLabel, settingsActive]);
   const controls = `${platform === "macos" ? "pl-[5.75rem]" : "pl-2"} ${platform === "windows" ? "pr-[8.625rem]" : "pr-2"}`;
   return (
-    <div className="isolate flex h-screen flex-col bg-background">
+    <div className="isolate flex h-screen flex-col bg-background text-foreground">
       <header
         data-tauri-drag-region
-        className={`flex shrink-0 flex-wrap items-center border-b-(length:--scoplen-border-width) border-border max-md:px-0 md:h-12 md:flex-nowrap md:gap-1.5 ${controls}`}
+        className={`flex shrink-0 flex-wrap items-center border-b-(length:--scoplen-border-width) border-border bg-raised/45 max-md:px-0 md:h-12 md:flex-nowrap md:gap-1.5 ${controls}`}
       >
         <div
           role="tablist"
@@ -102,6 +102,7 @@ export function Frame({
                   "group/tab relative flex h-8 max-w-56 shrink-0 items-center rounded-md border-(length:--scoplen-border-width) border-transparent text-sm text-muted-foreground",
                   "transition-[background-color,color,box-shadow] duration-(--duration-state) hover:bg-inset hover:text-foreground",
                   "has-[[aria-selected=true]]:border-border has-[[aria-selected=true]]:bg-raised has-[[aria-selected=true]]:text-foreground has-[[aria-selected=true]]:shadow-(--scoplen-shadow-control)",
+                  "has-[[aria-selected=true]]:after:absolute has-[[aria-selected=true]]:after:inset-x-3 has-[[aria-selected=true]]:after:-bottom-[0.55rem] has-[[aria-selected=true]]:after:h-0.5 has-[[aria-selected=true]]:after:rounded-full has-[[aria-selected=true]]:after:bg-primary",
                   index > 0 ? "scoplen-tab-in" : "",
                 ].join(" ")}
                 onAuxClick={(event) => {
