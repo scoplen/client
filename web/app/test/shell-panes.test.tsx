@@ -887,7 +887,7 @@ it.each(["failed", "loading"])(
     await connect(f, 1);
     const requests = f.matching("session_list_files").length;
     await userEvent.click(screen.getByRole("button", { name: "Workspaces" }));
-    await screen.findByText(/No saved workspaces/);
+    await screen.findByRole("textbox", { name: "Workspace name" });
     await userEvent.type(screen.getByRole("textbox", { name: "Workspace name" }), "Operations");
     await userEvent.click(screen.getByRole("button", { name: "Save workspace" }));
     await screen.findByText("Operations");
@@ -1442,6 +1442,39 @@ it.each(["tab", "source-transport", "source-pane", "dialog-close", "account"] as
   },
 );
 
+it("offers the connection palette from empty Workspaces without opening a connection", async () => {
+  const f = fixture();
+  f.handlers.set("inventory_hosts", () => []);
+  shell();
+  const opener = screen.getByRole("button", { name: "Workspaces" });
+  await userEvent.click(opener);
+  const dialog = await screen.findByRole("dialog", { name: "Workspaces" });
+  await userEvent.click(await within(dialog).findByRole("button", { name: "Find or connect" }));
+  const search = await screen.findByRole("searchbox", { name: "Search terminals and hosts" });
+  await waitFor(() => expect(document.activeElement).toBe(search));
+  expect(screen.queryByRole("dialog", { name: "Workspaces" })).toBeNull();
+  expect(f.connections).toHaveLength(0);
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => expect(document.activeElement).toBe(opener));
+});
+
+it("updates the open workspace list in place when another window saves a layout", async () => {
+  const f = fixture();
+  shell();
+  await userEvent.click(screen.getByRole("button", { name: "Workspaces" }));
+  await screen.findByText("No saved workspaces");
+  f.handlers.set("workspaces_list", () => [
+    { id: "deployment", name: "Deployment", tabCount: 1, forwardCount: 0, issue: null },
+  ]);
+  await act(async () => {
+    await emit("store-changed", { recordType: "workspace", ids: ["deployment"] });
+  });
+  await screen.findByText("Deployment");
+  expect(screen.queryByText("No saved workspaces")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Refresh workspaces" })).toBeNull();
+  expect(f.connections).toHaveLength(0);
+});
+
 it("saves complete active and inactive trees and focus, then explicitly opens them into fresh ordinary sessions", async () => {
   const f = fixture();
   const app = shell();
@@ -1464,7 +1497,7 @@ it("saves complete active and inactive trees and focus, then explicitly opens th
   await focusPane("Previous pane", panes(app.container)[3]!.terminal);
   await userEvent.click(screen.getByRole("tab", { name: /^First host/ }));
   await userEvent.click(screen.getByRole("button", { name: "Workspaces" }));
-  await screen.findByText(/No saved workspaces/);
+  await screen.findByRole("textbox", { name: "Workspace name" });
   await userEvent.type(screen.getByRole("textbox", { name: "Workspace name" }), "Operations");
   await userEvent.click(screen.getByRole("button", { name: "Save workspace" }));
   await screen.findByText("Operations");

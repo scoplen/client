@@ -64,7 +64,7 @@ const openedTab = (sessionId: string, profileId: string, label: string) => ({
 it("refuses to save team terminals into a Personal workspace", async () => {
   render(
     <I18nProvider locale="en">
-      <WorkspacesDialog tabs={tabs} active={0} teamSessions onOpen={vi.fn()} onClose={vi.fn()} />
+      <WorkspacesDialog tabs={tabs} active={0} teamSessions onOpen={vi.fn()} onFind={vi.fn()} onClose={vi.fn()} />
     </I18nProvider>,
   );
   await screen.findByText("Team terminals cannot be saved in a Personal workspace yet.");
@@ -103,7 +103,13 @@ function dialog(input: WorkspaceInput["tabs"] = tabs, locale: "en" | "zh-Hans" =
   return {
     ...render(
       <I18nProvider locale={locale}>
-        <WorkspacesDialog tabs={input} active={input.length === 0 ? null : 1} onOpen={onOpen} onClose={onClose} />
+        <WorkspacesDialog
+          tabs={input}
+          active={input.length === 0 ? null : 1}
+          onOpen={onOpen}
+          onFind={vi.fn()}
+          onClose={onClose}
+        />
       </I18nProvider>,
     ),
     onOpen,
@@ -146,7 +152,9 @@ it("saves actual terminal selection, survives app remount and connects only afte
   await userEvent.click(screen.getByRole("tab", { name: "Hosts" }));
   await userEvent.click(screen.getByRole("button", { name: "Start second" }));
   await userEvent.click(screen.getByRole("button", { name: "Workspaces" }));
-  await screen.findByText(/No saved workspaces/);
+  await screen.findByText("2 terminal tabs");
+  expect(screen.queryByText("Saved tunnels")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Refresh workspaces" })).toBeNull();
   api.workspacesList.mockResolvedValue({ status: "ok", data: [saved] });
   await userEvent.type(screen.getByRole("textbox", { name: "Workspace name" }), "Operations");
   await userEvent.click(screen.getByRole("button", { name: "Save workspace" }));
@@ -231,16 +239,57 @@ it("retains unavailable definitions separately, disables Open and explicitly del
   expect(fixture.onOpen).not.toHaveBeenCalled();
 });
 
-it.each([{ input: [] }, { input: [...tabs, { tree: { kind: "savedOutput" }, focused: 0 }] }])(
-  "refuses unsavable tab intent without omitting offline tabs",
-  async ({ input }) => {
-    dialog(input as WorkspaceInput["tabs"]);
-    await screen.findByText(/No saved workspaces/);
-    expect((screen.getByRole("button", { name: "Save workspace" }) as HTMLButtonElement).disabled).toBe(true);
+it("refuses unsavable tab intent without omitting offline tabs", async () => {
+  dialog([...tabs, { tree: { kind: "savedOutput" }, focused: 0 }]);
+  await screen.findByText(/Close saved-output tabs/);
+  expect((screen.getByRole("button", { name: "Save workspace" }) as HTMLButtonElement).disabled).toBe(true);
+  expect(api.workspacesCreate).not.toHaveBeenCalled();
+  expect(api.workspacesOpen).not.toHaveBeenCalled();
+});
+
+it.each(["en", "zh-Hans"] as const)(
+  "shows a single next action when there is nothing to save in %s",
+  async (locale) => {
+    dialog([], locale);
+    await screen.findByRole("button", { name: locale === "en" ? "Find or connect" : "查找或连接" });
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.getAllByRole("button")).toHaveLength(2);
+    expect(await violations(screen.getByRole("dialog"))).toEqual([]);
     expect(api.workspacesCreate).not.toHaveBeenCalled();
     expect(api.workspacesOpen).not.toHaveBeenCalled();
   },
 );
+
+it("shows saved workspaces without an unusable form or a manual refresh", async () => {
+  api.workspacesList.mockResolvedValue({ status: "ok", data: [saved] });
+  dialog([]);
+  await screen.findByText("Operations");
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Refresh workspaces" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Open workspace" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Review layout" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Delete workspace" })).toBeTruthy();
+});
+
+it("keeps the saved row and draft mounted while retrying a failed tunnel lookup", async () => {
+  api.workspacesList.mockResolvedValue({ status: "ok", data: [saved] });
+  api.inventoryForwards.mockRejectedValueOnce(new Error("unavailable"));
+  dialog();
+  const row = await screen.findByText("Operations");
+  const name = screen.getByRole("textbox", { name: "Workspace name" }) as HTMLInputElement;
+  await userEvent.type(name, "Keep my draft");
+  const late = pending<{ status: "ok"; data: [] }>();
+  api.inventoryForwards.mockReturnValueOnce(late.promise);
+  await userEvent.click(screen.getByRole("button", { name: "Refresh workspaces" }));
+  expect(screen.queryByText("Loading workspaces…")).toBeNull();
+  expect(screen.getByText("Operations")).toBe(row);
+  await act(() => late.resolve({ status: "ok", data: [] }));
+  expect(screen.getByText("Operations")).toBe(row);
+  expect(screen.getByRole("textbox")).toBe(name);
+  expect(name.value).toBe("Keep my draft");
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Refresh workspaces" })).toBeNull();
+});
 
 it("preserves existing tabs after Open failure and renders the fixed repair reason", async () => {
   api.workspacesList.mockResolvedValue({ status: "ok", data: [saved] });

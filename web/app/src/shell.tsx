@@ -578,6 +578,11 @@ export function Shell({
               }))}
               active={activeTab === "hosts" ? null : layout.tabs.findIndex((tab) => tab.id === activeTab)}
               onClose={() => setWorkspacesOpen(false)}
+              onFind={() => {
+                setWorkspacesOpen(false);
+                // Let the dialog restore focus before the palette records its opener.
+                window.requestAnimationFrame(showPalette);
+              }}
               onOpen={(opened) => {
                 const added: OpenSession[] = [];
                 const ids = opened.tabs.map((tab) => {
