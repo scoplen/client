@@ -39,7 +39,7 @@ jobs:
           if ($env:RUNNER_ARCH -ne 'X64') { throw 'Expected an x64 runner' }
           npm install --global pnpm@11.5.1
           pnpm install --frozen-lockfile
-          pnpm tauri build --bundles nsis -- --locked
+          pnpm tauri build --bundles nsis "--" --locked
       - name: Exercise the packaged helper
         run: node scripts/check-packaged-cli.mjs
       - name: Test the installer and verify the installed version
