@@ -5,6 +5,7 @@ set -euo pipefail
 [[ ${GITHUB_ACTIONS:-} == true && ${SCOPLEN_RUNNER:-} == github-hosted && ${RUNNER_OS:-} == macOS ]] || exit 1
 pkg=${1:?missing installer}
 version=${2:?missing desktop version}
+archive=${3:?missing desktop update archive}
 app=/Applications/Scoplen.app
 link=/usr/local/bin/sssh
 test ! -e "$app" && test ! -L "$app" || exit 1
@@ -42,3 +43,24 @@ for operation in install reinstall; do
     SPL_SMOKE_TEST=1 "$app/Contents/MacOS/scoplen"
 done
 bash scripts/check-offline.sh "$app"
+
+# Tauri strips exactly one directory when it swaps the installed .app.
+scratch=$(mktemp -d "${RUNNER_TEMP:?}/scoplen-update.XXXXXXXX")
+trap 'rm -rf -- "$scratch"' EXIT
+/usr/bin/tar -tzf "$archive" | awk '$0 !~ /^Scoplen[.]app\// || /(^|\/)\.\.?\// { exit 1 }'
+/usr/bin/tar -xzf "$archive" -C "$scratch"
+updated="$scratch/Scoplen.app"
+xcrun stapler validate "$updated"
+codesign --verify --deep --strict --all-architectures "$updated"
+spctl --assess --type execute --verbose=4 "$updated"
+for directory in "$updated" "$updated/Contents" "$updated/Contents/MacOS"; do
+    test "$(stat -f '%Lp' "$directory")" = 755
+done
+for name in scoplen sssh; do
+    binary="$updated/Contents/MacOS/$name"
+    test -f "$binary" && test ! -L "$binary" || exit 1
+    test "$(stat -f '%Lp' "$binary")" = 755
+    cmp "$binary" "$app/Contents/MacOS/$name"
+done
+test "$("$updated/Contents/MacOS/sssh" --version)" = "sssh $version"
+SPL_SMOKE_TEST=1 "$updated/Contents/MacOS/scoplen"
