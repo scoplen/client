@@ -53,7 +53,7 @@ export function TerminalColorFields({
 /** One color: a swatch that opens the system color picker, and its hex value. */
 function ColorField({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
   return (
-    <label className="flex items-center gap-2.5 rounded-md px-1.5 py-1 text-sm hover:bg-inset has-focus-visible:outline-2 has-focus-visible:outline-ring">
+    <label className="flex min-w-0 items-center gap-2.5 rounded-md px-1.5 py-1 text-sm hover:bg-inset has-focus-visible:outline-2 has-focus-visible:outline-ring">
       <span className="relative size-6 shrink-0 overflow-hidden rounded-full border-(length:--scoplen-border-width) border-border-strong shadow-(--scoplen-shadow-card)">
         <span aria-hidden="true" className="absolute inset-0" style={{ background: value }} />
         <input
@@ -64,7 +64,9 @@ function ColorField({ label, value, onChange }: { label: string; value: string; 
         />
       </span>
       <span className="min-w-0 flex-1 break-words">{label}</span>
-      <span className="font-mono text-xs text-muted-foreground uppercase">{value}</span>
+      <output className="max-w-[38%] shrink-0 truncate font-mono text-xs text-muted-foreground uppercase" title={value}>
+        {value}
+      </output>
     </label>
   );
 }

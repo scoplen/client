@@ -261,7 +261,7 @@ export function HostsHome({
       ) : (
         <>
           <section aria-labelledby="hosts-title" className="@container flex min-w-0 flex-1 flex-col">
-            <header className="flex flex-wrap items-center gap-x-4 gap-y-3 px-6 pt-6 pb-4">
+            <header className="flex flex-wrap items-center gap-x-4 gap-y-3 border-b border-border/70 bg-background/70 px-6 pt-6 pb-4">
               <div className="flex min-w-0 basis-full items-baseline gap-3 @xl:flex-1">
                 <h1 id="hosts-title" className="ui-display truncate text-2xl" title={title}>
                   {title}
@@ -290,7 +290,7 @@ export function HostsHome({
               </Button>
             </header>
 
-            <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-6">
+            <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-8 pt-2">
               {source.kind === "recent" ? (
                 <RecentSessionSection
                   sessions={recentSessions}
@@ -757,7 +757,7 @@ function Sidebar({
   return (
     <nav
       aria-label={t("hosts.sidebar")}
-      className="flex max-w-full shrink-0 items-center gap-3 overflow-x-auto border-b-(length:--scoplen-border-width) border-border bg-inset/40 px-3 py-2 md:w-56 md:flex-col md:items-stretch md:overflow-y-auto md:border-r-(length:--scoplen-border-width) md:border-b-0 md:py-5"
+      className="flex max-w-full shrink-0 items-center gap-3 overflow-x-auto border-b-(length:--scoplen-border-width) border-border bg-inset/25 px-3 py-2 md:w-60 md:flex-col md:items-stretch md:overflow-y-auto md:border-r-(length:--scoplen-border-width) md:border-b-0 md:py-5"
     >
       <ul className="m-0 flex shrink-0 list-none gap-0.5 p-0 md:flex-col">
         {item(t("hosts.title"), { kind: "all" })}
@@ -860,7 +860,7 @@ function HostList({
   };
 
   return (
-    <ul ref={list} aria-label={t("hosts.list")} className="m-0 flex list-none flex-col gap-0.5 p-0">
+    <ul ref={list} aria-label={t("hosts.list")} className="m-0 flex list-none flex-col gap-1 p-0">
       {hosts.map((host, index) => (
         <HostRow
           key={host.id}
@@ -937,8 +937,10 @@ function HostRow({
         ]);
       }}
       className={[
-        "group relative flex items-center rounded-lg border-(length:--scoplen-border-width) transition-[background-color,border-color,box-shadow] duration-(--duration-state)",
-        selected ? "border-border bg-raised shadow-(--scoplen-shadow-card)" : "border-transparent hover:bg-inset/70",
+        "group relative flex min-h-16 items-center rounded-lg border-(length:--scoplen-border-width) transition-[background-color,border-color,box-shadow,transform] duration-(--duration-state)",
+        selected
+          ? "border-border bg-raised shadow-(--scoplen-shadow-card)"
+          : "border-transparent hover:translate-x-px hover:bg-inset/70 hover:shadow-(--scoplen-shadow-control)",
       ].join(" ")}
     >
       {selected ? <Pick /> : null}
@@ -948,7 +950,7 @@ function HostRow({
         aria-current={selected ? "true" : undefined}
         onClick={onSelect}
         onKeyDown={onKeyDown}
-        className="flex min-w-0 flex-1 items-center gap-3 rounded-lg py-2.5 pr-2 pl-3.5 text-left focus-visible:outline-offset-0"
+        className="flex min-w-0 flex-1 items-center gap-3 rounded-lg py-3 pr-2 pl-3.5 text-left focus-visible:outline-offset-0"
       >
         <HostEgg seed={host.id} active={selected} blink={blinks} />
         <span className="flex min-w-0 flex-col gap-0.5">

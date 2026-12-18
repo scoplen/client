@@ -16,22 +16,28 @@ export function TerminalSettings() {
   const schemes: TerminalSchemeId[] = [...terminalSchemes, ...(scheme === "custom" ? (["custom"] as const) : [])];
 
   return (
-    <section aria-labelledby="terminal-title" className="mt-8">
+    <section aria-labelledby="terminal-title" className="mt-6 sm:mt-8">
       <h2 id="terminal-title" className="sr-only">
         {t("settings.terminal.title")}
       </h2>
       <TerminalProfileSettingsPanel />
 
-      <h3 className="text-base font-medium">{t("settings.terminal.shared")}</h3>
-      <p className="text-sm text-muted-foreground">{t("settings.terminal.sharedHint")}</p>
+      <div className="grid items-center gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] md:gap-8">
+        <div>
+          <h3 className="text-base font-medium">{t("settings.terminal.shared")}</h3>
+          <p className="mt-1 text-sm text-muted-foreground">{t("settings.terminal.sharedHint")}</p>
+          <p className="mt-3 text-sm font-medium text-primary">{t(`settings.terminal.scheme.${scheme}`)}</p>
+        </div>
+        <Sample colors={colors} />
+      </div>
 
-      <fieldset className="m-0 mt-4 border-0 p-0">
-        <legend className="sr-only">{t("settings.terminal.scheme")}</legend>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <fieldset className="m-0 mt-6 min-w-0 border-0 p-0">
+        <legend className="mb-2 p-0 text-sm font-medium">{t("settings.terminal.scheme")}</legend>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 min-[880px]:grid-cols-5">
           {schemes.map((id) => (
             <label
               key={id}
-              className="group flex cursor-pointer flex-col gap-1.5 rounded-lg p-1 has-focus-visible:outline-2 has-focus-visible:outline-ring"
+              className="group relative flex min-w-0 cursor-pointer flex-col gap-1.5 rounded-lg p-1 has-focus-visible:outline-2 has-focus-visible:outline-ring"
             >
               <input
                 type="radio"
@@ -48,7 +54,7 @@ export function TerminalSettings() {
                   scheme === id ? "outline-2 outline-offset-2 outline-primary" : "",
                 ].join(" ")}
               />
-              <span className="flex items-center gap-1.5 px-0.5 text-sm font-medium">
+              <span className="flex items-center justify-between gap-1.5 px-0.5 text-sm font-medium wrap-anywhere">
                 {t(`settings.terminal.scheme.${id}`)}
                 {scheme === id ? <Check aria-hidden="true" className="size-4 shrink-0 text-primary" /> : null}
               </span>
@@ -56,8 +62,6 @@ export function TerminalSettings() {
           ))}
         </div>
       </fieldset>
-
-      <Sample colors={colors} />
 
       <TerminalColorFields colors={colors} setColor={setColor} />
     </section>
@@ -77,11 +81,11 @@ function Sample({ colors }: { colors: TerminalColors }) {
     </>
   );
   return (
-    <figure className="m-0 mt-6">
+    <figure className="m-0 min-w-0">
       <figcaption className="sr-only">{t("settings.terminal.preview")}</figcaption>
       <pre
         aria-hidden="true"
-        className="m-0 overflow-x-auto rounded-xl border-(length:--scoplen-border-width) border-border p-4 font-mono text-[0.8125rem] leading-6 shadow-(--scoplen-shadow-card)"
+        className="m-0 rounded-lg border-(length:--scoplen-border-width) border-border p-3 font-mono text-xs leading-5 whitespace-pre-wrap wrap-anywhere shadow-(--scoplen-shadow-card) sm:p-4 sm:text-[0.8125rem] sm:leading-6"
         style={{ background: colors.background, color: colors.foreground }}
       >
         <span className="block">{prompt}ls -la</span>

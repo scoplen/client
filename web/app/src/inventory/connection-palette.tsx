@@ -358,7 +358,7 @@ export function ConnectionPalette({
           <p className="mt-2 text-sm text-muted-foreground">{t("palette.noMatch")}</p>
         ) : null}
         <ul
-          className="m-0 mt-3 max-h-[39vh] list-none space-y-0.5 overflow-auto p-0.5"
+          className="m-0 mt-3 max-h-[42vh] list-none space-y-0.5 overflow-auto p-0.5"
           aria-label={t("palette.search")}
         >
           {choices.map((choice) => (
@@ -368,24 +368,21 @@ export function ConnectionPalette({
                 data-choice={choice.id}
                 variant="ghost"
                 disabled={busy}
-                title={choice.action === "session.connect" ? t(choice.action) : undefined}
                 aria-current={choice.id === selected?.id ? "true" : undefined}
-                className={`h-auto min-h-10 w-full justify-start! px-2 py-1.5 text-left [&>span]:w-full [&>span]:min-w-0 gap-2.5 [&>span]:items-center ${choice.id === selected?.id ? "bg-inset text-primary" : ""}`}
+                className="h-auto min-h-10 w-full justify-start! gap-2.5 px-2! py-2 text-left aria-current:border-primary/50 aria-current:bg-primary/10 aria-current:text-primary [&>span]:w-full [&>span]:min-w-0 [&>span]:items-center"
                 onClick={choice.run ?? review}
               >
-                <choice.icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-                <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3">
-                  <span
-                    className={
-                      choice.action === "session.connect" ? "sr-only" : "order-last text-xs text-muted-foreground"
-                    }
-                  >
+                <choice.icon aria-hidden="true" className="size-4 shrink-0" />
+                <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                  <span className={choice.title ? "order-last text-xs text-muted-foreground" : ""}>
                     {t(choice.action)}
                   </span>
                   {choice.title ? (
-                    <span className="flex min-w-0 flex-col wrap-anywhere">
-                      <span>{choice.title}</span>
-                      {choice.detail ? <span className="text-xs text-muted-foreground">{choice.detail}</span> : null}
+                    <span className="flex min-w-0 flex-col gap-0.5 wrap-anywhere">
+                      <span className={choice.action === "quick.review" ? "font-mono" : ""}>{choice.title}</span>
+                      {choice.detail ? (
+                        <span className="text-xs font-normal text-muted-foreground">{choice.detail}</span>
+                      ) : null}
                     </span>
                   ) : null}
                 </span>
@@ -393,12 +390,12 @@ export function ConnectionPalette({
             </li>
           ))}
         </ul>
-        <div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-border pt-3 text-xs text-muted-foreground">
+        <div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-border pt-3 text-xs text-muted-foreground [&_kbd]:rounded-sm [&_kbd]:border [&_kbd]:border-border-strong [&_kbd]:bg-inset [&_kbd]:px-1 [&_kbd]:text-foreground">
           <span>
             <kbd>↑ ↓</kbd> {t("palette.choose")}
           </span>
           <span>
-            <kbd>Enter</kbd> {t(selected?.action === "session.connect" ? "session.connect" : "palette.open")}
+            <kbd>Enter</kbd> {t(selected?.action ?? "palette.open")}
           </span>
           <span>
             <kbd>Esc</kbd> {t("palette.close")}

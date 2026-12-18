@@ -50,7 +50,7 @@ export function HostDetailsPanel({
       aria-labelledby="host-details-title"
       className="scoplen-slide-in flex w-[22rem] shrink-0 flex-col border-l-(length:--scoplen-border-width) border-border bg-raised max-lg:absolute max-lg:inset-y-0 max-lg:right-0 max-lg:z-20 max-lg:shadow-(--scoplen-shadow-overlay)"
     >
-      <div className="flex items-start gap-3 px-5 pt-6">
+      <div className="flex items-start gap-3 border-b border-border/70 bg-inset/20 px-5 pt-5 pb-5">
         {details.state === "ready" && details.data ? (
           <HostEgg
             key={details.data.id}
@@ -82,7 +82,7 @@ export function HostDetailsPanel({
         </IconButton>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-6">
         {details.state === "failed" ? (
           <p role="alert" className="text-sm text-attention">
             {t("failed.body")} {t("startup.error.reference", { reference: details.reference })}
@@ -505,7 +505,9 @@ function groupErrorText(t: ReturnType<typeof useI18n>["t"], error: GroupError): 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="mb-6 last:mb-0">
-      <h3 className="mt-0 mb-2 text-xs font-medium text-muted-foreground">{title}</h3>
+      <h3 className="mt-0 mb-2 text-[0.6875rem] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
+        {title}
+      </h3>
       {children}
     </section>
   );
@@ -582,7 +584,7 @@ function LoginLine({
   const { t } = useI18n();
   const label = `${hostName} · ${login.name ?? login.username}`;
   return (
-    <div className="flex flex-col gap-0.5 rounded-lg border-(length:--scoplen-border-width) border-border bg-background px-3 py-2.5">
+    <div className="flex flex-col gap-0.5 rounded-lg border-(length:--scoplen-border-width) border-border-strong/80 bg-background/75 px-3.5 py-3 transition-colors duration-(--duration-state) hover:border-primary/60">
       <div className="flex items-center justify-between gap-2">
         <span className="flex min-w-0 items-center gap-2">
           <span className="truncate font-mono text-sm">{login.name ?? login.username}</span>
