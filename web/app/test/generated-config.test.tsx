@@ -97,9 +97,12 @@ it("loads only after an explicit action and reviews the native Include, aliases 
   await userEvent.click(screen.getByRole("button", { name: "Manage OpenSSH config" }));
   const dialog = await screen.findByRole("dialog", { name: "Review generated OpenSSH config" });
   expect(within(dialog).getByText(status.includeLine)).toBeTruthy();
+  await userEvent.click(within(dialog).getByText("SSH entries"));
+  await userEvent.click(within(dialog).getByText("Skipped entries"));
+  await userEvent.click(within(dialog).getByText("Host commands"));
   expect(within(dialog).getByText("ssh prod-api")).toBeTruthy();
-  expect(within(dialog).getByText(/default Login cannot be exported/)).toBeTruthy();
-  expect(within(dialog).getByText(/name is shared by more than one Host/)).toBeTruthy();
+  expect(within(dialog).getByText(/Default login skipped/)).toBeTruthy();
+  expect(within(dialog).getByText(/Duplicate host name/)).toBeTruthy();
   expect(within(dialog).getByText(/OpenSSH asks for the password/)).toBeTruthy();
   expect(within(dialog).getByText("scoplen-login-api")).toBeTruthy();
   expect(api.generatedOpenSshGenerate).not.toHaveBeenCalled();

@@ -305,23 +305,25 @@ export const en = {
   "include.body": "Include saved hosts in your OpenSSH config.",
   "include.manage": "Manage OpenSSH config",
   "include.review": "Review generated OpenSSH config",
-  "include.instructions":
-    "After generating, add this line to your OpenSSH config. Regenerate here when your hosts change.",
+  "include.instructions": "Add this line to ~/.ssh/config once. Regenerate when hosts change.",
+  "include.copy": "Copy Include line",
+  "include.copied": "Include line copied.",
+  "include.copyFailed": "Copy failed. Select the line and copy it manually.",
+  "include.trust": "{count, plural, one {# trust record} other {# trust records}}",
+  "include.secrets": "Passwords and private keys stay in Scoplen.",
+  "include.entries": "SSH entries",
+  "include.skipped": "Skipped entries",
   "include.generate": "Generate configuration",
   "include.regenerate": "Regenerate configuration",
   "include.generated": "Configuration generated for {count, plural, one {# Login} other {# Logins}}.",
   "include.empty":
     "No compatible connections are available. Generating replaces this inventory's previous entries with an empty configuration.",
   "include.aliases": "Host commands",
-  "include.alias.invalidName":
-    "This Host name cannot be used as an SSH alias. Compatible Logins keep their UUID aliases below.",
-  "include.alias.duplicateName":
-    "This name is shared by more than one Host. Compatible Logins keep their UUID aliases below.",
-  "include.alias.reservedName":
-    "This name is reserved for Login aliases. Compatible Logins keep their UUID aliases below.",
+  "include.alias.invalidName": "Invalid alias. Check SSH entries for a UUID alias.",
+  "include.alias.duplicateName": "Duplicate host name. Check SSH entries for a UUID alias.",
+  "include.alias.reservedName": "Reserved alias. Check SSH entries for a UUID alias.",
   "include.alias.missingLogin": "Add a Login to use this Host from OpenSSH.",
-  "include.alias.incompatibleLogin":
-    "The default Login cannot be exported. Review its exclusion below; another username is not selected automatically.",
+  "include.alias.incompatibleLogin": "Default login skipped. No other username was substituted.",
   "include.clear": "Clear generated configuration",
   "include.clearTitle": "Clear generated OpenSSH config?",
   "include.clearBody":
