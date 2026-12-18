@@ -56,6 +56,15 @@ export function AddHostDialog({
   const [keyPath, setKeyPath] = useState<string | null>(null);
   const [keyText, setKeyText] = useState("");
   const [more, setMore] = useState(false);
+  const options = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (more) {
+      options.current?.scrollIntoView?.({
+        block: "nearest",
+        behavior: window.matchMedia?.("(prefers-reduced-motion: no-preference)").matches ? "smooth" : "auto",
+      });
+    }
+  }, [more]);
   const [name, setName] = useState("");
   const [port, setPort] = useState(initial?.port?.toString() ?? "");
   const [problem, setProblem] = useState<Problem | null>(null);
@@ -286,11 +295,12 @@ export function AddHostDialog({
         />
 
         {method === "keyboardInteractive" ? (
-          <p className="m-0 text-sm text-muted-foreground">{t("add.interactive.hint")}</p>
+          <p className="scoplen-reveal m-0 text-sm text-muted-foreground">{t("add.interactive.hint")}</p>
         ) : null}
         {method === "password" ? (
           <Field
             label={t("add.password")}
+            className="scoplen-reveal"
             hint={account ? t("add.password.hint.personal") : undefined}
             type="password"
             autoComplete="new-password"
@@ -303,7 +313,7 @@ export function AddHostDialog({
         ) : null}
 
         {method === "key" ? (
-          <div className="flex flex-col gap-4">
+          <div className="scoplen-reveal flex flex-col gap-4">
             <ChoiceList<KeySource>
               legend={t("add.key.source")}
               value={keySource}
@@ -318,7 +328,7 @@ export function AddHostDialog({
               ]}
             />
             {keySource === "file" ? (
-              <div className="flex flex-col gap-1.5">
+              <div className="scoplen-reveal flex flex-col gap-1.5">
                 <div className="flex items-center gap-3">
                   <Button
                     onClick={() =>
@@ -348,6 +358,7 @@ export function AddHostDialog({
             {keySource === "paste" ? (
               <TextAreaField
                 label={t("add.key.text")}
+                className="scoplen-reveal"
                 hint={t("add.key.text.hint")}
                 value={keyText}
                 onChange={(e) => setKeyText(e.target.value)}
@@ -359,12 +370,12 @@ export function AddHostDialog({
               />
             ) : null}
             {keySource === "generate" ? (
-              <p className="m-0 text-sm text-muted-foreground">{t("add.key.generate.hint")}</p>
+              <p className="scoplen-reveal m-0 text-sm text-muted-foreground">{t("add.key.generate.hint")}</p>
             ) : null}
           </div>
         ) : null}
 
-        <div>
+        <div ref={options} className="scroll-mb-3">
           <button
             type="button"
             aria-expanded={more}
@@ -378,7 +389,7 @@ export function AddHostDialog({
             {t("add.more")}
           </button>
           {more ? (
-            <div className={portInAddress ? "mt-4" : "mt-4 grid grid-cols-[minmax(0,1fr)_7rem] gap-4"}>
+            <div className={`scoplen-reveal mt-4 ${portInAddress ? "" : "grid grid-cols-[minmax(0,1fr)_7rem] gap-4"}`}>
               <Field
                 label={t("add.name")}
                 placeholder={address.trim() || t("add.name.hint")}

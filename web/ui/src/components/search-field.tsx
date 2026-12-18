@@ -41,7 +41,7 @@ export function SearchField({ label, placeholder, value, onChange, clearLabel, c
           aria-label={clearLabel}
           title={clearLabel}
           onClick={() => onChange("")}
-          className="absolute right-1.5 grid size-6 place-items-center rounded-full text-muted-foreground hover:bg-inset hover:text-foreground"
+          className="scoplen-reveal absolute right-1.5 grid size-6 place-items-center rounded-full text-muted-foreground hover:bg-inset hover:text-foreground"
         >
           <X aria-hidden="true" className="size-3.5" />
         </button>

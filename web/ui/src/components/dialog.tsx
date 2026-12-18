@@ -6,9 +6,9 @@ import type { ComponentProps, ReactNode } from "react";
 import { Button } from "./button";
 
 const backdrop =
-  "fixed inset-0 bg-[color-mix(in_srgb,var(--foreground)_28%,transparent)] transition-opacity duration-(--duration-overlay) data-[ending-style]:opacity-0 data-[starting-style]:opacity-0";
+  "scoplen-scrim fixed inset-0 bg-[color-mix(in_srgb,var(--foreground)_28%,transparent)] transition-opacity duration-(--duration-micro) data-[ending-style]:opacity-0";
 const popup =
-  "fixed top-[12vh] left-1/2 flex max-h-[76vh] w-[min(30rem,calc(100vw-2rem))] -translate-x-1/2 flex-col rounded-xl border-(length:--scoplen-border-width) border-border bg-raised text-foreground shadow-(--scoplen-shadow-overlay) outline-none transition-[opacity,scale,translate] duration-(--duration-overlay) ease-(--ease-spring) data-[ending-style]:scale-[0.97] data-[ending-style]:opacity-0 data-[starting-style]:translate-y-2 data-[starting-style]:scale-[0.96] data-[starting-style]:opacity-0";
+  "scoplen-dialog fixed left-1/2 flex w-[min(30rem,calc(100vw-2rem))] -translate-x-1/2 flex-col rounded-xl border-(length:--scoplen-border-width) border-border bg-raised text-foreground shadow-(--scoplen-shadow-overlay) outline-none transition-[opacity,scale] duration-(--duration-micro) ease-(--ease-out) data-[ending-style]:scale-[0.985] data-[ending-style]:opacity-0";
 
 export interface DialogProps {
   open: boolean;

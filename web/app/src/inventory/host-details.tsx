@@ -60,7 +60,7 @@ export function HostDetailsPanel({
             className="scoplen-hop-in -mt-1"
           />
         ) : null}
-        <div className="min-w-0 flex-1">
+        <div className={`min-w-0 flex-1 ${details.state === "ready" ? "scoplen-reveal" : ""}`}>
           {details.state === "ready" && details.data ? (
             <>
               <h2 id="host-details-title" className="ui-display m-0 text-xl break-words">
@@ -97,7 +97,7 @@ export function HostDetailsPanel({
       </div>
 
       {details.state === "ready" && details.data ? (
-        <div className="flex items-center gap-1 border-t-(length:--scoplen-border-width) border-border px-4 py-3">
+        <div className="scoplen-reveal flex items-center gap-1 border-t-(length:--scoplen-border-width) border-border px-4 py-3">
           <Button ref={editButton} variant="ghost" className="gap-1.5" onClick={() => setEditing(true)}>
             <Pencil aria-hidden="true" className="size-4" />
             {t("host.edit")}
@@ -530,7 +530,7 @@ function Body({
   const logins = matchingLogins ? host.logins.filter((login) => matchingLogins.includes(login.id)) : host.logins;
 
   return (
-    <>
+    <div className="scoplen-reveal">
       {logins.length === 1 ? (
         <div className="mb-6 last:mb-0">
           <LoginLine login={logins[0]!} hostName={host.name} onConnect={onConnect} />
@@ -568,7 +568,7 @@ function Body({
           <p className="m-0 text-sm whitespace-pre-wrap">{host.notes}</p>
         </Section>
       ) : null}
-    </>
+    </div>
   );
 }
 
