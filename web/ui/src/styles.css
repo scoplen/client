@@ -11,8 +11,8 @@
 @import "@fontsource-variable/jetbrains-mono";
 @import "./themes.css";
 
-/* Chinese headings: Noto Serif SC at 600, subset to exactly the characters the
-   interface uses (scripts/build-cjk-font.py). */
+/* Bundle the Chinese catalog in the same serif and sans styles as the Latin
+   interface. Local CJK fonts cover names and other user-provided text. */
 @font-face {
   font-family: "Scoplen Serif SC";
   font-style: normal;
@@ -20,14 +20,30 @@
   font-display: swap;
   src: url("./fonts/scoplen-serif-sc.woff2") format("woff2");
 }
+@font-face {
+  font-family: "Scoplen Sans SC";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("./fonts/scoplen-sans-sc.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Scoplen Sans SC";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("./fonts/scoplen-sans-sc-semibold.woff2") format("woff2");
+}
 
 @source "./";
 
 :root {
-  --font-sans:
-    "Inter Variable", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
-  --font-serif: "Lora Variable", "Scoplen Serif SC", "Songti SC", serif;
-  --font-mono: "JetBrains Mono Variable", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --scoplen-cjk-sans:
+    "Scoplen Sans SC", "Noto Sans SC", "Noto Sans CJK SC", "Source Han Sans SC", "PingFang SC", "Hiragino Sans GB",
+    DengXian, SimHei;
+  --font-sans: "Inter Variable", var(--scoplen-cjk-sans), system-ui, sans-serif;
+  --font-serif: "Lora Variable", "Scoplen Serif SC", "Noto Serif SC", "Source Han Serif SC", "Songti SC", SimSun, serif;
+  --font-mono: "JetBrains Mono Variable", var(--scoplen-cjk-sans), ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
   --duration-micro: 100ms;
   --duration-state: 160ms;
@@ -133,12 +149,12 @@
     background: color-mix(in srgb, var(--primary) 28%, transparent);
   }
 
-  /* Chinese typesetting: platform sans for text, more leading, no tracking,
-     spacing between Chinese and Latin text. */
+  /* Give Chinese copy more leading and space between scripts. */
   :lang(zh-Hans) {
     text-autospace: normal;
   }
   :lang(zh-Hans) :is(h1, h2, h3) {
+    font-family: var(--font-display);
     font-weight: 600;
     letter-spacing: 0;
     line-height: 1.35;
@@ -269,6 +285,29 @@
   }
 }
 
+/* Keep a busy tab strip usable without exposing platform scrollbars in the title bar. */
+.scoplen-tab-strip {
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+.scoplen-tab-strip[data-more-left] {
+  --tab-fade-left: 1.5rem;
+}
+.scoplen-tab-strip[data-more-right] {
+  --tab-fade-right: 1.5rem;
+}
+.scoplen-tab-strip:is([data-more-left], [data-more-right]) {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    black var(--tab-fade-left, 0px),
+    black calc(100% - var(--tab-fade-right, 0px)),
+    transparent
+  );
+}
+.scoplen-tab-strip::-webkit-scrollbar {
+  display: none;
+}
 /* A new tab pops into the strip. */
 .scoplen-tab-in {
   animation: scoplen-tab-in var(--duration-expressive) var(--ease-spring);

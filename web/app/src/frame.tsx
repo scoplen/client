@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-import { Button, HostEgg, IconButton, Mark, useContextMenu, type MarkMood } from "@scoplen/ui";
+import { Button, HostEgg, IconButton, Mark, Select, useContextMenu, type MarkMood } from "@scoplen/ui";
 import { Bell, PanelsTopLeft, Search, Settings, X } from "lucide-react";
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useI18n } from "./i18n";
 import type { Platform } from "./ipc/bindings";
 import type { SessionState } from "./session";
@@ -30,6 +30,16 @@ const faces: Record<SessionState, { mood: MarkMood; active: boolean; attention: 
   closed: { mood: "closed", active: false, attention: false },
   failed: { mood: "low", active: false, attention: true },
 };
+
+function updateEdges(strip: HTMLElement) {
+  const remaining = strip.scrollWidth - strip.clientWidth - strip.scrollLeft;
+  strip.toggleAttribute("data-more-left", strip.scrollLeft > 1);
+  strip.toggleAttribute("data-more-right", remaining > 1);
+}
+
+function reveal(tab: HTMLDivElement | null) {
+  tab?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+}
 
 /**
  * The window: a strip of tabs above the content. The first tab is always
@@ -74,99 +84,154 @@ export function Frame({
   const menu = useContextMenu();
   const sessionIds = tabs.slice(1).map((tab) => tab.id);
   const activeTab = useRef<HTMLDivElement>(null);
+  const space = useRef<HTMLDivElement>(null);
+  const viewport = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const [overflow, setOverflow] = useState(false);
   const activeLabel = tabs.find((tab) => tab.id === active)?.label;
   useLayoutEffect(() => {
-    activeTab.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    if (!space.current || !list.current || !viewport.current || typeof ResizeObserver === "undefined") return;
+    const available = space.current;
+    const content = list.current;
+    const strip = viewport.current;
+    // Measure the full allocation, independent of the picker's own width.
+    const observer = new ResizeObserver(() => {
+      setOverflow(content.offsetWidth > available.clientWidth);
+      reveal(activeTab.current);
+      updateEdges(strip);
+    });
+    observer.observe(available);
+    observer.observe(content);
+    observer.observe(strip);
+    return () => observer.disconnect();
+  }, []);
+  useLayoutEffect(() => {
+    reveal(activeTab.current);
   }, [active, activeLabel, settingsActive]);
   const controls = `${platform === "macos" ? "pl-[5.75rem]" : "pl-2"} ${platform === "windows" ? "pr-[8.625rem]" : "pr-2"}`;
   return (
     <div className="isolate flex h-screen flex-col bg-background text-foreground">
       <header
         data-tauri-drag-region
-        className={`flex shrink-0 flex-wrap items-center border-b-(length:--scoplen-border-width) border-border bg-raised/45 max-md:px-0 md:h-12 md:flex-nowrap md:gap-1.5 ${controls}`}
+        className={`relative flex shrink-0 flex-wrap items-center overflow-hidden bg-raised/45 after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-(--scoplen-border-width) after:bg-border max-md:px-0 md:h-12 md:flex-nowrap md:gap-1.5 ${controls}`}
       >
         <div
-          role="tablist"
-          aria-label={t("frame.tabs")}
-          className="order-last flex w-full min-w-0 scroll-px-6 items-center gap-1 overflow-x-auto px-2 py-1.5 md:order-first md:-my-1.5 md:w-auto md:pr-1.5 md:pl-0.5"
+          ref={space}
+          data-tauri-drag-region
+          className="order-last flex w-full min-w-0 items-center md:order-first md:w-auto md:flex-1"
         >
-          {tabs.map((tab, index) => {
-            const selected = tab.id === active && !settingsActive;
-            const face = tab.state ? faces[tab.state] : null;
-            const closable = index > 0 && onCloseTabs;
-            return (
-              <div
-                key={tab.id}
-                ref={selected ? activeTab : null}
-                className={[
-                  "group/tab relative flex h-8 max-w-56 shrink-0 items-center rounded-md border-(length:--scoplen-border-width) border-transparent text-sm text-muted-foreground",
-                  "transition-[background-color,color,box-shadow] duration-(--duration-state) hover:bg-inset hover:text-foreground",
-                  "has-[[aria-selected=true]]:border-border has-[[aria-selected=true]]:bg-raised has-[[aria-selected=true]]:text-foreground has-[[aria-selected=true]]:shadow-(--scoplen-shadow-control)",
-                  "has-[[aria-selected=true]]:after:absolute has-[[aria-selected=true]]:after:inset-x-3 has-[[aria-selected=true]]:after:-bottom-[0.55rem] has-[[aria-selected=true]]:after:h-0.5 has-[[aria-selected=true]]:after:rounded-full has-[[aria-selected=true]]:after:bg-primary",
-                  index > 0 ? "scoplen-tab-in" : "",
-                ].join(" ")}
-                onAuxClick={(event) => {
-                  if (closable && event.button === 1) onCloseTabs([tab.id]);
-                }}
-                onContextMenu={(event) => {
-                  if (!closable) return menu(event, []);
-                  const right = sessionIds.slice(sessionIds.indexOf(tab.id) + 1);
-                  menu(event, [
-                    ...(onDuplicate
-                      ? [{ label: t("menu.duplicate"), onSelect: () => onDuplicate(tab.id) }, "separator" as const]
-                      : []),
-                    { label: t("menu.closeTab"), onSelect: () => onCloseTabs([tab.id]) },
-                    {
-                      label: t("menu.closeOthers"),
-                      disabled: sessionIds.length < 2,
-                      onSelect: () => onCloseTabs(sessionIds.filter((id) => id !== tab.id)),
-                    },
-                    { label: t("menu.closeRight"), disabled: right.length === 0, onSelect: () => onCloseTabs(right) },
-                  ]);
-                }}
-              >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={selected}
-                  onClick={() => onTab(tab.id)}
-                  className={`flex h-full min-w-0 items-center gap-2 rounded-md pl-3 ${closable ? "pr-1.5" : "pr-3"}`}
-                >
-                  {index === 0 ? (
-                    <Mark size="1.125rem" className={selected ? "text-primary" : ""} />
-                  ) : tab.ringing ? (
-                    <Bell aria-hidden="true" className="size-[1.125rem] shrink-0 text-primary" />
-                  ) : (
-                    <HostEgg
-                      seed={tab.seed ?? tab.id}
-                      size="1.125rem"
-                      mood={face?.mood}
-                      active={face?.active ?? selected}
-                      attention={face?.attention}
-                    />
-                  )}
-                  <span className="truncate">{tab.label}</span>
-                  {tab.state ? <span className="sr-only">{t(`frame.state.${tab.state}`)}</span> : null}
-                  {tab.ringing && <span className="sr-only">{t("session.bell")}</span>}
-                </button>
-                {closable ? (
-                  <IconButton
-                    label={t("frame.close", { name: tab.label })}
-                    onClick={() => onCloseTabs([tab.id])}
-                    className={`mr-1 size-5! rounded-sm! ${selected ? "" : "opacity-0 group-hover/tab:opacity-100 focus-visible:opacity-100"}`}
+          <div
+            ref={viewport}
+            className="scoplen-tab-strip min-w-0 scroll-px-6 overflow-x-auto overflow-y-hidden"
+            onScroll={(event) => updateEdges(event.currentTarget)}
+            onWheel={(event) => {
+              if (!overflow || event.ctrlKey || event.shiftKey || event.deltaX !== 0) return;
+              const strip = event.currentTarget;
+              const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? strip.clientWidth : 1;
+              strip.scrollLeft += event.deltaY * unit;
+            }}
+          >
+            <div
+              ref={list}
+              role="tablist"
+              aria-label={t("frame.tabs")}
+              data-tauri-drag-region
+              className="flex h-12 w-max items-center gap-1 px-2 md:pr-1.5 md:pl-1"
+            >
+              {tabs.map((tab, index) => {
+                const selected = tab.id === active && !settingsActive;
+                const face = tab.state ? faces[tab.state] : null;
+                const closable = index > 0 && onCloseTabs;
+                return (
+                  <div
+                    key={tab.id}
+                    ref={selected ? activeTab : null}
+                    className={[
+                      "group/tab relative flex h-8 max-w-56 shrink-0 items-center rounded-md border-(length:--scoplen-border-width) border-transparent text-sm text-muted-foreground",
+                      "transition-[background-color,color,box-shadow] duration-(--duration-state) hover:bg-inset hover:text-foreground",
+                      "has-[[aria-selected=true]]:border-border has-[[aria-selected=true]]:bg-raised has-[[aria-selected=true]]:text-foreground has-[[aria-selected=true]]:shadow-(--scoplen-shadow-control)",
+                      "has-[[aria-selected=true]]:after:absolute has-[[aria-selected=true]]:after:inset-x-3 has-[[aria-selected=true]]:after:-bottom-[0.1rem] has-[[aria-selected=true]]:after:h-0.5 has-[[aria-selected=true]]:after:rounded-full has-[[aria-selected=true]]:after:bg-primary",
+                      index > 0 ? "scoplen-tab-in" : "",
+                    ].join(" ")}
+                    onAuxClick={(event) => {
+                      if (closable && event.button === 1) onCloseTabs([tab.id]);
+                    }}
+                    onContextMenu={(event) => {
+                      if (!closable) return menu(event, []);
+                      const right = sessionIds.slice(sessionIds.indexOf(tab.id) + 1);
+                      menu(event, [
+                        ...(onDuplicate
+                          ? [{ label: t("menu.duplicate"), onSelect: () => onDuplicate(tab.id) }, "separator" as const]
+                          : []),
+                        { label: t("menu.closeTab"), onSelect: () => onCloseTabs([tab.id]) },
+                        {
+                          label: t("menu.closeOthers"),
+                          disabled: sessionIds.length < 2,
+                          onSelect: () => onCloseTabs(sessionIds.filter((id) => id !== tab.id)),
+                        },
+                        {
+                          label: t("menu.closeRight"),
+                          disabled: right.length === 0,
+                          onSelect: () => onCloseTabs(right),
+                        },
+                      ]);
+                    }}
                   >
-                    <X aria-hidden="true" className="size-3.5" />
-                  </IconButton>
-                ) : null}
-              </div>
-            );
-          })}
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={selected}
+                      onClick={() => onTab(tab.id)}
+                      className={`flex h-full min-w-0 items-center gap-2 rounded-md pl-3 ${closable ? "pr-1.5" : "pr-3"}`}
+                    >
+                      {index === 0 ? (
+                        <Mark size="1.125rem" className={selected ? "text-primary" : ""} />
+                      ) : tab.ringing ? (
+                        <Bell aria-hidden="true" className="size-[1.125rem] shrink-0 text-primary" />
+                      ) : (
+                        <HostEgg
+                          seed={tab.seed ?? tab.id}
+                          size="1.125rem"
+                          mood={face?.mood}
+                          active={face?.active ?? selected}
+                          attention={face?.attention}
+                        />
+                      )}
+                      <span className="truncate">{tab.label}</span>
+                      {tab.state ? <span className="sr-only">{t(`frame.state.${tab.state}`)}</span> : null}
+                      {tab.ringing && <span className="sr-only">{t("session.bell")}</span>}
+                    </button>
+                    {closable ? (
+                      <IconButton
+                        label={t("frame.close", { name: tab.label })}
+                        onClick={() => onCloseTabs([tab.id])}
+                        className={`mr-1 size-5! rounded-sm! ${selected ? "" : "opacity-0 group-hover/tab:opacity-100 focus-visible:opacity-100"}`}
+                      >
+                        <X aria-hidden="true" className="size-3.5" />
+                      </IconButton>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+          {overflow && (
+            <div className="shrink-0" onFocus={() => reveal(activeTab.current)}>
+              <Select
+                label={t("frame.tabs")}
+                size="icon"
+                value={settingsActive ? "" : active}
+                options={tabs.map((tab, index) => ({ value: tab.id, label: `${tab.label} · ${index + 1}` }))}
+                onValueChange={onTab}
+              />
+            </div>
+          )}
         </div>
         <div
           data-tauri-drag-region
           className={`flex h-12 w-full min-w-0 items-center gap-1.5 max-[360px]:gap-0 md:contents ${controls}`}
         >
-          <div data-tauri-drag-region className="h-full min-w-6 flex-1 max-[360px]:min-w-1" />
+          <div data-tauri-drag-region className="h-full min-w-6 flex-1 max-[360px]:min-w-1 md:flex-none" />
           {onFind ? (
             <IconButton
               label={t("palette.title")}

@@ -18,6 +18,13 @@ its passphrase when prompted after verifying the host.
 
 ## Terminal panes and saved workspaces
 
+When tabs no longer fit, scroll over the tab strip or choose a session from
+the tab list. In **Find**, **Aa** toggles **Match case**. Matching is
+case-sensitive by default. Changing this setting repeats the search.
+
+Choose **Hosts → Recent → View output** to search a saved session. The
+output is read-only. Choose **Reconnect** to open a new shell.
+
 Select **Split right** or **Split below** for a separate connection using the
 selected login. A tab supports up to eight panes across three levels. Use
 **Previous pane** and **Next pane** to move focus. Each pane has its own shell
@@ -80,12 +87,18 @@ Checking eligibility alone does not submit it.
 
 ## Desktop updates
 
-In **Settings → Updates**, check for a new desktop and `sssh` together. Automatic
-checks are off by default. When enabled, Scoplen checks immediately, at startup
-and every 24 hours while running. It downloads a newer package in the background
-and verifies the signed manifest, package and version.
+**Using `v0.1.0-rc.1`?** This build has no update verification key. When a
+version with signed updates is available, install it manually once from
+[Releases](https://github.com/scoplen/client/releases).
+
+In builds with signed updates, open **Settings → Updates** and choose
+**Check for updates**, then **Download update**. The package includes the
+desktop and bundled `sssh`. Automatic checks and downloads are off by default.
+When enabled, Scoplen checks immediately, at startup and every 24 hours
+while running. It verifies the signed manifest, package and version.
 
 Finish transfers and account operations, close sessions and `sssh` commands,
-and stop tunnels before choosing **Install and restart**. The download stays
-in memory until you install, check again or exit. A build without a verification
-key cannot install updates. See [signing and mirrors](development.md#signed-desktop-updates).
+and stop tunnels before choosing **Install and restart**. Scoplen waits for
+your confirmation and blocks installation during active sessions, tunnels
+or account operations. The download stays in memory until you install,
+check again or exit. See [signing and mirrors](development.md#signed-desktop-updates).

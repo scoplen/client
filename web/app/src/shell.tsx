@@ -578,6 +578,11 @@ export function Shell({
               }))}
               active={activeTab === "hosts" ? null : layout.tabs.findIndex((tab) => tab.id === activeTab)}
               onClose={() => setWorkspacesOpen(false)}
+              onFind={() => {
+                setWorkspacesOpen(false);
+                // Let the dialog restore focus before the palette records its opener.
+                window.requestAnimationFrame(showPalette);
+              }}
               onOpen={(opened) => {
                 const added: OpenSession[] = [];
                 const ids = opened.tabs.map((tab) => {
@@ -606,10 +611,10 @@ export function Shell({
           {view === "settings" ? (
             <InventoryContext.Provider value={inventory}>
               <SettingsView
-                key={settingsSection}
                 status={status}
                 onStatus={onStatus}
                 section={settingsSection}
+                onSectionChange={setSettingsSection}
                 setupRequest={setupRequest}
                 onConnect={(target) => openSession(target, target.profileId)}
               />

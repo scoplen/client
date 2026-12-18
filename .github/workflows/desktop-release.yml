@@ -18,6 +18,7 @@ concurrency:
 env:
   VERSION: ${{ inputs.version }}
   PKG: Scoplen-${{ inputs.version }}-macos-universal.pkg
+  APP: Scoplen-${{ inputs.version }}-macos-universal.app.tar.gz
   EXE: Scoplen-${{ inputs.version }}-windows-x64-setup.exe
 
 jobs:
@@ -81,6 +82,8 @@ jobs:
           pnpm install --frozen-lockfile
           mkdir inventory
           cp Cargo.lock pnpm-lock.yaml inventory/
+      - name: Test the update signer with a disposable identity
+        run: node --test scripts/desktop-update.test.mjs
       - name: Record build dependencies
         uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
@@ -141,6 +144,11 @@ jobs:
           APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
           APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
         run: bash scripts/notarize-macos.sh "$PWD/release/$PKG"
+      - name: Staple the notarized app and archive the complete universal bundle
+        run: |
+          xcrun stapler staple Scoplen.app
+          xcrun stapler validate Scoplen.app
+          COPYFILE_DISABLE=1 /usr/bin/tar --no-mac-metadata --no-xattrs -czf "release/$APP" Scoplen.app
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: notarized-installer
@@ -164,10 +172,52 @@ jobs:
       - name: Verify collision protection, install, offline launch and reinstall
         env:
           SCOPLEN_RUNNER: ${{ runner.environment }}
-        run: bash scripts/verify-macos-install.sh "$PWD/release/$PKG" "$VERSION"
+        run: bash scripts/verify-macos-install.sh "$PWD/release/$PKG" "$VERSION" "$PWD/release/$APP"
+
+  updates:
+    needs: [install, windows]
+    if: github.repository == 'scoplen/client' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: desktop-updates
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Install the locked Tauri signer without lifecycle scripts
+        run: |
+          npm install --global pnpm@11.5.1 --ignore-scripts
+          pnpm --filter scoplen-client install --frozen-lockfile --ignore-scripts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: notarized-installer
+          path: release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-installer
+          path: release
+      - name: Sign the tested packages and the versioned update manifest
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: node scripts/sign-desktop-update.mjs "$VERSION" release
+      - name: Verify every signature against the application's public key
+        run: node scripts/verify-desktop-update.mjs "$VERSION" release
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-desktop-updates
+          path: |
+            release/*.sig
+            release/latest.json
+          if-no-files-found: error
+          retention-days: 7
 
   provenance:
-    needs: [install, windows]
+    needs: updates
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -180,13 +230,19 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: windows-installer
-      - run: sha256sum "$PKG" "$EXE" Scoplen.cdx.json > SHA256SUMS
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed-desktop-updates
+      - run: sha256sum "$PKG" "$EXE" "$APP" "$EXE.sig" "$APP.sig" latest.json latest.json.sig Scoplen.cdx.json > SHA256SUMS
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           create-storage-record: false
           subject-path: |
             *.pkg
             *.exe
+            *.app.tar.gz
+            *.sig
+            latest.json
             Scoplen.cdx.json
             SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -195,6 +251,9 @@ jobs:
           path: |
             *.pkg
             *.exe
+            *.app.tar.gz
+            *.sig
+            latest.json
             Scoplen.cdx.json
             SHA256SUMS
           if-no-files-found: error

@@ -1,17 +1,15 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Build the interface's Chinese heading font from Noto Serif SC.
+"""Build the interface's Chinese fonts from Noto Sans SC and Noto Serif SC.
 
 Run from the repository root after `pnpm install`, whenever
 web/app/src/messages/zh-Hans.ts changes (the catalog tests fail until you do):
 
     pnpm fonts
 
-Noto Serif SC is published in Unicode-range slices, and Chinese characters are
-spread across many of them. This takes exactly the characters the Chinese
-catalog uses, fixes the weight at 600,
-and merges them into one WOFF2 in web/ui/src/fonts with a manifest of what it
-covers. Requires Python 3 with fontTools and brotli.
+The fonts are published in Unicode-range slices. Merge the Chinese catalog's
+glyphs into one WOFF2 per weight, with a manifest of the characters covered.
+Requires Python 3 with fontTools and brotli.
 """
 
 import json
@@ -24,10 +22,9 @@ from fontTools.ttLib import TTFont
 from fontTools.varLib.instancer import instantiateVariableFont
 
 ROOT = Path(__file__).resolve().parent.parent
-SOURCE = ROOT / "web/ui/node_modules/@fontsource-variable/noto-serif-sc"
+SOURCE = ROOT / "web/ui/node_modules/@fontsource-variable"
 TEXT = ROOT / "web/app/src/messages/zh-Hans.ts"
 OUT = ROOT / "web/ui/src/fonts"
-WEIGHT = 600
 
 
 def parse_ranges(ranges):
@@ -42,11 +39,13 @@ def parse_ranges(ranges):
     return codes
 
 
-def main():
-    # Every character from CJK punctuation upward; comments in the catalog
-    # are Chinese too, so the font also covers anything quoted from them.
-    wanted = {ord(c) for c in TEXT.read_text(encoding="utf-8") if ord(c) >= 0x2E80}
-    slices = json.loads((SOURCE / "unicode.json").read_text())
+def build(face, weight, filename, wanted):
+    family = f"noto-{face}-sc"
+    source = SOURCE / family
+    license_text = (source / "LICENSE").read_text(encoding="utf-8")
+    if license_text != (OUT / "OFL.txt").read_text(encoding="utf-8"):
+        raise SystemExit(f"Review the license for {family} before bundling it")
+    slices = json.loads((source / "unicode.json").read_text(encoding="utf-8"))
     parts = []
     source_timestamps = []
     with tempfile.TemporaryDirectory() as tmp:
@@ -55,9 +54,8 @@ def main():
             if not codes:
                 continue
             key = name.strip("[]")
-            font = TTFont(SOURCE / f"files/noto-serif-sc-{key}-wght-normal.woff2")
+            font = TTFont(source / f"files/{family}-{key}-wght-normal.woff2")
             source_timestamps.append(font["head"].created)
-            font = instantiateVariableFont(font, {"wght": WEIGHT})
             options = subset.Options()
             options.layout_features = ["*"]
             options.name_IDs = ["*"]
@@ -65,6 +63,7 @@ def main():
             subsetter = subset.Subsetter(options)
             subsetter.populate(unicodes=codes)
             subsetter.subset(font)
+            font = instantiateVariableFont(font, {"wght": weight})
             font.flavor = None
             path = Path(tmp) / f"{key}.ttf"
             font.save(path)
@@ -74,19 +73,27 @@ def main():
         merged.recalcTimestamp = False
         merged["head"].created = min(source_timestamps)
         merged["head"].modified = min(source_timestamps)
-        OUT.mkdir(parents=True, exist_ok=True)
-        merged.save(OUT / "scoplen-serif-sc.woff2")
+        # Keep attribution and the full license inside the installed font.
+        merged["name"].setName(license_text, 13, 3, 1, 0x409)
         covered = sorted(merged.getBestCmap())
 
     missing = wanted - set(covered)
     if missing:
-        raise SystemExit("Noto Serif SC lacks: " + "".join(chr(c) for c in sorted(missing)))
-    (OUT / "scoplen-serif-sc.json").write_text(
-        json.dumps({"weight": WEIGHT, "characters": "".join(chr(c) for c in covered)}, ensure_ascii=False) + "\n",
+        raise SystemExit(f"{family} lacks: " + "".join(chr(c) for c in sorted(missing)))
+    output = OUT / f"{filename}.woff2"
+    merged.save(output)
+    (OUT / f"{filename}.json").write_text(
+        json.dumps({"weight": weight, "characters": "".join(chr(c) for c in covered)}, ensure_ascii=False) + "\n",
         encoding="utf-8",
     )
-    size = (OUT / "scoplen-serif-sc.woff2").stat().st_size
-    print(f"wrote web/ui/src/fonts/scoplen-serif-sc.woff2: {len(covered)} characters, {size // 1024} KB")
+    print(f"wrote {output.name}: {len(covered)} characters, {output.stat().st_size // 1024} KB")
+
+
+def main():
+    wanted = {ord(c) for c in TEXT.read_text(encoding="utf-8") if ord(c) >= 0x2E80}
+    build("serif", 600, "scoplen-serif-sc", wanted)
+    build("sans", 400, "scoplen-sans-sc", wanted)
+    build("sans", 600, "scoplen-sans-sc-semibold", wanted)
 
 
 if __name__ == "__main__":

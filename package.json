@@ -17,7 +17,7 @@
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
     "license-check": "node scripts/check-licenses.mjs",
-    "fonts": "python3 scripts/build-cjk-font.py",
+    "fonts": "python scripts/build-cjk-font.py",
     "icon": "python3 scripts/generate-icon.py && tauri icon src-tauri/icons/source.png -o src-tauri/icons"
   },
   "devDependencies": {

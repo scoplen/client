@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-import { Button, Dialog } from "@scoplen/ui";
-import { FileCog } from "lucide-react";
-import { useEffect, useId, useRef, useState, type RefObject } from "react";
+import { Button, Dialog, IconButton } from "@scoplen/ui";
+import { Check, ChevronRight, Copy, FileCog, RefreshCw, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useI18n } from "../i18n";
 import {
   useInventory,
@@ -11,7 +11,7 @@ import {
   type OpenSshGeneratedResult,
   type OpenSshGeneratedStatus,
 } from "./api";
-import { OpenSshExportReport } from "./openssh-export";
+import { OpenSshEntries, SkippedEntries } from "./openssh-export";
 
 function sameDestination(status: OpenSshGeneratedStatus, preview: OpenSshGeneratedPreview) {
   const target = status.destination;
@@ -78,16 +78,53 @@ export function GeneratedConfigSettings() {
 
 function IncludeLine({ status }: { status: OpenSshGeneratedStatus }) {
   const { t } = useI18n();
+  const [result, setResult] = useState<"copied" | "failed" | null>(null);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(status.includeLine);
+      setResult("copied");
+    } catch {
+      setResult("failed");
+    }
+  };
   return (
-    <div className="space-y-2">
-      <p className="m-0 font-medium">
-        {t(status.destination.scope === "local" ? "archive.destination.local" : "archive.destination.personal")}
-      </p>
-      <p className="m-0 text-muted-foreground">{t("include.instructions")}</p>
-      <p className="m-0 break-all rounded-md border border-border bg-surface p-3 font-mono text-xs select-all">
-        <code>{status.includeLine}</code>
-      </p>
+    <div>
+      <div className="flex items-center gap-2 rounded-md border border-border bg-inset/50 py-2 pr-1.5 pl-3">
+        <code className="min-w-0 flex-1 font-mono text-xs break-all select-all">{status.includeLine}</code>
+        <IconButton label={t("include.copy")} onClick={() => void copy()}>
+          {result === "copied" ? (
+            <Check aria-hidden="true" className="size-4 text-primary" />
+          ) : (
+            <Copy aria-hidden="true" className="size-4" />
+          )}
+        </IconButton>
+      </div>
+      <span role="status" className="sr-only">
+        {result === "copied" ? t("include.copied") : null}
+      </span>
+      {result === "failed" ? (
+        <p role="alert" className="mt-2 text-xs text-attention">
+          {t("include.copyFailed")}
+        </p>
+      ) : null}
     </div>
+  );
+}
+
+function ReviewGroup({ label, count, children }: { label: string; count: number; children: ReactNode }) {
+  if (!count) return null;
+  return (
+    <details className="group">
+      <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-md px-1 font-medium hover:bg-inset [&::-webkit-details-marker]:hidden">
+        <ChevronRight
+          aria-hidden="true"
+          className="size-4 text-muted-foreground transition-transform duration-(--duration-state) group-open:rotate-90"
+        />
+        {label}
+        <span className="ml-auto pr-1 text-muted-foreground tabular-nums">{count}</span>
+      </summary>
+      <div className="scoplen-reveal pr-1 pb-3 pl-7">{children}</div>
+    </details>
   );
 }
 
@@ -102,7 +139,6 @@ function GeneratedConfigDialog({
 }) {
   const api = useInventory();
   const { t } = useI18n();
-  const id = useId();
   const [status, setStatus] = useState(initial.status);
   const [preview, setPreview] = useState(initial.preview);
   const [choices, setChoices] = useState(initial.preview.report.choices);
@@ -259,11 +295,19 @@ function GeneratedConfigDialog({
           </>
         ) : (
           <>
+            <IconButton
+              label={t("include.clear")}
+              className="mr-auto self-center hover:text-attention! focus-visible:text-attention"
+              disabled={busy || stale}
+              onClick={() => {
+                setError(null);
+                setConfirmClear(true);
+              }}
+            >
+              <Trash2 aria-hidden="true" className="size-4" />
+            </IconButton>
             <Button variant="ghost" autoFocus disabled={busy} onClick={onClose}>
               {t("import.cancel")}
-            </Button>
-            <Button ref={refreshButton} variant="secondary" disabled={busy} onClick={() => void refresh()}>
-              {t("import.refresh")}
             </Button>
             <Button variant="primary" busy={busy} disabled={stale} onClick={() => void generate()}>
               {t(status.active ? "include.regenerate" : "include.generate")}
@@ -272,14 +316,15 @@ function GeneratedConfigDialog({
         )
       }
     >
-      <div className="space-y-5 text-sm">
+      <div className="flex flex-col gap-4 text-sm">
         {complete || error ? (
           <div ref={feedback} tabIndex={-1} className="space-y-2 outline-none">
             {complete ? (
-              <div role="status" className="space-y-3">
-                <p className="m-0 font-medium">
+              <div className="flex flex-col gap-3">
+                <p role="status" className="font-medium">
                   {generated ? t("include.generated", { count: generated.hosts }) : t("include.cleared")}
                 </p>
+                {generated ? <p className="text-muted-foreground">{t("include.instructions")}</p> : null}
                 <IncludeLine status={generated?.status ?? cleared!} />
               </div>
             ) : null}
@@ -294,56 +339,64 @@ function GeneratedConfigDialog({
           <p className="m-0">{t("include.clearBody")}</p>
         ) : !complete ? (
           <>
-            <IncludeLine status={status} />
-            <p className="m-0 text-muted-foreground">{t("export.secrets")}</p>
-            <p className="m-0 font-medium">
-              {t("export.summary", {
-                count: preview.report.entries.length,
-                skipped: preview.report.skipped.length,
-                trust: preview.report.trustRecords,
-              })}
-            </p>
-            {preview.report.entries.length === 0 ? <p className="m-0">{t("include.empty")}</p> : null}
-            <section aria-labelledby={`${id}-aliases`}>
-              <h3 id={`${id}-aliases`} className="m-0 font-medium">
-                {t("include.aliases")}
-              </h3>
-              <ul className="mt-2 mb-0 list-none space-y-3 p-0">
-                {preview.aliases.map((alias) => (
-                  <li key={alias.hostId} className="space-y-1">
-                    <p className="m-0 break-all font-medium">{alias.hostName}</p>
-                    {alias.alias ? <p className="m-0 break-all font-mono text-xs">{`ssh ${alias.alias}`}</p> : null}
-                    {alias.problem ? (
-                      <p className="m-0 text-muted-foreground">{t(`include.alias.${alias.problem}`)}</p>
-                    ) : null}
-                  </li>
-                ))}
-              </ul>
-            </section>
-            <OpenSshExportReport
-              preview={preview.report}
-              choices={choices}
-              busy={busy}
-              onChooseIdentity={chooseIdentity}
-            />
+            <div>
+              <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="font-medium">
+                  {t(
+                    status.destination.scope === "local" ? "archive.destination.local" : "archive.destination.personal",
+                  )}
+                </span>
+                <span className="text-xs text-muted-foreground tabular-nums">
+                  {t("include.trust", { count: preview.report.trustRecords })}
+                </span>
+                <IconButton
+                  ref={refreshButton}
+                  label={t("import.refresh")}
+                  className="ml-auto"
+                  disabled={busy}
+                  onClick={() => void refresh()}
+                >
+                  <RefreshCw aria-hidden="true" className="size-4" />
+                </IconButton>
+              </div>
+              <IncludeLine status={status} />
+              <p className="mt-2 text-xs text-muted-foreground">{t("include.secrets")}</p>
+            </div>
+            {preview.report.entries.length === 0 ? <p className="text-attention">{t("include.empty")}</p> : null}
+            <div className="divide-y divide-border">
+              <ReviewGroup label={t("include.entries")} count={preview.report.entries.length}>
+                <OpenSshEntries entries={preview.report.entries} />
+              </ReviewGroup>
+              <ReviewGroup label={t("include.skipped")} count={preview.report.skipped.length}>
+                <SkippedEntries
+                  skipped={preview.report.skipped}
+                  choices={choices}
+                  busy={busy}
+                  onChooseIdentity={chooseIdentity}
+                />
+              </ReviewGroup>
+              <ReviewGroup label={t("include.aliases")} count={preview.aliases.length}>
+                <ul className="mt-2 mb-0 list-none space-y-3 p-0">
+                  {preview.aliases.map((alias) => (
+                    <li key={alias.hostId} className="space-y-1">
+                      <p className="break-all font-medium">{alias.hostName}</p>
+                      {alias.alias ? (
+                        <code className="break-all text-xs select-all">{`ssh ${alias.alias}`}</code>
+                      ) : null}
+                      {alias.problem ? (
+                        <p className="text-muted-foreground">{t(`include.alias.${alias.problem}`)}</p>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              </ReviewGroup>
+            </div>
             {busy ? (
               <p role="status" className="m-0 text-muted-foreground">
                 {t("export.working")}
               </p>
             ) : null}
             {stale && !busy ? <p className="m-0 text-attention">{t("import.reviewAgain")}</p> : null}
-            <div className="border-t border-border pt-4">
-              <Button
-                variant="secondary"
-                disabled={busy || stale}
-                onClick={() => {
-                  setError(null);
-                  setConfirmClear(true);
-                }}
-              >
-                {t("include.clear")}
-              </Button>
-            </div>
           </>
         ) : null}
       </div>

@@ -46,7 +46,9 @@ pub fn hosted_personal_official() -> bool {
 #[tauri::command]
 #[specta::specta]
 pub async fn open_hosted_personal() -> Result<(), String> {
-    let destination = hosted_personal_url().ok_or("hostedPersonalUnavailable")?;
+    let destination = hosted_personal_url()
+        .filter(|url| url.as_str() != OFFICIAL_SETUP)
+        .ok_or("hostedPersonalUnavailable")?;
     tauri::async_runtime::spawn_blocking(move || {
         scoplen_client_platform::browser::open_https(destination.as_str())
             .map_err(|_| "hostedPersonalBrowser".into())
@@ -176,6 +178,13 @@ mod tests {
             "file:///console/scoplen/personal",
         ] {
             assert!(checked_https_destination(rejected).is_none());
+        }
+    }
+
+    #[tokio::test]
+    async fn official_discovery_has_no_direct_creation_shortcut() {
+        if hosted_personal_official() {
+            assert_eq!(open_hosted_personal().await, Err("hostedPersonalUnavailable".into()));
         }
     }
 

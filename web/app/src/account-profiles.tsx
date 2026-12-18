@@ -16,8 +16,6 @@ import { useI18n } from "./i18n";
 import { TerminalProfilesProvider } from "./terminal-profiles";
 
 type ProfileContext = {
-  startSync: boolean;
-  requestSync: (value: boolean) => void;
   offerLocal: boolean;
   snapshot: ProfileSnapshot;
   commands: typeof commands;
@@ -112,16 +110,13 @@ function BoundProfile({
   children: ReactNode;
 }) {
   const [binding] = useState(() => bindProfileCommands(snapshot.generation));
-  const [startSync, requestSync] = useState(false);
   const [offer] = useState(offerLocal);
   useLayoutEffect(() => {
     binding.activate();
     return binding.deactivate;
   }, [binding]);
   return (
-    <Context.Provider
-      value={{ snapshot, commands: binding.commands, accept, startSync, requestSync, offerLocal: offer }}
-    >
+    <Context.Provider value={{ snapshot, commands: binding.commands, accept, offerLocal: offer }}>
       <TerminalProfilesProvider>{children}</TerminalProfilesProvider>
     </Context.Provider>
   );
@@ -249,7 +244,6 @@ export function ProfileSwitcher({ onSync }: { onSync?: () => void } = {}) {
         ]}
         onValueChange={(value) => {
           if (value === "enable-sync" && onSync) {
-            profile.requestSync(true);
             onSync();
             return;
           }

@@ -1033,6 +1033,7 @@ export function SessionTerminal({
                       : t("session.failed");
 
   const status = offline ? t("session.output.offline") : connectionStatus;
+  const splitHint = offline ? t("panes.offline") : (splitIssue ?? (closingView ? t("panes.closing") : undefined));
   const face = sessionFaces[state];
   const identity = context?.target ? sshEndpoint(context.address, context.port, context.username, true) : label;
   const jumpNames = verified
@@ -1150,8 +1151,15 @@ export function SessionTerminal({
                 aria-hidden="true"
                 className={`size-1.5 shrink-0 rounded-full ${state === "connected" ? "bg-primary" : state === "failed" ? "bg-attention" : "bg-muted-foreground"}`}
               />
-              <span className={offline ? "wrap-anywhere" : "truncate"} title={status}>
-                {status}
+              <span className="truncate" title={status}>
+                {offline ? (
+                  <>
+                    <span aria-hidden="true">{t("session.output.readOnly")}</span>
+                    <span className="sr-only">{status}</span>
+                  </>
+                ) : (
+                  status
+                )}
               </span>
               {ringing && <span className="sr-only">{t("session.bell")}</span>}
             </p>
@@ -1166,9 +1174,11 @@ export function SessionTerminal({
             <Search aria-hidden="true" className="size-4" />
           </IconButton>
           {onSplit ? (
-            <span className="hidden @sm:flex" title={splitIssue ?? (closingView ? t("panes.closing") : undefined)}>
+            <span className="hidden @sm:flex">
               <IconButton
                 label={t("panes.right")}
+                aria-description={splitHint}
+                title={splitHint ?? t("panes.right")}
                 disabled={!active || !!splitIssue || offline || closingView}
                 onClick={() => onSplit("horizontal")}
               >
@@ -1176,6 +1186,8 @@ export function SessionTerminal({
               </IconButton>
               <IconButton
                 label={t("panes.below")}
+                aria-description={splitHint}
+                title={splitHint ?? t("panes.below")}
                 disabled={!active || !!splitIssue || offline || closingView}
                 onClick={() => onSplit("vertical")}
               >
@@ -1321,11 +1333,6 @@ export function SessionTerminal({
       {profileName !== null && profiles?.directory && !namedProfile ? (
         <p className="mx-4 mt-0 mb-2 text-xs break-words text-muted-foreground">
           {t("terminalProfiles.missing", { name: profileName })}
-        </p>
-      ) : null}
-      {onSplit && active && (splitIssue || offline || closingView) ? (
-        <p className="mx-4 mt-0 mb-2 text-xs text-muted-foreground">
-          {splitIssue ?? t(offline ? "panes.offline" : "panes.closing")}
         </p>
       ) : null}
       {saveError ? (

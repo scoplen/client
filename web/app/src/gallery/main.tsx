@@ -156,7 +156,7 @@ mockIPC(
       return { ...updatePreview };
     }
     if (cmd === "hosted_personal_available" || cmd === "hosted_personal_official") return true;
-    if (cmd === "open_hosted_personal") return Promise.reject("hostedPersonalBrowser");
+    if (cmd === "start_hosted_sync") return Promise.reject("syncNetwork");
     if (cmd === "personal_server_status")
       return {
         phase: "not_configured",

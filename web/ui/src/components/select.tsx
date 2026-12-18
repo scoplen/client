@@ -18,7 +18,7 @@ export interface SelectProps<T extends string> {
   disabled?: boolean;
   id?: string;
   required?: boolean;
-  size?: "compact" | "field";
+  size?: "compact" | "field" | "icon";
   "aria-describedby"?: string;
   className?: string;
   ref?: Ref<HTMLButtonElement>;
@@ -86,10 +86,15 @@ export function Select<T extends string>({
         ref={trigger}
         id={id}
         aria-label={label}
+        title={size === "icon" ? label : undefined}
         aria-describedby={describedBy}
         className={[
           "inline-flex min-w-0 items-center justify-between gap-2 rounded-md text-foreground",
-          size === "field" ? "ui-input h-10 px-3 text-sm" : "ui-control h-8 bg-raised px-2.5 text-xs",
+          size === "icon"
+            ? "size-8 shrink-0 justify-center"
+            : size === "field"
+              ? "ui-input h-10 px-3 text-sm"
+              : "ui-control h-8 bg-raised px-2.5 text-xs",
           "transition-[background-color,box-shadow] duration-(--duration-micro) hover:bg-inset data-popup-open:bg-inset",
           "disabled:cursor-not-allowed disabled:opacity-55",
           className,
@@ -97,7 +102,7 @@ export function Select<T extends string>({
           .filter(Boolean)
           .join(" ")}
       >
-        <BaseSelect.Value className="min-w-0 flex-1 truncate text-left" />
+        {size !== "icon" && <BaseSelect.Value className="min-w-0 flex-1 truncate text-left" />}
         <BaseSelect.Icon className="transition-transform duration-(--duration-state) ease-(--ease-out) data-popup-open:rotate-180">
           <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
         </BaseSelect.Icon>
