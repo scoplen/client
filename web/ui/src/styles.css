@@ -291,6 +291,55 @@
   }
 }
 
+/* Keep the top edge stable as forms expand. Allow 40rem of content where possible. */
+.scoplen-dialog {
+  --dialog-inset: clamp(5vh, 50vh - 20rem, 12vh);
+  top: var(--dialog-inset);
+  max-height: calc(100vh - 2 * var(--dialog-inset));
+}
+/* An already-open dialog can mount without Base UI's starting-style state. */
+.scoplen-scrim[data-open] {
+  animation: scoplen-fade-in var(--duration-state) ease-out;
+}
+@keyframes scoplen-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+.scoplen-dialog[data-open] {
+  animation:
+    scoplen-fade-in var(--duration-micro) var(--ease-out),
+    scoplen-dialog-in var(--duration-overlay) var(--ease-out);
+}
+@keyframes scoplen-dialog-in {
+  from {
+    transform: translateY(6px) scale(0.985);
+  }
+}
+
+.scoplen-section-tab::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 -2px;
+  border-bottom: 2px solid var(--primary);
+  transform: scaleX(0);
+  transition: transform var(--duration-state) var(--ease-out);
+}
+.scoplen-section-tab[aria-selected="true"]::after {
+  transform: scaleX(1);
+}
+
+/* Only the newly available content moves; its surrounding controls stay put. */
+.scoplen-reveal {
+  animation: scoplen-reveal var(--duration-state) var(--ease-out);
+}
+@keyframes scoplen-reveal {
+  from {
+    opacity: 0.3;
+    transform: translateY(4px);
+  }
+}
+
 /* A side panel slides in from its edge. */
 .scoplen-slide-in {
   animation: scoplen-slide-in var(--duration-overlay) var(--ease-out);

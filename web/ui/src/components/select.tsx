@@ -98,7 +98,7 @@ export function Select<T extends string>({
           .join(" ")}
       >
         <BaseSelect.Value className="min-w-0 flex-1 truncate text-left" />
-        <BaseSelect.Icon>
+        <BaseSelect.Icon className="transition-transform duration-(--duration-state) ease-(--ease-out) data-popup-open:rotate-180">
           <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
         </BaseSelect.Icon>
       </BaseSelect.Trigger>
@@ -122,7 +122,7 @@ export function Select<T extends string>({
                   }
                 : true
             }
-            className="min-w-(--anchor-width) max-w-[min(30rem,calc(100vw-1rem))] overflow-hidden rounded-lg border-(length:--scoplen-border-width) border-border bg-raised p-1 text-xs text-foreground shadow-(--scoplen-shadow-popover) outline-none"
+            className="scoplen-menu min-w-(--anchor-width) max-w-[min(30rem,calc(100vw-1rem))] overflow-hidden rounded-lg border-(length:--scoplen-border-width) border-border bg-raised p-1 text-xs text-foreground shadow-(--scoplen-shadow-popover) outline-none"
           >
             <BaseSelect.List aria-label={label} className="max-h-[min(20rem,var(--available-height))] overflow-y-auto">
               {Array.from(groups, ([group, items]) =>

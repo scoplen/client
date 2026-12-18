@@ -1089,6 +1089,25 @@ describe("adding a host", () => {
     expect(await violations(dialog)).toEqual([]);
   });
 
+  it("reveals extra fields without moving focus or scrolling on every edit", async () => {
+    const dialog = await open();
+    const toggle = within(dialog).getByRole("button", { name: "More options" });
+    const reveal = vi.fn();
+    toggle.parentElement!.scrollIntoView = reveal;
+    await userEvent.click(toggle);
+    expect(document.activeElement).toBe(toggle);
+    expect(reveal).toHaveBeenCalledWith({ block: "nearest", behavior: "auto" });
+    await userEvent.tab();
+    expect(document.activeElement).toBe(within(dialog).getByLabelText("Name"));
+    await userEvent.keyboard("build");
+    await userEvent.click(toggle);
+    expect(within(dialog).queryByLabelText("Name")).toBeNull();
+    expect(reveal).toHaveBeenCalledTimes(1);
+    await userEvent.click(toggle);
+    expect(within(dialog).getByLabelText("Name")).toHaveProperty("value", "build");
+    expect(reveal).toHaveBeenCalledTimes(2);
+  });
+
   it("explains missing answers next to their fields", async () => {
     const dialog = await open();
     await userEvent.click(within(dialog).getByRole("button", { name: "Add host" }));
