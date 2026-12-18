@@ -1033,7 +1033,7 @@ export function SessionTerminal({
                       : t("session.failed");
 
   const status = offline ? t("session.output.offline") : connectionStatus;
-  const splitHint = offline ? t("panes.offline") : splitIssue ?? (closingView ? t("panes.closing") : undefined);
+  const splitHint = offline ? t("panes.offline") : (splitIssue ?? (closingView ? t("panes.closing") : undefined));
   const face = sessionFaces[state];
   const identity = context?.target ? sshEndpoint(context.address, context.port, context.username, true) : label;
   const jumpNames = verified
@@ -1157,7 +1157,9 @@ export function SessionTerminal({
                     <span aria-hidden="true">{t("session.output.readOnly")}</span>
                     <span className="sr-only">{status}</span>
                   </>
-                ) : status}
+                ) : (
+                  status
+                )}
               </span>
               {ringing && <span className="sr-only">{t("session.bell")}</span>}
             </p>
