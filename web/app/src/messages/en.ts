@@ -305,7 +305,7 @@ export const en = {
   "include.body": "Include saved hosts in your OpenSSH config.",
   "include.manage": "Manage OpenSSH config",
   "include.review": "Review generated OpenSSH config",
-  "include.instructions": "Add this line to ~/.ssh/config once. Regenerate when hosts change.",
+  "include.instructions": "Add this line to your OpenSSH config once. Regenerate when hosts change.",
   "include.copy": "Copy Include line",
   "include.copied": "Include line copied.",
   "include.copyFailed": "Copy failed. Select the line and copy it manually.",

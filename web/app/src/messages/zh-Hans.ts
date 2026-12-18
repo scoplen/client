@@ -266,7 +266,7 @@ export const zhHans: Messages = {
   "include.body": "在 OpenSSH 配置中引用已保存的主机。",
   "include.manage": "管理 OpenSSH 配置",
   "include.review": "检查生成的 OpenSSH 配置",
-  "include.instructions": "将此行添加到 ~/.ssh/config 一次即可。主机变更后请重新生成配置。",
+  "include.instructions": "将此行添加到你的 OpenSSH 配置一次即可。主机变更后请重新生成配置。",
   "include.copy": "复制 Include 行",
   "include.copied": "已复制 Include 行。",
   "include.copyFailed": "复制失败，请选中此行手动复制。",
