@@ -11,8 +11,9 @@
 @import "@fontsource-variable/jetbrains-mono";
 @import "./themes.css";
 
-/* Chinese headings: Noto Serif SC at 600, subset to exactly the characters the
-   interface uses (scripts/build-cjk-font.py). */
+/* Chinese text uses bundled Noto subsets so Windows does not fall back to
+   Microsoft YaHei. The same serif family carries headings and the sans family
+   carries controls and body copy. */
 @font-face {
   font-family: "Scoplen Serif SC";
   font-style: normal;
@@ -20,13 +21,28 @@
   font-display: swap;
   src: url("./fonts/scoplen-serif-sc.woff2") format("woff2");
 }
+@font-face {
+  font-family: "Scoplen Sans SC";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("./fonts/scoplen-sans-sc.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Scoplen Sans SC";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("./fonts/scoplen-sans-sc-semibold.woff2") format("woff2");
+}
 
 @source "./";
 
 :root {
   --font-sans:
-    "Inter Variable", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
-  --font-serif: "Lora Variable", "Scoplen Serif SC", "Songti SC", serif;
+    "Inter Variable", "Scoplen Sans SC", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Noto Sans CJK SC",
+    system-ui, sans-serif;
+  --font-serif: "Lora Variable", "Scoplen Serif SC", "Noto Serif SC", "Source Han Serif SC", "Songti SC", SimSun, serif;
   --font-mono: "JetBrains Mono Variable", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
   --duration-micro: 100ms;
@@ -139,6 +155,7 @@
     text-autospace: normal;
   }
   :lang(zh-Hans) :is(h1, h2, h3) {
+    font-family: var(--font-display);
     font-weight: 600;
     letter-spacing: 0;
     line-height: 1.35;
