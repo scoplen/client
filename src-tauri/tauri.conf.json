@@ -66,7 +66,7 @@
     "category": "DeveloperTool",
     "copyright": "Scoplen maintainers",
     "license": "Apache-2.0",
-    "shortDescription": "SSH client and bastion",
+    "shortDescription": "Local-first SSH workspace",
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"]
   }
 }
