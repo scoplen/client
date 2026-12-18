@@ -40,6 +40,8 @@ security import "$scratch/installer.p12" -k "$keychain" -P "$APPLE_P12_PASSWORD"
 unset APPLE_P12_PASSWORD
 security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
 
+# New files inside the signed app must be readable after a root-owned install.
+umask 022
 identity='Developer ID Application: Plystra LLC (9YATZ2NC4S)'
 installer='Developer ID Installer: Plystra LLC (9YATZ2NC4S)'
 for target in "$app/Contents/MacOS/sssh" "$app"; do
