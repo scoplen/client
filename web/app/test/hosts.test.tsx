@@ -980,7 +980,10 @@ describe("deleting a host", () => {
     show(sampleInventory(sampleHosts()));
     await screen.findByText("7 hosts");
     await userEvent.click(within(list()).getByText("nas"));
-    await userEvent.click(await screen.findByRole("button", { name: "Delete host" }));
+    const remove = await screen.findByRole("button", { name: "Delete host" });
+    expect(remove.title).toBe("Delete host");
+    expect(remove.textContent).toBe("");
+    await userEvent.click(remove);
     const dialog = await screen.findByRole("alertdialog", { name: "Delete nas?" });
     expect(document.activeElement?.textContent).toBe("Cancel");
     await userEvent.click(within(dialog).getByRole("button", { name: "Delete host" }));
@@ -1155,7 +1158,10 @@ describe("editing a host", () => {
     show(sampleInventory(sampleHosts()));
     await screen.findByText("7 hosts");
     await userEvent.click(within(list()).getByText("nas"));
-    await userEvent.click(await screen.findByRole("button", { name: "Edit host" }));
+    const edit = await screen.findByRole("button", { name: "Edit host" });
+    expect(edit.title).toBe("Edit host");
+    expect(edit.textContent).toBe("");
+    await userEvent.click(edit);
     return screen.findByRole("dialog", { name: "Edit host" });
   }
 

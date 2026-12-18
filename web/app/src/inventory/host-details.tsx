@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { Button, Dialog, Field, HostEgg, IconButton, Select, Tag, TextAreaField } from "@scoplen/ui";
-import { Check, Copy, Pencil, Plus, X } from "lucide-react";
+import { Check, Copy, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useI18n } from "../i18n";
 import {
@@ -97,18 +97,17 @@ export function HostDetailsPanel({
       </div>
 
       {details.state === "ready" && details.data ? (
-        <div className="scoplen-reveal flex items-center gap-1 border-t-(length:--scoplen-border-width) border-border px-4 py-3">
-          <Button ref={editButton} variant="ghost" className="gap-1.5" onClick={() => setEditing(true)}>
+        <div className="scoplen-reveal flex items-center justify-end gap-2 border-t-(length:--scoplen-border-width) border-border px-3 py-2">
+          <IconButton ref={editButton} label={t("host.edit")} onClick={() => setEditing(true)}>
             <Pencil aria-hidden="true" className="size-4" />
-            {t("host.edit")}
-          </Button>
-          <Button
-            variant="ghost"
-            className="ml-auto text-attention! hover:bg-[color-mix(in_srgb,var(--attention)_10%,transparent)]"
+          </IconButton>
+          <IconButton
+            label={t("host.delete")}
+            className="hover:bg-attention/10! hover:text-attention! focus-visible:text-attention"
             onClick={() => onDelete(details.data!)}
           >
-            {t("host.delete")}
-          </Button>
+            <Trash2 aria-hidden="true" className="size-4" />
+          </IconButton>
         </div>
       ) : null}
       {details.state === "ready" && details.data ? (

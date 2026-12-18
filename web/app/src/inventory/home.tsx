@@ -282,7 +282,7 @@ export function HostsHome({
                   setQuery(value);
                   setSelected(null);
                 }}
-                className="min-w-40 flex-1 basis-40 @2xl:max-w-64"
+                className="min-w-40 flex-1 basis-40 @xl:max-w-48 @2xl:max-w-64"
               />
               <Button variant="primary" onClick={() => setAdding("manual")} className="gap-1.5 pl-3">
                 <Plus aria-hidden="true" className="size-4" />
