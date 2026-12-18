@@ -22,13 +22,15 @@ Provide an absolute HTTPS URL with a host and optional path. Leave credentials, 
 fragment empty. Native **Create account** and **Sign in** work for self-hosted servers
 with or without this setting.
 
-## Signed macOS installers
+## Desktop release candidates
 
-The **macOS release** workflow builds the desktop app and bundled `sssh`
-from one revision for Apple silicon and Intel Macs. Set the desktop version
+The **Desktop release** workflow builds the desktop app and bundled `sssh`
+from one revision for Apple silicon, Intel Macs and Windows x64. Set the desktop version
 in `src-tauri/Cargo.toml`, its lockfile entry and `web/app/package.json`.
 The shared libraries have their own version. Dispatch the workflow on
-`main` with the exact desktop version without the `v` prefix.
+`main` with the exact release candidate version without the `v` prefix.
+The unsigned Windows NSIS build runs without Apple credentials. It checks
+installation, repair, command registration, startup and uninstallation.
 
 Restrict the `macos-release` GitHub environment to the `main` branch.
 Configure these environment secrets only for that repository.
@@ -44,7 +46,7 @@ Configure these environment secrets only for that repository.
 The build job runs without signing credentials. A separate runner signs
 the command, app and package, requests notarization and staples the ticket.
 A fresh runner checks Gatekeeper, command conflicts, installation, launch,
-offline behavior and reinstallation. Inspect the final `macos-release`
+offline behavior and reinstallation. Inspect the final `desktop-release`
 artifact, dependency inventory and GitHub attestations before publishing.
 The workflow does not create a tag or publish downloads.
 
