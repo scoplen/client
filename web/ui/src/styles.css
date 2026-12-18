@@ -12,7 +12,7 @@
 @import "./themes.css";
 
 /* Chinese text uses bundled Noto subsets so Windows does not fall back to
-   Microsoft YaHei. The same serif family carries headings and the sans family
+   system fallbacks. The same serif family carries headings and the sans family
    carries controls and body copy. */
 @font-face {
   font-family: "Scoplen Serif SC";
@@ -286,6 +286,14 @@
   }
 }
 
+/* Keep a busy tab strip usable without exposing platform scrollbars in the title bar. */
+.scoplen-tab-strip {
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+.scoplen-tab-strip::-webkit-scrollbar {
+  display: none;
+}
 /* A new tab pops into the strip. */
 .scoplen-tab-in {
   animation: scoplen-tab-in var(--duration-expressive) var(--ease-spring);

@@ -62,8 +62,9 @@ For each distribution channel, provision a dedicated Tauri signing identity
 once and retain it across builds. Keep the private key and its password in
 the signing environment (`TAURI_SIGNING_PRIVATE_KEY` and
 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`). Never ship them with the application.
-Use a Tauri configuration overlay outside the checkout, substituting the
-contents of the matching public key file for the placeholder.
+The public verification key is committed in `src-tauri/tauri.conf.json`. Keep the
+private key and password out of the checkout. Release jobs sign only after the tested
+packages are assembled, then verify the signed manifest against this public key.
 
 ```json
 {
@@ -72,9 +73,10 @@ contents of the matching public key file for the placeholder.
 }
 ```
 
-Set the application version to a strictly newer version before building.
-Use `pnpm tauri build --bundles nsis --config <overlay.json>` on Windows
-and `pnpm tauri build --bundles app --config <overlay.json>` on macOS.
+Set the application version to a strictly newer version before building. The release
+workflow uses the committed public key and the protected signing environment. Use
+`pnpm tauri build --bundles nsis` on Windows and
+`pnpm tauri build --bundles app` on macOS.
 Keep the resulting NSIS installer or macOS `.app.tar.gz` alongside its
 `.sig`. Tauri update signatures are separate from platform code signing
 and notarization. Verify that each package includes the matching `sssh`.
