@@ -11,6 +11,17 @@ mod native {
     use std::io;
     use windows_sys::Win32::{Foundation::HANDLE, System::Console::*};
 
+    fn interactive_input_mode(input_mode: u32) -> u32 {
+        (input_mode
+            & !(ENABLE_LINE_INPUT
+                | ENABLE_ECHO_INPUT
+                | ENABLE_PROCESSED_INPUT
+                | ENABLE_MOUSE_INPUT
+                | ENABLE_QUICK_EDIT_MODE))
+            | ENABLE_VIRTUAL_TERMINAL_INPUT
+            | ENABLE_EXTENDED_FLAGS
+    }
+
     /// Restores input and output modes even when the connection fails.
     pub struct RawTerminal {
         input: HANDLE,
@@ -34,13 +45,7 @@ mod native {
                     return Err(io::Error::last_os_error());
                 }
                 let guard = Self { input, output, input_mode, output_mode };
-                let raw = (input_mode
-                    & !(ENABLE_LINE_INPUT
-                        | ENABLE_ECHO_INPUT
-                        | ENABLE_PROCESSED_INPUT
-                        | ENABLE_QUICK_EDIT_MODE))
-                    | ENABLE_VIRTUAL_TERMINAL_INPUT
-                    | ENABLE_EXTENDED_FLAGS;
+                let raw = interactive_input_mode(input_mode);
                 if SetConsoleMode(
                     output,
                     output_mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING | ENABLE_PROCESSED_OUTPUT,
@@ -73,6 +78,28 @@ mod native {
         }
         let w = info.srWindow;
         Some(((w.Right - w.Left) as u32 + 1, (w.Bottom - w.Top) as u32 + 1))
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn interactive_input_does_not_enqueue_mouse_records() {
+            let unrelated = 0x8000_0000;
+            let mode = interactive_input_mode(
+                ENABLE_LINE_INPUT
+                    | ENABLE_ECHO_INPUT
+                    | ENABLE_PROCESSED_INPUT
+                    | ENABLE_MOUSE_INPUT
+                    | ENABLE_QUICK_EDIT_MODE
+                    | unrelated,
+            );
+            assert_eq!(mode & ENABLE_MOUSE_INPUT, 0);
+            assert_eq!(mode & unrelated, unrelated);
+            assert_ne!(mode & ENABLE_VIRTUAL_TERMINAL_INPUT, 0);
+            assert_ne!(mode & ENABLE_EXTENDED_FLAGS, 0);
+        }
     }
 }
 
