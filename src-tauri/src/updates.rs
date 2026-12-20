@@ -19,7 +19,10 @@ use tauri_plugin_updater::{Update, UpdaterExt as _};
 use crate::profile_context::NativeProfiles;
 
 const RELEASES: &str = "https://github.com/scoplen/client/releases/latest/download/latest.json";
-const PREVIEWS: &str = "https://api.github.com/repos/scoplen/client/releases";
+// GitHub's REST release index is rate-limited for unauthenticated desktop
+// clients. The public Atom feed has the same release ordering without needing
+// a token, and release assets are still fetched from their signed URLs below.
+const PREVIEWS: &str = "https://github.com/scoplen/client/releases.atom";
 const INDEX_LIMIT: usize = 2 * 1024 * 1024;
 const MANIFEST_LIMIT: usize = 256 * 1024;
 const PACKAGE_LIMIT: usize = 256 * 1024 * 1024;
@@ -104,28 +107,58 @@ fn preview_version(bytes: &[u8]) -> Result<Version, Issue> {
     struct Asset {
         name: String,
     }
-    let releases: Vec<Release> = serde_json::from_slice(bytes).map_err(|_| Issue::Invalid)?;
-    let (version, release) = releases
-        .into_iter()
-        .filter(|release| !release.draft)
-        .filter_map(|release| {
-            let version = Version::parse(release.tag_name.strip_prefix('v')?).ok()?;
-            Some((version, release))
-        })
-        .filter(|(v, _)| {
-            v.build.is_empty()
-                && (v.pre.is_empty()
-                    || v.pre.as_str().strip_prefix("rc.").is_some_and(|n| n.parse::<u64>().is_ok()))
-        })
-        .max_by(|a, b| a.0.cmp(&b.0))
-        .ok_or(Issue::Unpublished)?;
-    if !["latest.json", "latest.json.sig"]
-        .iter()
-        .all(|name| release.assets.iter().any(|asset| asset.name == *name))
-    {
-        return Err(Issue::Unpublished);
+    // Keep accepting the REST response for policy mirrors and older test
+    // fixtures. The default endpoint uses the Atom branch below.
+    if let Ok(releases) = serde_json::from_slice::<Vec<Release>>(bytes) {
+        let (version, release) = releases
+            .into_iter()
+            .filter(|release| !release.draft)
+            .filter_map(|release| {
+                let version = Version::parse(release.tag_name.strip_prefix('v')?).ok()?;
+                Some((version, release))
+            })
+            .filter(|(v, _)| preview_version_is_supported(v))
+            .max_by(|a, b| a.0.cmp(&b.0))
+            .ok_or(Issue::Unpublished)?;
+        if !["latest.json", "latest.json.sig"]
+            .iter()
+            .all(|name| release.assets.iter().any(|asset| asset.name == *name))
+        {
+            return Err(Issue::Unpublished);
+        }
+        return Ok(version);
     }
-    Ok(version)
+
+    // A malformed JSON response is still an invalid release index. Only XML
+    // documents are parsed as the public Atom fallback.
+    let text = std::str::from_utf8(bytes).map_err(|_| Issue::Invalid)?;
+    if !text.trim_start().starts_with('<') {
+        return Err(Issue::Invalid);
+    }
+    let mut selected = None;
+    for entry in text.split("<entry>").skip(1) {
+        let Some(title) = entry
+            .split_once("<title>")
+            .and_then(|(_, rest)| rest.split_once("</title>"))
+            .map(|(title, _)| title.trim())
+        else {
+            continue;
+        };
+        let Some(tag) = title.strip_prefix("Scoplen v") else { continue };
+        let Ok(version) = Version::parse(tag) else { continue };
+        if preview_version_is_supported(&version)
+            && selected.as_ref().is_none_or(|current: &Version| version > *current)
+        {
+            selected = Some(version);
+        }
+    }
+    selected.ok_or(Issue::Unpublished)
+}
+
+fn preview_version_is_supported(version: &Version) -> bool {
+    version.build.is_empty()
+        && (version.pre.is_empty()
+            || version.pre.as_str().strip_prefix("rc.").is_some_and(|n| n.parse::<u64>().is_ok()))
 }
 
 fn decode(value: &str) -> Result<String, Issue> {
@@ -548,6 +581,20 @@ mod tests {
         list.push(release("v0.1.0", false));
         assert_eq!(selected(&list).unwrap(), Version::new(0, 1, 0));
         assert_eq!(preview_version(b"{}"), Err(Issue::Invalid));
+    }
+
+    #[test]
+    fn preview_atom_feed_selects_the_newest_supported_release() {
+        let feed = br#"
+            <feed>
+              <title>Release notes from client</title>
+              <entry><title>Scoplen v0.2.0-nightly</title></entry>
+              <entry><title>Scoplen v0.1.0-rc.1</title></entry>
+              <entry><title>Scoplen v0.1.0-rc.2</title></entry>
+              <entry><title>Scoplen v0.1.0</title></entry>
+            </feed>
+        "#;
+        assert_eq!(preview_version(feed).unwrap(), Version::new(0, 1, 0));
     }
 
     #[test]

@@ -2,8 +2,10 @@
 
 ## Hosts and logins
 
-In an empty **Hosts** view, enter a hostname, IP address, `user@host` or
-`ssh -p 2222 user@host`. Choose **Review connection**. Set the address, username
+In an empty **Hosts** view or **Find or connect**, enter a hostname, IP address,
+`user@host:2222`, `ssh -p 2222 user@host` or `ssh://user@[2001:db8::1]:2222`.
+Use brackets for IPv6 with a port. Leave passwords, paths and commands out of
+SSH links. Choose **Review connection**. Set the address, username
 and credential, then choose **Save only** or **Save and connect**. A cancelled or
 failed connection leaves the saved host in your inventory.
 
@@ -18,9 +20,21 @@ its passphrase when prompted after verifying the host.
 
 ## Terminal panes and saved workspaces
 
-When tabs no longer fit, scroll over the tab strip or choose a session from
-the tab list. In **Find**, **Aa** toggles **Match case**. Matching is
-case-sensitive by default. Changing this setting repeats the search.
+Right-click a terminal tab to rename or pin it. F2 renames a focused tab.
+Pins and names last for that tab. Pinned tabs stay open on middle-click or
+when closing a group. A dot marks new output in a hidden pane.
+
+| Shortcut | Action |
+| --- | --- |
+| Ctrl+Tab or Ctrl+Shift+Tab | Cycle through terminal tabs in either direction. |
+| Alt+1 through Alt+9 (Option on Mac) | Select a tab by its position after pinning. |
+| Ctrl+Shift+M (Command+Shift+M on Mac) | Maximize the current split pane or restore its neighbors. |
+| Ctrl with +, − or 0 (Command on Mac) | Enlarge, shrink or reset text for the focused terminal. Saved profiles stay unchanged. |
+
+When tabs no longer fit, scroll over the tab strip or choose a session from the
+tab list. **Find** searches as you type. Use **Aa** for case sensitivity (on by
+default), **Match whole word** to skip partial words, and **Highlight matches**
+to mark results. Enter and Shift+Enter move between occurrences.
 
 Choose **Hosts → Recent → View output** to search a saved session. The
 output is read-only. Choose **Reconnect** to open a new shell.
@@ -38,6 +52,18 @@ Choose **Review layout** to inspect it before opening. Opening starts new SSH
 sessions with the current credentials and trust settings. Remote processes,
 old commands and transfer jobs are never replayed.
 
+## Inspect a connection
+
+Open **Connection details** to see connection times, terminal byte counts and
+recent events. **Copy events without host details** copies timestamps and event
+types, leaving out the terminal text, addresses and credentials.
+
+For a Linux host in Local or Personal, choose **More terminal actions → Linux
+monitor**. The host must allow SSH commands and provide `/proc`, `awk` and
+`df` for the full view. CPU and network rates need two readings. The monitor
+samples every five seconds while visible. Pause it or close it to stop sampling.
+Switching panes or reconnecting closes it. No software is installed on the host.
+
 ## Command snippets
 
 In a connected terminal, open **Snippets**. Save a single-line command with
@@ -49,17 +75,38 @@ Check the expanded command and every target before sending. **Sent to terminal**
 means the input was queued locally. Inspect the remote result before sending again,
 especially if the result is unknown.
 
+Search snippets by name, folder or tag. With a personal snippet and just the
+current Local or Personal terminal selected, **Insert only** leaves the
+expanded line at the prompt for editing. It sends no Enter key.
+
+Pasting multiple lines opens a review. Check every line before confirming.
+Scoplen rejects hidden control and direction-changing characters in clipboard
+text, including escape sequences. Tabs and ordinary line breaks are allowed.
+
 ## Files
 
 Open **Files** in a connected terminal to use SFTP over that SSH connection.
 If the file channel fails to start, choose **Retry** to open another channel.
 
+Filter the current folder, show or hide dotfiles, and sort by name, size or
+type. Back, Forward and up to 16 pinned folders stay with this open Files
+panel. Closing it or reconnecting clears these shortcuts.
+
+Right-click an entry to copy its exact UTF-8 path. In Local or Personal, insert
+a quoted path at an empty POSIX shell prompt without pressing Enter. For paths
+relative to the SFTP home, **Insert path from $HOME** assumes the shell and
+SFTP share a home directory. Check the path before using it.
+
 | Action | What to expect |
 | --- | --- |
-| Preview | Read an ordinary UTF-8 file up to 256 KiB without downloading a working copy. |
+| Preview | Read an ordinary UTF-8 file up to 256 KiB. Find text, jump to a line, wrap long lines or format JSON for viewing. Download always uses the original remote file. |
 | Edit locally | Choose a location outside the encrypted store. Saving in the editor changes the local copy. Upload explicitly to change the remote file. |
 | Compare folders | Pick a direction and review files and empty subfolders before applying. Destination-only entries stay in place. |
 | Upload folder or Download folder | Copy into a new folder. Completed files and directories remain after cancellation or failure. |
+
+Select an absolute path in terminal output and right-click to preview it or
+locate it in Files. In a preview, Ctrl+F and Ctrl+G (Command on Mac) focus
+search and line number. Large and non-text files can be downloaded directly.
 
 Check progress in **Transfers**. If an upload result is unknown, inspect the remote
 destination before starting another transfer.

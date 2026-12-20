@@ -49,6 +49,10 @@ jobs:
         env:
           SCOPLEN_MACOS_TEST_KEYCHAIN: isolated
         run: cargo test --workspace --all-targets --no-fail-fast
+      - name: Verify private copy markers on the disposable runner clipboard
+        env:
+          SCOPLEN_TEST_DISPOSABLE_CLIPBOARD: "yes"
+        run: cargo test --locked -p scoplen-client-platform --test clipboard -- --ignored
       - name: Verify Local and two installed Personal profiles through sssh
         env:
           SCOPLEN_MACOS_TEST_KEYCHAIN: isolated

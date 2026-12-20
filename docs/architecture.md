@@ -25,6 +25,20 @@ exec that collects a result buffers at most 8 MiB across stdout and stderr.
 Sleep, loss of network connectivity and server-side session limits can still
 end the connection. Use a remote multiplexer for work that must survive it.
 
+The Linux monitor is opt-in per Local or Personal terminal. Rust checks the
+store, session, live transport and readiness before and after each request.
+A separate SSH session channel runs a fixed read-only command. It reads
+aggregate Linux counters and root filesystem usage without sending PTY input.
+The monitor accepts at most 4 KiB of output per sample and returns only typed
+numeric fields. An unavailable channel or an invalid reading stops sampling
+without closing the shell. The interface retains up to 20 samples while open.
+
+Connection details keep at most 32 lifecycle events in memory. Event copying
+includes timestamps, phase labels and retry numbers. It omits raw SSH output,
+host identifiers and error text. The byte counts cover terminal output and
+acknowledged input frames, including reviewed personal snippets. They exclude
+SFTP, monitoring traffic and team snippets dispatched directly by Rust.
+
 The frontend uses dedicated transient fields for passwords, passphrases and
 interactive challenges. Rust keeps private keys, access tokens and decrypted
 account packages out of the rendered state. It handles network access and
@@ -55,6 +69,13 @@ key private and offline. It is separate from the local passphrase.
 **Hosts → Recent** can contain terminal output. Choose **Forget session** to
 remove an ended session and its saved output from this device. Exported files,
 local editor copies and recovery key files live outside the encrypted store.
+
+When you use **Copy password** for a team invitation, Scoplen asks Windows to
+exclude the password from clipboard history and cloud sync. On macOS it marks
+the copy as concealed for clipboard managers that honor this convention.
+Other apps can still read the current clipboard, and a manager may retain a
+copy. Use a trusted device and replace the clipboard contents after pasting.
+The public invitation link uses an ordinary copy. Send the password separately.
 
 ## Sync and connectivity
 
