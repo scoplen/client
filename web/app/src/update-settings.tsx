@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { Download, RefreshCw } from "lucide-react";
-import { Button } from "@scoplen/ui";
+import { Button, Checkbox } from "@scoplen/ui";
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "./i18n";
 import { commands, type DesktopUpdateAction, type DesktopUpdateStatus } from "./ipc/bindings";
@@ -110,8 +110,7 @@ export function UpdateSettings() {
             </Button>
           </div>
           <label className="mt-7 flex items-start gap-3 text-sm">
-            <input
-              type="checkbox"
+            <Checkbox
               className="mt-1"
               checked={status.automatic}
               disabled={busy}

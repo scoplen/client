@@ -49,6 +49,8 @@ import { SessionSnippetsButton, type SnippetTarget } from "./session-snippets";
 import { SessionBatchDialog } from "./session-batch";
 import { SessionCommandHistory, type SessionCommandHistoryItem } from "./session-command-history";
 import { SessionSearch } from "./session-search";
+import { SessionDiagnostics, createSessionDiagnostics } from "./session-diagnostics";
+import { SessionMonitor, hasBaseline } from "./session-monitor";
 import { SessionForwards, useSessionForwards } from "./session-forwards";
 import type { ForwardController } from "./use-forwards";
 import {
@@ -73,6 +75,8 @@ export type SessionState =
 
 export type LiveTerminal = { historyId: string; ringing: boolean; isConnected: () => boolean };
 
+type PasteIssue = "session.inputTooLarge" | "session.paste.unsafe";
+
 /** The face the host's egg makes in each state. */
 const sessionFaces: Record<SessionState, { mood: MarkMood; active: boolean; attention: boolean }> = {
   verifying: { mood: "awake", active: true, attention: false },
@@ -95,6 +99,7 @@ export function SessionTerminal({
   onClose,
   onStateChange,
   onLabelChange,
+  onBackgroundOutput,
   onOpenColors,
   savedOutput,
   savedTerminalProfile,
@@ -144,6 +149,8 @@ export function SessionTerminal({
   forwardRuntime?: ForwardController;
   /** Open a separate ordinary connection after reviewing an approved request. */
   onConnect?: (target: SessionTarget) => void;
+  /** Supplied only while this pane is offscreen. */
+  onBackgroundOutput?: () => void;
   /** Told whenever the connection state changes, so the window can show it on the tab. */
   onStateChange?: (state: SessionState, live?: LiveTerminal) => void;
   /** Current target label resolved through ordinary Login preparation. */
@@ -190,7 +197,9 @@ export function SessionTerminal({
   const [offline, setOffline] = useState(!!savedOutput);
   const [restored, setRestored] = useState(!savedOutput);
   const [saveError, setSaveError] = useState<"save" | "size" | "restore" | null>(null);
-  const [inputIssue, setInputIssue] = useState<"session.clipboardUnavailable" | "session.inputTooLarge" | null>(null);
+  const [inputIssue, setInputIssue] = useState<
+    "session.clipboardUnavailable" | "session.history.insertFailed" | PasteIssue | null
+  >(null);
   const [closeFailed, setCloseFailed] = useState(false);
   const [closingView, setClosingView] = useState(false);
   const closing = useRef(false);
@@ -211,6 +220,7 @@ export function SessionTerminal({
   const hostKey = hostPrompt?.hostKey ?? null;
   const [verified, setVerified] = useState<Array<Extract<PreparationEvent, { kind: "verified" }>>>([]);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [activity] = useState(createSessionDiagnostics);
   const [filesOpen, setFilesOpen] = useState(!!initialFiles);
   const [initialDirectory, setInitialDirectory] = useState(initialFiles ?? null);
   const [fileReveal, setFileReveal] = useState<FileReveal | null>(null);
@@ -284,6 +294,14 @@ export function SessionTerminal({
   const connectionEnded = useRef(false);
   const localEnd = useRef<{ state: "closed" | "failed"; message: string | null } | null>(null);
   const trusting = useRef(false);
+  const reportOutput = useRef(onBackgroundOutput);
+  const notified = useRef(false);
+  const selected = useRef(active);
+  useLayoutEffect(() => {
+    selected.current = active;
+    reportOutput.current = onBackgroundOutput;
+    if (!onBackgroundOutput || active) notified.current = false;
+  }, [onBackgroundOutput, active]);
   const reportState = useRef(onStateChange);
   const reportLabel = useRef(onLabelChange);
   const reportComparison = useRef(onComparisonPeer);
@@ -364,7 +382,12 @@ export function SessionTerminal({
             }
             const data = chunk.subarray(16);
             if (data.length) {
+              if (!selected.current && !notified.current && reportOutput.current) {
+                notified.current = true;
+                reportOutput.current();
+              }
               lastOutputAt.current = Date.now();
+              activity.output(data.byteLength, lastOutputAt.current);
               if (outputRevision.current++ === 0) setHasOutput(true);
             }
             onChunk(data);
@@ -380,6 +403,8 @@ export function SessionTerminal({
             return;
           switch (event.kind) {
             case "starting":
+              notified.current = false;
+              activity.record(event.automatic ? "reconnecting" : "connecting");
               setHistoryId(null);
               setCloseFailed(false);
               setFreshShell(false);
@@ -405,6 +430,9 @@ export function SessionTerminal({
               if (currentTransport.current !== event.transportId) return;
               clearPreparation();
               const preparation = event.event;
+              if (preparation.kind === "verified") activity.record("verified");
+              if (preparation.kind === "progress" && preparation.phase === "authenticating")
+                activity.record("authenticating");
               setContext(preparation.context);
               if (preparation.context.target) {
                 setProfileName(preparation.context.terminalProfile);
@@ -452,6 +480,7 @@ export function SessionTerminal({
             }
             case "ready":
               if (currentTransport.current !== event.transportId) return;
+              activity.record("connected");
               setHistoryId(event.historyId);
               clearPreparation();
               setState("connected");
@@ -476,6 +505,7 @@ export function SessionTerminal({
               receiveForwards(event.transportId, event.entries);
               break;
             case "retrying":
+              activity.record("retrying", event.attempt);
               setPolicyDenial(null);
               setRequestsOpen(false);
               beginForwards(null);
@@ -490,6 +520,7 @@ export function SessionTerminal({
               break;
             case "closed":
             case "failed":
+              activity.record(localEnd.current?.state ?? event.kind);
               beginForwards(null);
               clearPreparation();
               connectionEnded.current = true;
@@ -544,6 +575,7 @@ export function SessionTerminal({
             currentTransport.current = null;
             setTransportId(null);
             if (connectionEnded.current) return;
+            activity.record(result.status === "ok" ? "closed" : "failed");
             if (result.status === "ok") {
               setState("closed");
             } else {
@@ -559,6 +591,7 @@ export function SessionTerminal({
             currentTransport.current = null;
             setTransportId(null);
             if (connectionEnded.current) return;
+            activity.record("failed");
             setState("failed");
             setError(cause instanceof Error ? cause.message : String(cause));
           })
@@ -579,6 +612,7 @@ export function SessionTerminal({
     sessionId,
     reviewedRevision,
     commands,
+    activity,
     beginForwards,
     receiveForwards,
     loadForwards,
@@ -615,23 +649,33 @@ export function SessionTerminal({
       setHistoryItems((current) => [...current.filter((old) => old.command !== command).slice(-99), item]);
     };
     return canSend()
-      ? { sessionId, transportId, target: label, canSend, source: context?.source, rememberCommand }
+      ? {
+          sessionId,
+          transportId,
+          target: label,
+          canSend,
+          source: context?.source,
+          rememberCommand,
+          onInputQueued: activity.input,
+        }
       : null;
-  }, [state, offline, closingView, transportId, sessionId, label, context?.source]);
+  }, [state, offline, closingView, transportId, sessionId, label, context?.source, activity]);
   const inputSink = useMemo<TerminalSink>(
     () => ({
       async write(bytes) {
         if (!transportId) return;
         const result = await commands.sessionInput(sessionId, transportId, Array.from(bytes));
         if (result.status === "error") throw new Error(result.error);
+        if (currentTransport.current === transportId) activity.input(bytes.byteLength);
       },
     }),
-    [sessionId, transportId, commands],
+    [sessionId, transportId, commands, activity],
   );
   const sendBatchCommand = useCallback(
     async (target: SnippetTarget, bytes: Uint8Array): Promise<"sent" | "failed" | "unavailable"> => {
       if (!target.canSend()) return "unavailable";
       const result = await commands.sessionInput(target.sessionId, target.transportId, Array.from(bytes));
+      if (result.status === "ok" && target.canSend()) target.onInputQueued?.(bytes.byteLength);
       return result.status === "ok" ? "sent" : "failed";
     },
     [commands],
@@ -639,7 +683,8 @@ export function SessionTerminal({
   const { colors: sharedColors } = useTerminalColors();
   const terminal = useRef<ScoplenTerminalElement>(null);
   const [linesBelow, setLinesBelow] = useState(0);
-  const [pasteContents, setPasteContents] = useState<{ text: string; tooLarge: boolean } | null>(null);
+  const [pasteContents, setPasteContents] = useState<{ text: string; issue: PasteIssue | null } | null>(null);
+  const pasteLines = pasteContents?.text ? pasteContents.text.split(/\r\n|\r|\n/).length : 0;
   const pasteReview = useRef<((text: string | null) => void) | null>(null);
   const detailsButton = useRef<HTMLButtonElement>(null);
   const [selectedPath, setSelectedPath] = useState<{ path: number[]; name: string; text: string } | null>(null);
@@ -657,9 +702,11 @@ export function SessionTerminal({
     setSelectedPath(isAbsoluteFilePath(path) ? { path, name: text.split("/").at(-1)!, text } : null);
   }, []);
   const visibleTransport = active && state === "connected" && !closingView ? transportId : null;
+  const [monitorTransport, setMonitorTransport] = useState<string | null>(null);
   const [selectionOwner, setSelectionOwner] = useState<string | null>(null);
   if (selectionOwner !== visibleTransport) {
     setSelectionOwner(visibleTransport);
+    setMonitorTransport(null);
     setSelectedPath(null);
     setPathAction(null);
     setPasteContents(null);
@@ -671,9 +718,12 @@ export function SessionTerminal({
     },
     [visibleTransport],
   );
-  const pasteTooLarge = useCallback((text: string) => {
+  const pasteIssue = useCallback((text: string): PasteIssue | null => {
     const element = terminal.current;
-    return !element || element.pasteByteLength(text) > element.maxInputBytes;
+    if (!element || element.pasteByteLength(text) > element.maxInputBytes) return "session.inputTooLarge";
+    // Check clipboard content before xterm adds its own bracketed-paste control sequences.
+    if (/(?![\t\r\n])[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]/u.test(text)) return "session.paste.unsafe";
+    return null;
   }, []);
   const reviewPaste = useCallback(
     (text: string) => {
@@ -685,18 +735,16 @@ export function SessionTerminal({
         pasteReview.current
       )
         return null;
-      if (pasteTooLarge(text)) {
-        setInputIssue("session.inputTooLarge");
-        return null;
-      }
-      setInputIssue(null);
+      const issue = pasteIssue(text);
+      setInputIssue(issue);
+      if (issue) return null;
       if (!/[\r\n]/.test(text)) return text;
       return new Promise<string | null>((resolve) => {
         pasteReview.current = resolve;
-        setPasteContents({ text, tooLarge: false });
+        setPasteContents({ text, issue: null });
       });
     },
-    [visibleTransport, pasteTooLarge],
+    [visibleTransport, pasteIssue],
   );
   const finishPasteReview = (text: string | null) => {
     pasteReview.current?.(text);
@@ -713,10 +761,29 @@ export function SessionTerminal({
     setFindOpen(true);
     findInput.current?.focus();
   };
-  const selected = useRef(active);
-  useEffect(() => {
-    selected.current = active;
-  }, [active]);
+  const insertPath = async (path: string) => {
+    const destination = localTarget();
+    if (!selected.current || !visibleTransport || destination?.transportId !== visibleTransport || !terminal.current)
+      return;
+    if (!path || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(path)) {
+      setInputIssue("session.paste.unsafe");
+      return;
+    }
+    // One POSIX shell word. Do not submit it, remember it or broadcast it.
+    const fromHome = path.startsWith("./");
+    const name = fromHome ? path.slice(2) : path;
+    const word = "'" + name.replaceAll("'", "'\"'\"'") + "'";
+    const data = new TextEncoder().encode(fromHome ? '"$HOME"/' + word : word);
+    if (data.length > terminal.current.maxInputBytes) {
+      setInputIssue("session.inputTooLarge");
+      return;
+    }
+    setInputIssue(null);
+    const status = await sendBatchCommand(destination, data).catch(() => "failed");
+    if (!destination.canSend()) return;
+    if (status !== "sent") setInputIssue("session.history.insertFailed");
+    else if (selected.current) terminal.current?.focusInput();
+  };
   const returnInputFocus = () => {
     if (selected.current) terminal.current?.focusInput();
     return false;
@@ -756,14 +823,21 @@ export function SessionTerminal({
   }, [state, sendSize]);
   const colors = appearance?.colors ?? sharedColors;
   const { fontFamily, fontSize, cursorBlink, cursorStyle, scrollback } = appearance ?? {};
+  const [fontOffset, setFontOffset] = useState(0);
+  const normalSize = fontSize ?? 14;
+  const displaySize = Math.max(8, Math.min(48, normalSize + fontOffset));
+  const adjustFont = (delta: -1 | 0 | 1) => {
+    setFontOffset(delta === 0 ? 0 : Math.max(8, Math.min(48, displaySize + delta)) - normalSize);
+  };
   const terminalProfile = useMemo(
     () => ({
       cursorBlink: true,
       scrollback: 2_000,
-      ...(fontFamily === undefined ? {} : { fontFamily, fontSize, cursorBlink, cursorStyle, scrollback }),
+      ...(fontFamily === undefined ? {} : { fontFamily, cursorBlink, cursorStyle, scrollback }),
+      fontSize: displaySize,
       theme: xtermTheme(colors),
     }),
-    [fontFamily, fontSize, cursorBlink, cursorStyle, scrollback, colors],
+    [fontFamily, displaySize, cursorBlink, cursorStyle, scrollback, colors],
   );
 
   const closeTransport = useCallback(() => {
@@ -920,6 +994,7 @@ export function SessionTerminal({
   const interruptTransport = (failure: boolean, message: string | null) => {
     const current = generation.current;
     localEnd.current = { state: failure ? "failed" : "closed", message };
+    activity.record(localEnd.current.state);
     connectionEnded.current = true;
     currentTransport.current = null;
     setTransportId(null);
@@ -1105,6 +1180,32 @@ export function SessionTerminal({
   const comparison = compareSource ? { source: compareSource, peers: comparisonPeers } : undefined;
   const currentPath = active && state === "connected" && !closingView && transportId ? selectedPath : null;
   const livePathAction = active && state === "connected" && transportId === pathAction?.transport ? pathAction : null;
+  const queue = transfers.snapshot;
+  const downloadDisabled = !queue || queue.pickerBusy || queue.outstanding >= queue.capacity;
+  const downloadSelection = () => {
+    if (
+      !livePathAction ||
+      downloadDisabled ||
+      !selected.current ||
+      livePathAction.transport !== currentTransport.current ||
+      closing.current ||
+      connectionEnded.current
+    )
+      return;
+    const requestId = crypto.randomUUID();
+    reportEnqueue({ requestId, phase: "started", issue: null });
+    void commands
+      .sessionEnqueueDownload(
+        sessionId,
+        livePathAction.transport,
+        livePathAction.entry.path,
+        locale === "zh-Hans" ? "zh-Hans" : "en",
+      )
+      .then((result) =>
+        reportEnqueue({ requestId, phase: "settled", issue: result.status === "error" ? result.error : null }),
+      )
+      .catch(() => reportEnqueue({ requestId, phase: "settled", issue: "transferFailed" }));
+  };
   const openPath = (kind: "compare" | "preview") => {
     if (currentPath && transportId && currentTransport.current === transportId && !connectionEnded.current) {
       setPathAction({ kind, transport: transportId, entry: currentPath });
@@ -1139,9 +1240,24 @@ export function SessionTerminal({
           !active ||
           event.defaultPrevented ||
           event.nativeEvent.isComposing ||
+          event.nativeEvent.keyCode === 229 ||
           !event.currentTarget.contains(event.target as Node)
         )
           return;
+        if (
+          event.target === terminal.current &&
+          !event.altKey &&
+          (mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey)
+        ) {
+          const larger = event.key === "+" || event.key === "=";
+          const smaller = event.key === "-" && !event.shiftKey;
+          if (larger || smaller || (event.key === "0" && !event.shiftKey)) {
+            event.preventDefault();
+            event.stopPropagation();
+            adjustFont(larger ? 1 : smaller ? -1 : 0);
+            return;
+          }
+        }
         const modifier = mac
           ? event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey
           : event.ctrlKey && event.shiftKey && !event.metaKey && !event.altKey;
@@ -1159,38 +1275,48 @@ export function SessionTerminal({
           ) : (
             <HostEgg seed={profileId} size="1.55rem" mood={face.mood} active={face.active} attention={face.attention} />
           )}
-          <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2">
             <h2 id={titleId} className="ui-display sr-only">
               {label}
             </h2>
-            {verified.length ? (
+            {!offline &&
+            (verified.length > 0 || !!retry || state === "connected" || state === "closed" || state === "failed") ? (
               <button
                 type="button"
                 ref={detailsButton}
                 aria-label={t("session.details.open")}
                 aria-description={identity}
                 title={identity}
-                className="min-w-0 truncate rounded font-mono text-xs font-medium underline decoration-border underline-offset-4 hover:decoration-primary"
+                className="inline-flex h-4 min-w-0 items-center truncate rounded font-mono text-xs font-medium leading-4 underline decoration-border underline-offset-4 hover:decoration-primary"
                 onClick={() => setDetailsOpen(true)}
               >
                 {identity}
               </button>
             ) : (
-              <span className="min-w-0 truncate font-mono text-xs font-medium" title={identity}>
+              <span
+                className="inline-flex h-4 min-w-0 items-center truncate font-mono text-xs font-medium leading-4"
+                title={identity}
+              >
                 {identity}
               </span>
             )}
             {context?.target && context.environment ? (
-              <bdi className="max-w-full truncate text-xs text-muted-foreground" title={context.environment}>
+              <bdi
+                className="inline-flex h-4 max-w-full items-center truncate text-xs leading-4 text-muted-foreground"
+                title={context.environment}
+              >
                 {context.environment}
               </bdi>
             ) : null}
             {target.kind !== "personal" ? (
-              <span className="max-w-full truncate text-xs text-muted-foreground">
+              <span className="inline-flex h-4 max-w-full items-center truncate text-xs leading-4 text-muted-foreground">
                 {t("teams.title")} · {target.source.organizationId}
               </span>
             ) : null}
-            <p className="m-0 flex min-w-0 items-center gap-1 text-xs text-muted-foreground" role="status">
+            <p
+              className="m-0 inline-flex h-4 min-w-0 items-center gap-1 text-xs leading-4 text-muted-foreground"
+              role="status"
+            >
               <span
                 aria-hidden="true"
                 className={`size-1.5 shrink-0 rounded-full ${state === "connected" ? "bg-primary" : state === "failed" ? "bg-attention" : "bg-muted-foreground"}`}
@@ -1266,6 +1392,7 @@ export function SessionTerminal({
               target={label}
               source={context?.source}
               getTargets={getSnippetTargets}
+              onInputQueued={activity.input}
               returnInputFocus={returnInputFocus}
               canSend={() => currentTransport.current === transportId && !connectionEnded.current && !closing.current}
             />
@@ -1311,7 +1438,38 @@ export function SessionTerminal({
                       },
                     ]
                   : []),
+                ...(visibleTransport && targetKind === "personal"
+                  ? [
+                      {
+                        label: t("session.monitor.title"),
+                        onSelect: () => {
+                          if (selected.current && currentTransport.current === visibleTransport)
+                            setMonitorTransport(visibleTransport);
+                        },
+                      },
+                    ]
+                  : []),
                 ...(onOpenColors ? [{ label: t("session.colors"), onSelect: onOpenColors }] : []),
+                "separator",
+                {
+                  label: t("session.larger"),
+                  shortcut: `${shortcutModifier}+`,
+                  disabled: displaySize >= 48,
+                  onSelect: () => adjustFont(1),
+                },
+                {
+                  label: t("session.smaller"),
+                  shortcut: `${shortcutModifier}-`,
+                  disabled: displaySize <= 8,
+                  onSelect: () => adjustFont(-1),
+                },
+                {
+                  label: t("session.resetSize", { size: normalSize }),
+                  shortcut: `${shortcutModifier}0`,
+                  disabled: !fontOffset,
+                  onSelect: () => adjustFont(0),
+                },
+                "separator",
                 { label: t("menu.copyAll"), onSelect: () => runClipboardAction("copyAll") },
                 { label: t("menu.clear"), onSelect: () => terminal.current?.clearOutput() },
               ])
@@ -1346,6 +1504,20 @@ export function SessionTerminal({
             if (selected.current) terminal.current?.focusInput();
           }}
         />
+        {visibleTransport && monitorTransport === visibleTransport && targetKind === "personal" ? (
+          <SessionMonitor
+            key={visibleTransport}
+            onClose={() => setMonitorTransport(null)}
+            sample={async () => {
+              const source = localTarget();
+              if (!selected.current || source?.transportId !== visibleTransport) throw new Error("unavailable");
+              const result = await commands.sessionHostSample(sessionId, visibleTransport);
+              if (result.status !== "ok" || !hasBaseline(result.data) || !source.canSend())
+                throw new Error("unavailable");
+              return result.data;
+            }}
+          />
+        ) : null}
         <SessionCommandHistory
           open={active && historyOpen}
           items={historyItems}
@@ -1696,6 +1868,7 @@ export function SessionTerminal({
             initialDirectory={initialDirectory}
             reveal={fileReveal}
             onDirectoryChange={changeFilesDirectory}
+            onInsertPath={visibleTransport && targetKind === "personal" ? insertPath : undefined}
             active={active}
             queue={transfers.snapshot}
             queueIssue={enqueueIssue ?? transfers.issue}
@@ -1714,29 +1887,32 @@ export function SessionTerminal({
           title={t("session.paste.title")}
           body={
             <>
-              <p className="mt-0 wrap-anywhere">{t("session.paste.target", { connection: identity })}</p>
+              <p className="mt-0 mb-3 text-balance wrap-anywhere">
+                {t("session.paste.target", { connection: identity })}
+              </p>
               <TextAreaField
                 label={t("session.paste.text")}
                 rows={6}
                 spellCheck={false}
                 value={pasteContents.text}
-                error={pasteContents.tooLarge ? t("session.inputTooLarge") : undefined}
+                error={pasteContents.issue ? t(pasteContents.issue) : undefined}
                 onChange={(event) => {
                   const text = event.target.value;
-                  setPasteContents({ text, tooLarge: pasteTooLarge(text) });
+                  setPasteContents({ text, issue: pasteIssue(text) });
                 }}
               />
-              <p className="m-0 mt-2 text-xs text-muted-foreground">
-                {t("session.paste.lines", { count: pasteContents.text.split(/\r\n|\r|\n/).length })}
+              <p aria-live="polite" className="m-0 mt-2 text-xs text-muted-foreground">
+                {pasteLines === 1 ? t("session.paste.oneLine") : t("session.paste.lines", { count: pasteLines })}
               </p>
             </>
           }
           confirmLabel={t("menu.paste")}
           cancelLabel={t("add.cancel")}
-          confirmDisabled={!pasteContents.text || pasteContents.tooLarge}
+          confirmDisabled={!pasteContents.text || !!pasteContents.issue}
           onConfirm={() => {
-            if (pasteTooLarge(pasteContents.text)) {
-              setPasteContents({ ...pasteContents, tooLarge: true });
+            const issue = pasteIssue(pasteContents.text);
+            if (issue) {
+              setPasteContents({ ...pasteContents, issue });
               return;
             }
             finishPasteReview(pasteContents.text);
@@ -1754,6 +1930,8 @@ export function SessionTerminal({
           connectionLabel={identity}
           entry={livePathAction.entry}
           comparison={comparison}
+          onDownload={downloadSelection}
+          downloadDisabled={downloadDisabled}
           finalFocus={returnInputFocus}
           onClose={() => setPathAction(null)}
         />
@@ -1858,6 +2036,7 @@ export function SessionTerminal({
               <TrustSourceDetails source={hop.source} />
             </section>
           ))}
+          {active && detailsOpen ? <SessionDiagnostics activity={activity} /> : null}
         </div>
       </Dialog>
       {challenge ? (

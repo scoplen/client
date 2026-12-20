@@ -188,6 +188,61 @@ it("keeps the same transport across blur, a hidden window and background output"
   }
 });
 
+function withMenu(options: Partial<ComponentProps<typeof SessionTerminal>> = {}) {
+  return (
+    <ContextMenuProvider editLabels={{ cut: "Cut", copy: "Copy", paste: "Paste", selectAll: "Select all" }}>
+      {sessionView("en", true, vi.fn(), vi.fn(), options)}
+    </ContextMenuProvider>
+  );
+}
+
+it("only samples the selected transport on request and stops on replacement, including after a failure", async () => {
+  const f = fixture();
+  const user = userEvent.setup();
+  render(withMenu());
+  const c = await connect(f);
+  await c.ready();
+  await user.click(screen.getByRole("button", { name: en["session.actions"] }));
+  expect(f.matching("session_host_sample")).toHaveLength(0);
+  const failed = f.delay("session_host_sample");
+  await user.click(await screen.findByRole("menuitem", { name: en["session.monitor.title"] }));
+  await waitFor(() => expect(f.matching("session_host_sample")).toHaveLength(1));
+  expect(f.matching("session_host_sample")[0]?.args).toMatchObject({
+    sessionId: c.sessionId,
+    transportId: c.transportId,
+  });
+  await act(() => failed.resolve({ cpuTotal: null }));
+  expect(await screen.findByText(en["session.monitor.failed"])).toBeTruthy();
+  expect(f.matching("session_close_transport")).toHaveLength(0);
+  expect(f.matching("session_input")).toHaveLength(0);
+  const pending = f.delay("session_host_sample");
+  await user.click(screen.getByRole("button", { name: en["session.monitor.retry"] }));
+  await waitFor(() => expect(f.matching("session_host_sample")).toHaveLength(2));
+  const next = await c.start(true);
+  await next.ready();
+  await act(() => pending.resolve(null));
+  expect(screen.queryByRole("dialog", { name: en["session.monitor.title"] })).toBeNull();
+  expect(f.matching("session_host_sample")).toHaveLength(2);
+});
+
+it("signals new output just once per hidden period, including after a visible unfocused split", async () => {
+  const f = fixture();
+  const notify = vi.fn();
+  const hidden = () => sessionView("en", false, vi.fn(), vi.fn(), { onBackgroundOutput: notify });
+  const view = render(hidden());
+  const c = await connect(f);
+  await c.ready();
+  await c.output("first");
+  await c.output("second");
+  expect(notify).toHaveBeenCalledTimes(1);
+  view.rerender(sessionView("en", false));
+  await c.output("visible");
+  expect(notify).toHaveBeenCalledTimes(1);
+  view.rerender(hidden());
+  await c.output("third");
+  expect(notify).toHaveBeenCalledTimes(2);
+});
+
 it("keeps only explicitly queued commands in this transport's history and reviews before replay", async () => {
   const f = fixture();
   const user = userEvent.setup();
@@ -861,6 +916,68 @@ it("opens Files only while connected and restores focus after closing its panel"
     operationId: f.matching("session_list_files")[0]?.args.operationId,
   });
   await act(() => listing.resolve(null));
+});
+
+it("inserts one quoted home-relative SFTP word without submitting, remembering or redirecting it", async () => {
+  const f = fixture();
+  const listing = f.delay("session_list_files");
+  render(withMenu());
+  const c = await connect(f);
+  await c.ready();
+  await userEvent.click(screen.getByRole("button", { name: en["session.files.open"] }));
+  const names = ["a b'$(date).txt", "line\nbreak"];
+  await act(() =>
+    listing.resolve({
+      entries: names.map((name) => ({
+        name,
+        kind: "file",
+        sizeBytes: "12",
+        path: [...new TextEncoder().encode("./" + name)],
+      })),
+    }),
+  );
+  const actions = await screen.findAllByRole("button", { name: /^Path actions for/ });
+  expect(actions).toHaveLength(1);
+  await userEvent.click(actions[0]!);
+  await userEvent.click(await screen.findByRole("menuitem", { name: en["session.files.insertHomePath"] }));
+  expect(f.matching("session_input")).toHaveLength(1);
+  expect(f.matching("session_input")[0]?.args).toMatchObject({
+    sessionId: c.sessionId,
+    transportId: c.transportId,
+    data: [...new TextEncoder().encode("\"$HOME\"/'a b'\"'\"'$(date).txt'")],
+  });
+  expect(screen.queryByRole("button", { name: en["session.history.title"] })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: en["session.details.open"] }));
+  const activity = within(screen.getByRole("region", { name: en["session.diagnostics.title"] }));
+  const bytes = f.matching("session_input")[0]!.args.data as number[];
+  expect(
+    activity.getByText(
+      new Intl.NumberFormat("en", { style: "unit", unit: "byte", unitDisplay: "narrow" }).format(bytes.length),
+    ),
+  ).toBeTruthy();
+});
+
+it("downloads the original selected path from the terminal preview through the same queue", async () => {
+  const f = fixture();
+  const preview = f.delay("session_preview_file");
+  const download = f.delay("session_enqueue_download");
+  const view = render(withMenu());
+  const c = await connect(f);
+  await c.ready();
+  const terminal = view.container.querySelector("scoplen-terminal")!;
+  const selected = "/tmp/qa/a.txt";
+  act(() => terminal.dispatchEvent(new CustomEvent("terminal-selection", { detail: selected })));
+  fireEvent.contextMenu(terminal);
+  await userEvent.click(screen.getByRole("menuitem", { name: en["compare.previewSelection"] }));
+  await act(() => preview.resolve({ text: "hello", sizeBytes: 5, comparisonPath: null }));
+  await userEvent.click(await screen.findByRole("button", { name: "Download a.txt" }));
+  expect(f.matching("session_enqueue_download")).toHaveLength(1);
+  expect(f.matching("session_enqueue_download")[0]?.args).toMatchObject({
+    sessionId: c.sessionId,
+    transportId: c.transportId,
+    remotePath: [...new TextEncoder().encode(selected)],
+  });
+  await act(() => download.resolve({ status: "cancelled" }));
 });
 
 it("only resolves a selected output path after an explicit action on its terminal", async () => {
@@ -2339,6 +2456,31 @@ describe("current-pane terminal Find", () => {
     expect(f.matching("session_input")).toHaveLength(1);
   });
 
+  it.each([
+    ["Win32", { ctrlKey: true }],
+    ["MacIntel", { metaKey: true }],
+  ] as const)("adjusts only this pane's text without sending the shortcut on %s", async (platform, keys) => {
+    vi.spyOn(navigator, "platform", "get").mockReturnValue(platform);
+    const f = fixture();
+    const view = render(withMenu());
+    const c = await connect(f);
+    await c.ready();
+    const element = view.container.querySelector<ScoplenTerminalElement>("scoplen-terminal")!;
+    const original = element.profile.fontSize!;
+    fireEvent.keyDown(element, { key: "+", shiftKey: true, ...keys });
+    expect(element.profile.fontSize).toBe(original + 1);
+    fireEvent.keyDown(element, { key: "-", ...keys });
+    expect(element.profile.fontSize).toBe(original);
+    await userEvent.click(screen.getByRole("button", { name: en["session.actions"] }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: /Larger text/ }));
+    expect(element.profile.fontSize).toBe(original + 1);
+    fireEvent.keyDown(element, { key: "0", ...keys });
+    expect(element.profile.fontSize).toBe(original);
+    expect(view.container.querySelector("scoplen-terminal")).toBe(element);
+    expect(f.matching("session_input")).toHaveLength(0);
+    expect(f.connections).toHaveLength(1);
+  });
+
   it("ignores the hidden-pane shortcut and retains independent queries through pane selection", async () => {
     vi.spyOn(navigator, "platform", "get").mockReturnValue("Win32");
     const f = fixture();
@@ -2414,3 +2556,159 @@ describe("current-pane terminal Find", () => {
     expect(f.matching("session_input")).toHaveLength(0);
   });
 });
+
+it("shows bounded connection activity across reconnects and copies only sanitized events", async () => {
+  const user = userEvent.setup();
+  const write = vi.spyOn(navigator.clipboard, "writeText");
+  const f = fixture();
+  const view = render(sessionView());
+  const c = await connect(f);
+  await c.prepare(verified(1));
+  await c.ready();
+  const terminal = view.container.querySelector<ScoplenTerminalElement>("scoplen-terminal")!;
+  await terminal.send(new TextEncoder().encode("sample-input"));
+  await c.output("remote-content");
+  await c.emit({ kind: "retrying", attempt: 1, delaySeconds: 1, error: "private-network-name" });
+  const next = await c.start(true);
+  await next.ready();
+  await c.output("stale output");
+  await next.output("ok");
+  await user.click(screen.getByRole("button", { name: en["session.details.open"] }));
+  const activity = within(screen.getByRole("region", { name: en["session.diagnostics.title"] }));
+  const format = new Intl.NumberFormat("en", { style: "unit", unit: "byte", unitDisplay: "narrow" });
+  expect(activity.getByText(format.format(12))).toBeTruthy();
+  expect(activity.getByText(format.format(16))).toBeTruthy();
+  await user.click(activity.getByRole("button", { name: en["session.diagnostics.copy"] }));
+  const report = write.mock.calls.at(-1)![0];
+  expect(report).toContain("Connection lost · retry 1");
+  expect(report).toContain("Host key verified");
+  expect(report).not.toMatch(
+    /sample-input|remote-content|stale output|private-network-name|jump|Office Mac|ops@|SHA256/,
+  );
+  expect(report).not.toContain(c.transportId);
+  expect(report).not.toContain(next.transportId);
+  expect(f.connections).toHaveLength(1);
+  expect(f.matching("session_close_transport")).toHaveLength(0);
+  expect(view.container.querySelector("scoplen-terminal")).toBe(terminal);
+});
+
+it("offers activity after an early connection failure and reports clipboard errors without details", async () => {
+  const user = userEvent.setup();
+  vi.spyOn(navigator.clipboard, "writeText").mockRejectedValueOnce(new Error("private clipboard error"));
+  const f = fixture();
+  render(sessionView("zh-Hans"));
+  const c = await connect(f);
+  await c.emit({
+    kind: "failed",
+    error: "connection failed",
+    exhausted: false,
+    teamSshFailure: null,
+    teamSshPolicyDenial: null,
+  });
+  await user.click(screen.getByRole("button", { name: zhHans["session.details.open"] }));
+  const activity = within(screen.getByRole("region", { name: zhHans["session.diagnostics.title"] }));
+  expect(activity.getByText(zhHans["session.failed"])).toBeTruthy();
+  await user.click(activity.getByRole("button", { name: zhHans["session.diagnostics.copy"] }));
+  expect(await activity.findByRole("alert")).toHaveProperty("textContent", zhHans["session.clipboardUnavailable"]);
+  expect(screen.queryByText(/private clipboard error/)).toBeNull();
+});
+
+it("rejects hidden paste controls without disturbing the shell or blocking direct terminal input", async () => {
+  const f = fixture();
+  const view = render(sessionView());
+  const c = await connect(f);
+  await c.ready();
+  const terminal = view.container.querySelector<ScoplenTerminalElement>("scoplen-terminal")!;
+  for (const control of [
+    "\x00",
+    "\x03",
+    "\x08",
+    "\x0b",
+    "\x0c",
+    "\x1b[201~",
+    "\x1f",
+    "\x7f",
+    "\x80",
+    "\x85",
+    "\x9b",
+    "\x9f",
+    "\u061c",
+    "\u200e",
+    "\u200f",
+    "\u2028",
+    "\u2029",
+    "\u202e",
+    "\u2066",
+    "\u2069",
+  ]) {
+    await act(async () => {
+      expect(await terminal.paste("hidden" + control + "value")).toBe(false);
+    });
+  }
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(screen.getByRole("alert").textContent).toBe(en["session.paste.unsafe"]);
+  expect(screen.queryByText(/hidden.*value/)).toBeNull();
+  expect(f.matching("session_input")).toHaveLength(0);
+  const direct = [3, 27, 91, 65];
+  await terminal.send(new Uint8Array(direct));
+  await act(async () => {
+    expect(await terminal.paste("中\tعربي")).toBe(true);
+  });
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(f.matching("session_input").map(({ args }) => args.data)).toEqual([
+    direct,
+    Array.from(new TextEncoder().encode("中\tعربي")),
+  ]);
+  expect(f.matching("session_fail_transport")).toHaveLength(0);
+  expect(f.matching("session_close_transport")).toHaveLength(0);
+});
+
+it.each(["en", "zh-Hans"] as const)(
+  "checks clipboard content and all multiline edits before paste in %s",
+  async (locale) => {
+    const messages = locale === "en" ? en : zhHans;
+    const f = fixture();
+    const view = render(sessionView(locale));
+    const c = await connect(f);
+    await c.ready();
+    const terminal = view.container.querySelector<ScoplenTerminalElement>("scoplen-terminal")!;
+    terminal.clipboard = { readText: async () => "first\n\x1b[201~second" };
+    let result!: Promise<boolean>;
+    await act(async () => {
+      result = terminal.paste();
+    });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(await result).toBe(false);
+    expect(screen.getByRole("alert").textContent).toBe(messages["session.paste.unsafe"]);
+    await act(async () => {
+      result = terminal.paste("one\r\ntwo\rthree");
+    });
+    const dialog = await screen.findByRole("alertdialog", { name: messages["session.paste.title"] });
+    expect(dialog.textContent).toContain("Silent server");
+    expect(dialog.textContent).toContain(messages["session.paste.lines"].replace("{count}", "3"));
+    const editor = within(dialog).getByRole("textbox");
+    const submit = within(dialog).getByRole("button", { name: messages["menu.paste"] });
+    for (const text of ["a\nb\x03", "a\u202eb", "a\n\u2069b"]) {
+      fireEvent.change(editor, { target: { value: text } });
+      expect(within(dialog).getByText(messages["session.paste.unsafe"])).toBeTruthy();
+      expect(editor.getAttribute("aria-invalid")).toBe("true");
+      expect(submit).toHaveProperty("disabled", true);
+    }
+    expect(f.matching("session_input")).toHaveLength(0);
+    fireEvent.change(editor, { target: { value: "one" } });
+    expect(dialog.textContent).toContain(messages["session.paste.oneLine"]);
+    fireEvent.change(editor, { target: { value: "" } });
+    expect(dialog.textContent).toContain(messages["session.paste.lines"].replace("{count}", "0"));
+    expect(submit).toHaveProperty("disabled", true);
+    fireEvent.change(editor, { target: { value: "ok\n\tfine" } });
+    expect(within(dialog).queryByText(messages["session.paste.unsafe"])).toBeNull();
+    await userEvent.click(submit);
+    expect(await result).toBe(true);
+    expect(f.matching("session_input")).toHaveLength(1);
+    expect(f.matching("session_input")[0]?.args).toMatchObject({
+      sessionId: c.sessionId,
+      transportId: c.transportId,
+      data: Array.from(new TextEncoder().encode("ok\n\tfine")),
+    });
+  },
+);

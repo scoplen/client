@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { RefreshCw } from "lucide-react";
-import { Button, IconButton, Select } from "@scoplen/ui";
+import { Button, IconButton, Select, Checkbox } from "@scoplen/ui";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useProfileCommands } from "./account-profiles";
 import { useI18n } from "./i18n";
@@ -471,8 +471,7 @@ function SelectedTeamImport({
                 {candidate.status === "ready" ? (
                   <>
                     <label className="flex items-start gap-2 text-sm font-medium">
-                      <input
-                        type="checkbox"
+                      <Checkbox
                         disabled={busy}
                         checked={chosen.includes(candidate.ordinal)}
                         onChange={(event) =>

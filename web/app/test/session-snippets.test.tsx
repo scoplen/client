@@ -197,6 +197,96 @@ it("keeps an already prepared preview exact when synchronized objects change", a
   expect(commands.sessionInput.mock.calls[0]![2]).toEqual(Array.from(new TextEncoder().encode("printf '%s' 'api'\r")));
 });
 
+it("filters library metadata locally and opens a single result without preparing or sending it", async () => {
+  commands.snippetsList.mockResolvedValue({
+    status: "ok",
+    data: [snippet, { ...snippet, name: "Restart", folder: "Services", tags: ["deploy"], id: "other" }],
+  });
+  fixture();
+  const search = await screen.findByRole("searchbox", { name: "Search snippets" });
+  await userEvent.type(search, "printf");
+  expect(screen.getByRole("status").textContent).toContain("No matching snippets");
+  await userEvent.click(screen.getByRole("button", { name: "Clear search" }));
+  expect(screen.getAllByRole("listitem")).toHaveLength(2);
+  await userEvent.type(search, "inspect   ＳＥＲＶＩＣＥＳ oper");
+  expect(screen.getAllByRole("listitem")).toHaveLength(1);
+  await userEvent.keyboard("{Enter}");
+  expect(screen.getByRole("textbox", { name: "service" })).toBeTruthy();
+  expect(commands.snippetsList).toHaveBeenCalledTimes(1);
+  expect(commands.snippetsPrepare).not.toHaveBeenCalled();
+  expect(commands.sessionInput).not.toHaveBeenCalled();
+});
+
+it("inserts the exact reviewed bytes once with no Enter and returns to this terminal", async () => {
+  const command = "  printf '%s' '服务' ";
+  commands.snippetsPrepare.mockResolvedValue({ status: "ok", data: { snippetId: snippet.id, command } });
+  const queued = vi.fn();
+  const targets = terminalTargets(1);
+  targets[0]!.onInputQueued = queued;
+  const { close } = fixture("zh-Hans", targets);
+  await userEvent.click(await screen.findByRole("button", { name: "使用片段" }));
+  await userEvent.click(screen.getByRole("button", { name: "预览命令" }));
+  const insert = await screen.findByRole("button", { name: "仅插入" });
+  expect(commands.sessionInput).not.toHaveBeenCalled();
+  expect(await violations(screen.getByRole("dialog"))).toEqual([]);
+  await userEvent.click(insert);
+  expect(commands.sessionInput).toHaveBeenCalledExactlyOnceWith(
+    "session-original",
+    "transport-original",
+    Array.from(new TextEncoder().encode(command)),
+  );
+  expect(queued).toHaveBeenCalledExactlyOnceWith(new TextEncoder().encode(command).length);
+  expect(close).toHaveBeenCalledTimes(1);
+});
+
+it("refuses to insert into a replaced terminal", async () => {
+  const targets = terminalTargets();
+  fixture("en", targets);
+  await preview();
+  vi.mocked(targets[0]!.canSend).mockReturnValue(false);
+  await userEvent.click(screen.getByRole("button", { name: "Insert only" }));
+  expect(await screen.findByText(/no longer ready/)).toBeTruthy();
+  expect(commands.sessionInput).not.toHaveBeenCalled();
+});
+
+it("does not allow an insertion retry after uncertain delivery", async () => {
+  commands.sessionInput.mockRejectedValue(new Error("lost"));
+  fixture();
+  await preview();
+  await userEvent.click(screen.getByRole("button", { name: "Insert only" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("Inspect the terminal");
+  expect(screen.queryByRole("button", { name: "Insert only" })).toBeNull();
+  expect(commands.sessionInput).toHaveBeenCalledTimes(1);
+});
+
+it.each(["\r", "\n", "\x1b", "\0", "\x7f", "\x9b", "\u2028", "\u202e"])(
+  "refuses a prepared command with embedded control %j",
+  async (control) => {
+    commands.snippetsPrepare.mockResolvedValue({
+      status: "ok",
+      data: { snippetId: snippet.id, command: "ls" + control + "id" },
+    });
+    fixture();
+    await chooseSnippet();
+    await userEvent.click(screen.getByRole("button", { name: "Review command" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("single-line");
+    expect(screen.queryByRole("button", { name: "Insert only" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Send command" })).toBeNull();
+    expect(commands.sessionInput).not.toHaveBeenCalled();
+  },
+);
+
+it("does not offer insert for other terminals even if only one target is chosen", async () => {
+  fixture("en", terminalTargets(2));
+  await chooseSnippet();
+  const checkboxes = screen.getAllByRole("checkbox");
+  await userEvent.click(checkboxes[0]!);
+  await userEvent.click(checkboxes[1]!);
+  await userEvent.click(screen.getByRole("button", { name: "Review command" }));
+  await screen.findByRole("button", { name: "Send command" });
+  expect(screen.queryByRole("button", { name: "Insert only" })).toBeNull();
+});
+
 it.each(["error", "rejection"])(
   "never automatically retries a %s send and removes its direct retry button",
   async (failure) => {
@@ -602,6 +692,7 @@ it("keeps Personal as the default and explicitly uses an immutable Team template
   expect(screen.queryByRole("button", { name: "Delete snippet" })).toBeNull();
   await preview();
   expect(screen.getByLabelText("Complete command to send").textContent).toBe("printf '%s' 'team-api'");
+  expect(screen.queryByRole("button", { name: "Insert only" })).toBeNull();
   expect(screen.getByRole("combobox", { name: "Snippet library" }).textContent).toBe("Team · team-original");
   await userEvent.click(screen.getByRole("button", { name: "Send command" }));
   expect(await screen.findByText("Sent to terminal")).toBeTruthy();

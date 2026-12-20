@@ -310,6 +310,109 @@ async function focusPane(button: "Previous pane" | "Next pane", terminal: Scople
   await waitFor(() => expect(document.activeElement).toBe(terminal));
 }
 
+it("maximizes a split in place and reveals the same siblings with their background output", async () => {
+  const f = fixture();
+  const view = shell();
+  const user = userEvent.setup();
+  await user.click(screen.getByText("Start first"));
+  const first = await connect(f, 0);
+  await user.click(screen.getByRole("button", { name: "Split right" }));
+  await connect(f, 1);
+  const [left, right] = panes(view.container);
+  const keys = { key: "M", code: "KeyM", ctrlKey: true, shiftKey: true };
+  fireEvent.keyDown(window, { ...keys, isComposing: true });
+  expect(left!.pane.hidden).toBe(false);
+  fireEvent.keyDown(right!.terminal, keys);
+  expect(left!.pane.hidden).toBe(true);
+  expect(right!.pane.style.width).toBe("100%");
+  await first.output("running in background\\r\\n");
+  expect(screen.getByRole("tab", { name: /New output/ })).toBeTruthy();
+  await focusPane("Previous pane", left!.terminal);
+  expect(left!.pane.hidden).toBe(false);
+  expect(right!.pane.hidden).toBe(true);
+  expect(screen.queryByRole("tab", { name: /New output/ })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Restore split view" }));
+  expect(right!.pane.hidden).toBe(false);
+  expect(left!.pane.style.width).toBe("50%");
+  expect(panes(view.container)[0]!.terminal).toBe(left!.terminal);
+  expect(panes(view.container)[1]!.terminal).toBe(right!.terminal);
+  await waitFor(() => expect(left!.terminal.findNext("running in background")).toBe(true));
+  expect(f.matching("session_input")).toHaveLength(0);
+  expect(f.matching("session_close_transport")).toHaveLength(0);
+  expect(f.connections).toHaveLength(2);
+});
+
+it("cycles and selects numbered session tabs without consuming ordinary input or acting on stale frames", async () => {
+  const f = fixture();
+  const view = shell();
+  const user = userEvent.setup();
+  await user.click(screen.getByText("Start first"));
+  const first = await connect(f, 0);
+  await user.click(screen.getByRole("tab", { name: "Hosts" }));
+  await user.click(screen.getByText("Start second"));
+  await connect(f, 1);
+  const [left, right] = panes(view.container);
+  await first.emit(outputFrame(crypto.randomUUID(), "stale"));
+  expect(screen.queryByRole("tab", { name: /New output/ })).toBeNull();
+  await first.output("actual output");
+  expect(screen.getByRole("tab", { name: /First host.*New output/ })).toBeTruthy();
+  fireEvent.keyDown(window, { key: "Tab", ctrlKey: true, isComposing: true });
+  fireEvent.keyDown(window, { key: "1", altKey: true, ctrlKey: true });
+  fireEvent.keyDown(window, { key: "1", code: "Numpad1", altKey: true });
+  fireEvent.keyDown(window, { key: "¡", code: "Digit1", altKey: true, isComposing: true });
+  fireEvent.keyDown(window, { key: "9", altKey: true });
+  expect(right!.pane.hidden).toBe(false);
+  fireEvent.keyDown(right!.terminal, { key: "Tab", ctrlKey: true });
+  expect(left!.pane.hidden).toBe(false);
+  expect(screen.queryByRole("tab", { name: /New output/ })).toBeNull();
+  fireEvent.keyDown(left!.terminal, { key: "Tab", ctrlKey: true, shiftKey: true });
+  expect(right!.pane.hidden).toBe(false);
+  fireEvent.keyDown(right!.terminal, { key: "1", altKey: true });
+  expect(left!.pane.hidden).toBe(false);
+  fireEvent.keyDown(left!.terminal, { key: "™", code: "Digit2", altKey: true });
+  expect(right!.pane.hidden).toBe(false);
+  fireEvent.keyDown(right!.terminal, { key: "¡", code: "Digit1", altKey: true });
+  expect(left!.pane.hidden).toBe(false);
+  expect(f.matching("session_input")).toHaveLength(0);
+  expect(f.matching("session_close_transport")).toHaveLength(0);
+  expect(f.connections).toHaveLength(2);
+});
+
+it("renames and pins the tab without renaming its host, moving the terminal or allowing bulk-close", async () => {
+  const f = fixture();
+  const view = shell();
+  const user = userEvent.setup();
+  await user.click(screen.getByText("Start first"));
+  await connect(f, 0);
+  await user.click(screen.getByRole("tab", { name: "Hosts" }));
+  await user.click(screen.getByText("Start second"));
+  await connect(f, 1);
+  const original = panes(view.container)[1]!;
+  const tab = screen.getByRole("tab", { name: /Second host/ });
+  fireEvent.keyDown(tab, { key: "F2" });
+  const input = await screen.findByRole("textbox", { name: "Tab name" });
+  await user.clear(input);
+  await user.type(input, "Build logs");
+  fireEvent.keyDown(input, { key: "Tab", ctrlKey: true });
+  expect(original.pane.hidden).toBe(false);
+  await user.click(screen.getByRole("button", { name: "Rename" }));
+  expect(tab.title).toContain("Second host");
+  expect(tab.textContent).toContain("Build logs");
+  fireEvent.contextMenu(tab);
+  await user.click(await screen.findByRole("menuitem", { name: "Pin tab" }));
+  expect(screen.getAllByRole("tab")[1]).toBe(tab);
+  expect(screen.queryByRole("button", { name: "Close Build logs" })).toBeNull();
+  const other = screen.getByRole("tab", { name: /First host/ });
+  fireEvent.contextMenu(other);
+  expect((await screen.findByRole("menuitem", { name: "Close other tabs" })).getAttribute("aria-disabled")).toBe(
+    "true",
+  );
+  await user.keyboard("{Escape}");
+  expect(panes(view.container)[1]!.terminal).toBe(original.terminal);
+  expect(f.matching("session_close_transport")).toHaveLength(0);
+  expect(f.connections).toHaveLength(2);
+});
+
 it("returns from Recent to the exact split and forgets the old transport on reconnect", async () => {
   const f = fixture();
   const view = shell();

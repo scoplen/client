@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { Button, Dialog, Field, HostEgg, IconButton, Select, Tag, TextAreaField } from "@scoplen/ui";
+import { Button, Dialog, Field, HostEgg, IconButton, Select, Tag, TextAreaField, Checkbox } from "@scoplen/ui";
 import { Check, Copy, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useI18n } from "../i18n";
@@ -317,9 +317,8 @@ function EditHostDialog({
             {availableGroups.map((group) => (
               <div key={group.id} className="flex items-center gap-2 text-sm">
                 <label htmlFor={`host-group-${group.id}`} className="flex min-w-0 flex-1 items-center gap-2">
-                  <input
+                  <Checkbox
                     id={`host-group-${group.id}`}
-                    type="checkbox"
                     checked={selectedGroups.includes(group.id)}
                     onChange={(event) =>
                       setSelectedGroups((current) =>

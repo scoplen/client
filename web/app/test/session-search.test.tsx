@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { ScoplenTerminalElement } from "@scoplen/terminal";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { I18nProvider } from "../src/i18n";
 import { SessionSearch } from "../src/session-search";
@@ -149,9 +149,80 @@ it("localizes the labeled search and no-match state in Chinese", async () => {
   await userEvent.type(screen.getByRole("textbox", { name: "查找终端输出" }), "missing");
   await userEvent.click(screen.getByRole("button", { name: "下一处" }));
   expect(screen.getByRole("status").textContent).toBe("保留的输出中没有匹配文字。");
-  for (const label of ["区分大小写", "上一处", "下一处", "关闭查找"]) {
+  for (const label of ["区分大小写", "全词匹配", "高亮匹配项", "上一处", "下一处", "关闭查找"]) {
     const button = screen.getByRole("button", { name: label });
     expect(button.title).toBe(label);
     expect(button.textContent).toBe("");
+  }
+});
+
+it("locates typed text after composition and reruns whole-word and highlighting changes locally", async () => {
+  const f = await fixture();
+  const next = vi.spyOn(f.element, "findNext");
+  render(panel(f.element));
+  const input = screen.getByRole("textbox");
+  fireEvent.compositionStart(input);
+  fireEvent.change(input, { target: { value: "toke" } });
+  fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+  await new Promise((resolve) => window.setTimeout(resolve, 250));
+  expect(next).not.toHaveBeenCalled();
+  fireEvent.compositionEnd(input);
+  await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Match selected."));
+  const whole = screen.getByRole("button", { name: "Match whole word", pressed: false });
+  await userEvent.click(whole);
+  expect(whole.getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByRole("status").textContent).toBe("No matching text in retained output.");
+  await userEvent.type(input, "n");
+  const highlight = screen.getByRole("button", { name: "Highlight matches", pressed: false });
+  await userEvent.click(highlight);
+  expect(document.activeElement).toBe(input);
+  expect(next).toHaveBeenLastCalledWith("token", {
+    caseSensitive: true,
+    regex: false,
+    wholeWord: true,
+    decorations: expect.objectContaining({ matchBorder: expect.any(String) }),
+  });
+  expect(screen.getByRole("status").textContent).toBe("Match selected.");
+  await userEvent.click(highlight);
+  expect(next).toHaveBeenLastCalledWith("token", { caseSensitive: true, regex: false, wholeWord: true });
+  expect(f.write).not.toHaveBeenCalled();
+});
+
+it("cancels pending search on close and does not move twice on Enter", async () => {
+  const f = await fixture();
+  const next = vi.spyOn(f.element, "findNext");
+  render(panel(f.element));
+  const input = screen.getByRole("textbox");
+  fireEvent.change(input, { target: { value: "token" } });
+  fireEvent.keyDown(input, { key: "Enter" });
+  await new Promise((resolve) => window.setTimeout(resolve, 250));
+  expect(next).toHaveBeenCalledTimes(1);
+  fireEvent.change(input, { target: { value: "last" } });
+  fireEvent.keyDown(input, { key: "Escape" });
+  await new Promise((resolve) => window.setTimeout(resolve, 250));
+  expect(next).toHaveBeenCalledTimes(1);
+});
+
+it("finds a whole literal between partial words on the same saved line, including in fallback mode", async () => {
+  const element = document.createElement("scoplen-terminal") as ScoplenTerminalElement;
+  document.body.append(element);
+  await element.restore({
+    version: 1,
+    columns: 80,
+    rows: 24,
+    data: "tokenize token pretoken\r\nbefore [x].* after\r\nnot_token",
+  });
+  const options = { wholeWord: true, regex: false, caseSensitive: true };
+  for (const attached of [true, false]) {
+    if (!attached) element.remove();
+    expect(element.findNext("token", options)).toBe(true);
+    element.clearSearch();
+    expect(element.findPrevious("token", options)).toBe(true);
+    expect(element.findNext("[x].*", options)).toBe(true);
+    expect(element.findNext("[x].+", options)).toBe(false);
+    expect(element.findNext("not", options)).toBe(false);
+    expect(element.findPrevious("toke", options)).toBe(false);
+    expect(element.findNext("TOKEN", { ...options, caseSensitive: false })).toBe(true);
+    element.clearSearch();
   }
 });

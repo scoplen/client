@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { Button, Confirm, Dialog, Field, Select } from "@scoplen/ui";
+import { Button, Confirm, Dialog, Field, Select, Checkbox } from "@scoplen/ui";
 import { Plus } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { useProfileCommands } from "./account-profiles";
@@ -278,11 +278,7 @@ function ProfileEditor({
           />
         </div>
         <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            checked={draft.cursorBlink}
-            onChange={(event) => edit({ cursorBlink: event.target.checked })}
-          />
+          <Checkbox checked={draft.cursorBlink} onChange={(event) => edit({ cursorBlink: event.target.checked })} />
           {t("terminalProfiles.blink")}
         </label>
         <Field
@@ -300,8 +296,7 @@ function ProfileEditor({
           hint={t("terminalProfiles.scrollbackHint")}
         />
         <label className="flex items-center gap-2 text-sm sm:col-span-2">
-          <input
-            type="checkbox"
+          <Checkbox
             checked={draft.visualBell ?? false}
             onChange={(event) => edit({ visualBell: event.target.checked })}
           />

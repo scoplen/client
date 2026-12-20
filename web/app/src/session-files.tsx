@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useProfileCommands } from "./account-profiles";
-import { Button, Dialog, Field, IconButton } from "@scoplen/ui";
+import { Button, Dialog, Field, IconButton, Select } from "@scoplen/ui";
 import {
+  ArrowLeft,
+  ArrowRight,
+  Bookmark,
   Download,
   Eye,
-  File,
   FilePenLine,
-  Folder,
   FolderPlus,
   FolderSync,
   FolderUp,
@@ -33,6 +34,7 @@ import { SessionEditor } from "./session-editor";
 import { useSessionEditor } from "./use-session-editor";
 import { SessionDirectorySync } from "./session-directory-sync";
 import { SessionDirectoryCopy } from "./session-directory-copy";
+import { FileRow, plainRemotePath, useFileView } from "./session-file-browser";
 
 type Location = { name: string; path: number[] };
 type Activity = "listing" | "creating" | "renaming" | "deleting" | "cancelling" | "waiting" | null;
@@ -67,6 +69,7 @@ export function SessionFiles({
   initialDirectory,
   reveal,
   onDirectoryChange,
+  onInsertPath,
   comparison,
 }: {
   sessionId: string;
@@ -78,6 +81,7 @@ export function SessionFiles({
   initialDirectory?: WorkspaceDirectory | null;
   reveal?: FileReveal | null;
   onDirectoryChange?: (path: number[]) => void;
+  onInsertPath?: (path: string) => void;
   comparison?: ComparisonPeers;
   onClose: () => void;
   onFileOutcome: (outcome: FileOperationOutcome) => void;
@@ -94,6 +98,21 @@ export function SessionFiles({
   });
   const [appliedReveal, setAppliedReveal] = useState<FileReveal | null>(null);
   const [entries, setEntries] = useState<RemoteFileEntry[]>([]);
+  const view = useFileView(entries);
+  const [back, setBack] = useState<Location[][]>([]);
+  const [forward, setForward] = useState<Location[][]>([]);
+  const [bookmarks, setBookmarks] = useState<Location[][]>([]);
+  const [navigationOwner, setNavigationOwner] = useState({ sessionId, transportId });
+  if (navigationOwner.sessionId !== sessionId || navigationOwner.transportId !== transportId) {
+    setNavigationOwner({ sessionId, transportId });
+    setBack([]);
+    setForward([]);
+    setBookmarks([]);
+    // A saved workspace mounts Files before the first transport becomes ready.
+    if (navigationOwner.sessionId !== sessionId || navigationOwner.transportId !== null)
+      setLocations([{ name: "", path: [46] }]);
+    view.reveal();
+  }
   const [loadedLocation, setLoadedLocation] = useState<string | null>(null);
   const [activity, setActivity] = useState<Activity>(null);
   const [listingError, setListingError] = useState<ListingError | null>(null);
@@ -126,6 +145,15 @@ export function SessionFiles({
   const revealedRow = useRef<HTMLLIElement>(null);
   const translator = useRef(t);
   const currentPath = locations[locations.length - 1]!.path;
+  const pinned = bookmarks.find((trail) => trail.at(-1)!.path.join(",") === currentPath.join(","));
+  const navigate = (next: Location[], direction?: "back" | "forward") => {
+    if (currentPath.join(",") === next.at(-1)!.path.join(",")) return;
+    setBack(direction === "back" ? back.slice(0, -1) : [...back.slice(-31), locations]);
+    setForward(direction === "back" ? [...forward, locations] : direction === "forward" ? forward.slice(0, -1) : []);
+    setMutationFeedback(null);
+    view.clear();
+    setLocations(next);
+  };
   useEffect(() => {
     onDirectoryChange?.(currentPath);
   }, [currentPath, onDirectoryChange]);
@@ -148,6 +176,11 @@ export function SessionFiles({
     !nameDialog
   ) {
     setAppliedReveal(reveal);
+    view.reveal();
+    if (currentPath.join(",") !== reveal.directory.path.join(",")) {
+      setBack([...back.slice(-31), locations]);
+      setForward([]);
+    }
     setLocations([
       { name: "", path: [46] },
       { name: reveal.directory.label, path: reveal.directory.path },
@@ -176,9 +209,8 @@ export function SessionFiles({
     editDialogOpen ||
     directoryDialogOpen ||
     copyDialogOpen;
-  const selectionDisabled =
+  const downloadDisabled =
     activity !== null ||
-    previewOpen ||
     editDialogOpen ||
     directoryDialogOpen ||
     copyDialogOpen ||
@@ -188,6 +220,7 @@ export function SessionFiles({
     selecting ||
     !!queue?.pickerBusy ||
     (queue !== null && queue.outstanding >= queue.capacity);
+  const selectionDisabled = downloadDisabled || previewOpen;
   const dropEnabled =
     active &&
     loadedLocation === previewOwner &&
@@ -297,8 +330,9 @@ export function SessionFiles({
     };
   }, [cancelCurrent, sessionId, transportId, currentPath, reload, queueBlocked, previewOpen, previewOwner, commands]);
 
-  const enqueue = (entry?: RemoteFileEntry) => {
-    if (selectionDisabled || selectionPending.current || !transportId || (entry && entry.kind !== "file")) return;
+  const enqueue = (entry?: RemoteFileEntry, fromPreview = false) => {
+    const blocked = downloadDisabled || (!entry && queueBlocked) || (previewOpen && !fromPreview);
+    if (!transportId || blocked || selectionPending.current || (entry && entry.kind !== "file")) return;
     selectionPending.current = true;
     setSelecting(true);
     setEnqueueIssue(null);
@@ -477,38 +511,83 @@ export function SessionFiles({
       <p className="mx-3 mt-0 mb-2 text-xs wrap-anywhere text-muted-foreground" title={t("session.files.ownerHint")}>
         {t("session.files.owner", { connection: connectionLabel })}
       </p>
-      <nav
-        aria-label={t("session.files.location")}
-        className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-border px-2 pb-2"
-      >
-        {locations.map((item, index) => {
-          const name = index === 0 ? t("session.files.home") : item.name;
-          return index === locations.length - 1 ? (
-            <span
-              key={`${index}-${item.path.join(",")}`}
-              aria-current="location"
-              title={name}
-              className="max-w-40 shrink-0 truncate px-2 text-sm font-medium"
-            >
-              {name}
-            </span>
-          ) : (
-            <Button
-              key={`${index}-${item.path.join(",")}`}
-              variant="ghost"
-              disabled={fileOperationsDisabled}
-              title={name}
-              className="max-w-40 shrink-0 px-2"
-              onClick={() => {
-                setMutationFeedback(null);
-                setLocations((current) => current.slice(0, index + 1));
-              }}
-            >
-              <span className="truncate">{name}</span>
-            </Button>
-          );
-        })}
+      <nav aria-label={t("session.files.location")} className="flex shrink-0 items-center px-2 pb-1">
+        <IconButton
+          label={t("session.files.back")}
+          disabled={fileOperationsDisabled || !back.length}
+          onClick={() => navigate(back.at(-1)!, "back")}
+        >
+          <ArrowLeft aria-hidden="true" className="size-4" />
+        </IconButton>
+        <IconButton
+          label={t("session.files.forward")}
+          disabled={fileOperationsDisabled || !forward.length}
+          onClick={() => navigate(forward.at(-1)!, "forward")}
+        >
+          <ArrowRight aria-hidden="true" className="size-4" />
+        </IconButton>
+        <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+          {locations.map((item, index) => {
+            const name = index === 0 ? t("session.files.home") : item.name;
+            return index === locations.length - 1 ? (
+              <span
+                key={`${index}-${item.path.join(",")}`}
+                aria-current="location"
+                title={name}
+                className="max-w-40 shrink-0 truncate px-2 text-sm font-medium"
+              >
+                {name}
+              </span>
+            ) : (
+              <Button
+                key={`${index}-${item.path.join(",")}`}
+                variant="ghost"
+                disabled={fileOperationsDisabled}
+                title={name}
+                className="max-w-40 shrink-0 px-2"
+                onClick={() => navigate(locations.slice(0, index + 1))}
+              >
+                <span className="truncate">{name}</span>
+              </Button>
+            );
+          })}
+        </div>
+        <IconButton
+          label={t(pinned ? "session.files.unpin" : "session.files.pin")}
+          disabled={
+            fileOperationsDisabled ||
+            (!pinned && (locations.length === 1 || loadedLocation !== previewOwner || bookmarks.length >= 16))
+          }
+          pressed={!!pinned}
+          onClick={() =>
+            setBookmarks(pinned ? bookmarks.filter((trail) => trail !== pinned) : [...bookmarks, locations])
+          }
+        >
+          <Bookmark aria-hidden="true" className={`size-4 ${pinned ? "fill-current" : ""}`} />
+        </IconButton>
+        {bookmarks.length ? (
+          <Select
+            label={t("session.files.bookmarks")}
+            size="icon"
+            disabled={fileOperationsDisabled}
+            value={pinned ? String(bookmarks.indexOf(pinned)) : ""}
+            options={bookmarks.map((trail, i) => ({
+              value: String(i),
+              label:
+                plainRemotePath(trail.at(-1)!.path) ??
+                trail
+                  .slice(1)
+                  .map((item) => item.name)
+                  .join("/"),
+            }))}
+            onValueChange={(index) => {
+              const target = bookmarks[Number(index)];
+              if (index && target && !fileOperationsDisabled) navigate(target);
+            }}
+          />
+        ) : null}
       </nav>
+      {view.toolbar}
       <SessionEditor editor={editor} transportId={transportId} active={active} queueAvailable={!selectionDisabled} />
       {activity ? (
         <div className="flex shrink-0 items-center justify-between gap-2 px-3 py-2 text-xs" role="status">
@@ -554,6 +633,11 @@ export function SessionFiles({
         {loadedLocation === previewOwner && !activity && entries.length === 0 ? (
           <p className="m-0 px-1 py-2 text-xs text-muted-foreground">{t("session.files.empty")}</p>
         ) : null}
+        {loadedLocation === previewOwner && entries.length > 0 && !view.visible.length ? (
+          <p role="status" className="m-0 px-1 py-2 text-xs text-muted-foreground">
+            {t("session.files.noMatch")}
+          </p>
+        ) : null}
         {revealedKey && !entries.some((entry) => entry.path.join(",") === revealedKey) ? (
           <p role="status" className="m-0 px-1 py-2 text-xs text-muted-foreground">
             {t("session.path.missing")}
@@ -561,34 +645,44 @@ export function SessionFiles({
         ) : null}
         <ul className="m-0 list-none p-0">
           {loadedLocation === previewOwner &&
-            entries.map((entry) => (
-              <li
+            view.visible.map((entry) => (
+              <FileRow
                 key={entry.path.join(",")}
-                ref={entry.path.join(",") === revealedKey ? revealedRow : undefined}
-                aria-current={entry.path.join(",") === revealedKey ? "true" : undefined}
-                className={`flex min-w-0 items-center gap-0.5 border-b border-border/50 px-1 py-1.5 last:border-0 ${entry.path.join(",") === revealedKey ? "rounded-md bg-inset" : ""}`}
+                entry={entry}
+                rowRef={entry.path.join(",") === revealedKey ? revealedRow : undefined}
+                revealed={entry.path.join(",") === revealedKey}
+                disabled={fileOperationsDisabled || !active}
+                onInsertPath={onInsertPath}
+                onCopy={async (path) => {
+                  try {
+                    await navigator.clipboard.writeText(path);
+                    setNotice(t("session.files.copiedPath"));
+                  } catch {
+                    setNotice(t("session.clipboardUnavailable"));
+                  }
+                }}
               >
-                {entry.kind === "directory" ? (
-                  <Folder aria-hidden="true" className="mr-1 size-4 shrink-0 text-muted-foreground" />
-                ) : (
-                  <File aria-hidden="true" className="mr-1 size-4 shrink-0 text-muted-foreground" />
-                )}
                 {entry.kind === "directory" ? (
                   <button
                     type="button"
                     disabled={fileOperationsDisabled}
                     title={entry.name}
                     className="min-w-0 flex-1 truncate text-left text-sm text-foreground underline-offset-2 hover:underline focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-50"
-                    onClick={() => {
-                      setMutationFeedback(null);
-                      setLocations((current) => [...current, { name: entry.name, path: entry.path }]);
-                    }}
+                    onClick={() => navigate([...locations, { name: entry.name, path: entry.path }])}
                   >
                     {entry.name}
                   </button>
                 ) : (
-                  <span className="min-w-0 flex-1 truncate text-sm" title={entry.name}>
-                    {entry.name}
+                  <span className="min-w-0 flex-1 text-sm" title={entry.name}>
+                    <span className="block truncate">{entry.name}</span>
+                    {view.showSizes && entry.sizeBytes !== null ? (
+                      <span
+                        className="block truncate text-xs text-muted-foreground tabular-nums"
+                        title={entry.sizeBytes + " B"}
+                      >
+                        {entry.sizeBytes} B
+                      </span>
+                    ) : null}
                   </span>
                 )}
                 {entry.kind === "file" ? (
@@ -661,7 +755,7 @@ export function SessionFiles({
                     </IconButton>
                   </>
                 ) : null}
-              </li>
+              </FileRow>
             ))}
         </ul>
       </div>
@@ -700,6 +794,8 @@ export function SessionFiles({
           connectionLabel={connectionLabel}
           entry={preview.entry}
           comparison={comparison}
+          downloadDisabled={downloadDisabled}
+          onDownload={() => enqueue(preview.entry, true)}
           onClose={() => setPreview((current) => (current?.id === preview.id ? null : current))}
         />
       ) : null}

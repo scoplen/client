@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useProfileCommands } from "./account-profiles";
-import { Button, Confirm, Dialog, IconButton } from "@scoplen/ui";
+import { Button, Confirm, Dialog, IconButton, Checkbox } from "@scoplen/ui";
 import { RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { catalogs, useI18n } from "./i18n";
@@ -227,8 +227,7 @@ export function PersonalInventorySettings({
                 {status.recovery.map((copy) => (
                   <li key={copy.id}>
                     <label className="flex min-w-0 items-start gap-3 text-sm">
-                      <input
-                        type="checkbox"
+                      <Checkbox
                         className="mt-1 shrink-0 accent-primary"
                         checked={recoverySelected.has(copy.id)}
                         disabled={!recoverySelected.has(copy.id) && selectedRecoveryObjects.has(copy.object.id)}
@@ -268,8 +267,7 @@ export function PersonalInventorySettings({
                   {localObjects.map((object) => (
                     <li key={object.id}>
                       <label className="flex min-w-0 items-start gap-3 text-sm">
-                        <input
-                          type="checkbox"
+                        <Checkbox
                           className="mt-1 shrink-0 accent-primary"
                           checked={selected.has(object.id)}
                           disabled={object.excluded}
@@ -334,8 +332,7 @@ export function PersonalInventorySettings({
                   {status.backups.map((object) => (
                     <li key={object.id}>
                       <label className="flex min-w-0 items-start gap-3 text-sm">
-                        <input
-                          type="checkbox"
+                        <Checkbox
                           className="mt-1 shrink-0 accent-primary"
                           checked={backupSelected.has(object.id)}
                           onChange={() => toggle(object.id, "original")}
@@ -420,8 +417,7 @@ export function PersonalInventorySettings({
         ) : null}
         {preview?.token ? (
           <label className="mt-4 flex items-start gap-3 text-sm">
-            <input
-              type="checkbox"
+            <Checkbox
               className="mt-1 shrink-0 accent-primary"
               checked={confirmed}
               onChange={(event) => setConfirmed(event.target.checked)}

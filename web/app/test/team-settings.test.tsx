@@ -8,6 +8,7 @@ import { violations } from "../../ui/test/axe";
 
 const commands = vi.hoisted(() => ({
   pendingTeamCreation: vi.fn(),
+  teamCapabilities: vi.fn(),
   teamsPage: vi.fn(),
   teamSettings: vi.fn(),
   updateTeamName: vi.fn(),
@@ -47,6 +48,10 @@ const unknown: TeamCreationView = { ...pending, phase: "unknown", retryUntil: "1
 beforeEach(() => {
   vi.resetAllMocks();
   commands.pendingTeamCreation.mockResolvedValue({ status: "ok", data: null });
+  commands.teamCapabilities.mockResolvedValue({
+    status: "ok",
+    data: { enabled: true, allowCreation: true },
+  });
   commands.teamsPage.mockResolvedValue({ status: "ok", data: { teams: [team], nextCursor: null } });
   commands.teamSettings.mockResolvedValue({ status: "ok", data: { team, etag: '"captured"' } });
   commands.updateTeamName.mockResolvedValue({
@@ -80,6 +85,18 @@ async function ready() {
     expect((screen.getByRole("button", { name: "Refresh teams" }) as HTMLButtonElement).disabled).toBe(false),
   );
 }
+
+it("does not render Team controls when the deployment disables Organizations", async () => {
+  commands.teamCapabilities.mockResolvedValue({
+    status: "ok",
+    data: { enabled: false, allowCreation: false },
+  });
+  fixture();
+  await waitFor(() => expect(commands.teamCapabilities).toHaveBeenCalledExactlyOnceWith());
+  expect(screen.queryByRole("button", { name: "Refresh teams" })).toBeNull();
+  expect(screen.queryByRole("heading", { name: "Teams" })).toBeNull();
+  expect(commands.pendingTeamCreation).not.toHaveBeenCalled();
+});
 
 it("compares teammate keys before vault admission and confirms only on explicit action", async () => {
   const user = userEvent.setup();

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { Button, Field, Select, TextAreaField } from "@scoplen/ui";
+import { Button, Field, Select, TextAreaField, Checkbox } from "@scoplen/ui";
 import { useId, useRef, useState } from "react";
 import { useI18n } from "./i18n";
 import { TerminalProfileSelect } from "./terminal-profiles";
@@ -119,12 +119,7 @@ export function TeamCheck({
 }) {
   return (
     <label className="flex min-h-10 cursor-pointer items-center gap-2 break-words text-sm [overflow-wrap:anywhere]">
-      <input
-        type="checkbox"
-        checked={checked}
-        disabled={disabled}
-        onChange={(event) => onChange(event.target.checked)}
-      />
+      <Checkbox checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />
       {label}
     </label>
   );

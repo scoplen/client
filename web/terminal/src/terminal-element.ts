@@ -27,7 +27,7 @@ import { installCursorReports } from "./cursor-reports";
 import { installRenderer } from "./renderer";
 import { RecentOutput } from "./recent-output";
 import { OutputBatch } from "./output-batch";
-import { ScrollbackSearch } from "./scrollback-search";
+import { containsWholeWord, ScrollbackSearch, searchArguments } from "./scrollback-search";
 import { DEFAULT_MAX_OUTPUT_BYTES, validateSnapshot } from "./snapshot";
 
 export const TERMINAL_TAG_NAME = "scoplen-terminal";
@@ -645,7 +645,7 @@ export class ScoplenTerminalElement extends HTMLElementBase {
       return false;
     }
     if (this.searchAddon && this.terminal) {
-      return this.searchAddon.findNext(term, options);
+      return this.searchAddon.findNext(...searchArguments(term, options));
     }
     return this.findInText(term, options);
   }
@@ -655,14 +655,16 @@ export class ScoplenTerminalElement extends HTMLElementBase {
       return false;
     }
     if (this.searchAddon && this.terminal) {
-      return this.searchAddon.findPrevious(term, options);
+      return this.searchAddon.findPrevious(...searchArguments(term, options));
     }
     return this.findInText(term, options);
   }
 
   private findInText(term: string, options?: ISearchOptions): boolean {
-    const text = this.outputBytes.text();
-    return options?.caseSensitive === false ? text.toLowerCase().includes(term.toLowerCase()) : text.includes(term);
+    const output = this.outputBytes.text();
+    const text = options?.caseSensitive === false ? output.toLowerCase() : output;
+    const query = options?.caseSensitive === false ? term.toLowerCase() : term;
+    return options?.wholeWord ? containsWholeWord(text, query) : text.includes(query);
   }
 
   clearSearch(): void {

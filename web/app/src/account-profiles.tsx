@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { Button, Dialog, Field, Select } from "@scoplen/ui";
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -11,7 +12,7 @@ import {
   useReducer,
   type ReactNode,
 } from "react";
-import { commands, events, makeCommands, type ProfileSnapshot } from "./ipc/bindings";
+import { commands, events, makeCommands, type PersonalServerError, type ProfileSnapshot } from "./ipc/bindings";
 import { useI18n } from "./i18n";
 import { TerminalProfilesProvider } from "./terminal-profiles";
 
@@ -20,8 +21,16 @@ type ProfileContext = {
   snapshot: ProfileSnapshot;
   commands: typeof commands;
   accept: (snapshot: ProfileSnapshot) => void;
+  organizationCapabilities: OrganizationCapabilitiesState;
+  refreshOrganizationCapabilities: () => void;
 };
 const Context = createContext<ProfileContext | null>(null);
+
+export type OrganizationCapabilitiesState =
+  | { status: "disabled" }
+  | { status: "loading" }
+  | { status: "enabled"; allowCreation: boolean }
+  | { status: "error"; error: PersonalServerError | string };
 
 export function useProfile() {
   return useContext(Context);
@@ -111,12 +120,58 @@ function BoundProfile({
 }) {
   const [binding] = useState(() => bindProfileCommands(snapshot.generation));
   const [offer] = useState(offerLocal);
+  const [organizationCapabilities, setOrganizationCapabilities] = useState<OrganizationCapabilitiesState>(() =>
+    snapshot.selected ? { status: "loading" } : { status: "disabled" },
+  );
+  const refreshOrganizationCapabilities = useCallback(() => {
+    if (snapshot.selected) setOrganizationCapabilities({ status: "loading" });
+  }, [snapshot.selected]);
+  useEffect(() => {
+    if (!snapshot.selected || organizationCapabilities.status !== "loading") return;
+    let active = true;
+    void binding.commands.teamCapabilities().then(
+      (result) => {
+        if (!active) return;
+        if (result.status === "ok") {
+          setOrganizationCapabilities(
+            result.data?.enabled === true
+              ? { status: "enabled", allowCreation: result.data.allowCreation }
+              : { status: "disabled" },
+          );
+        } else if (result.error === "permissionDenied" || result.error === "invalidTeamResponse") {
+          setOrganizationCapabilities({ status: "disabled" });
+        } else {
+          setOrganizationCapabilities({ status: "error", error: result.error });
+        }
+      },
+      () => {
+        if (active) setOrganizationCapabilities({ status: "error", error: "network" });
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [binding.commands, snapshot.selected, organizationCapabilities.status]);
+  useEffect(() => {
+    if (organizationCapabilities.status !== "error") return;
+    const retry = window.setTimeout(refreshOrganizationCapabilities, 30_000);
+    return () => window.clearTimeout(retry);
+  }, [organizationCapabilities.status, refreshOrganizationCapabilities]);
   useLayoutEffect(() => {
     binding.activate();
     return binding.deactivate;
   }, [binding]);
   return (
-    <Context.Provider value={{ snapshot, commands: binding.commands, accept, offerLocal: offer }}>
+    <Context.Provider
+      value={{
+        snapshot,
+        commands: binding.commands,
+        accept,
+        offerLocal: offer,
+        organizationCapabilities,
+        refreshOrganizationCapabilities,
+      }}
+    >
       <TerminalProfilesProvider>{children}</TerminalProfilesProvider>
     </Context.Provider>
   );
@@ -150,7 +205,7 @@ function bindProfileCommands(generation: string) {
   };
 }
 
-function SyncIndicator({ onOpen }: { onOpen: () => void }) {
+function SyncIndicator() {
   const commands = useProfileCommands();
   const { t } = useI18n();
   const [status, setStatus] = useState<"pending" | "paused" | "synced" | "attention" | "offline">("pending");
@@ -190,10 +245,23 @@ function SyncIndicator({ onOpen }: { onOpen: () => void }) {
       void update.then((stop) => stop?.());
     };
   }, [commands]);
+  const tone =
+    status === "attention"
+      ? "bg-attention"
+      : status === "paused" || status === "offline"
+        ? "bg-muted-foreground"
+        : "bg-primary";
+  const label = t(`sync.state.${status}`);
   return (
-    <Button className="hidden lg:inline-flex text-xs" variant="ghost" onClick={onOpen}>
-      {t(`sync.state.${status}`)}
-    </Button>
+    <span
+      className="hidden h-6 items-center gap-1.5 px-1 text-xs text-muted-foreground lg:inline-flex"
+      role="status"
+      aria-label={label}
+      title={label}
+    >
+      <span aria-hidden="true" className={`size-1.5 shrink-0 rounded-full ${tone}`} />
+      <span>{label}</span>
+    </span>
   );
 }
 
@@ -228,7 +296,7 @@ export function ProfileSwitcher({ onSync }: { onSync?: () => void } = {}) {
   };
   return (
     <>
-      {snapshot.selected && onSync ? <SyncIndicator onOpen={onSync} /> : null}
+      {snapshot.selected && onSync ? <SyncIndicator /> : null}
       <Select
         ref={selector}
         label={t("accounts.selector")}

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import { Button, Dialog, Field, IconButton, Select, TextAreaField } from "@scoplen/ui";
-import { Braces, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { Button, Dialog, Field, IconButton, Select, TextAreaField, Checkbox, SearchField } from "@scoplen/ui";
+import { ArrowLeft, Braces, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useProfileCommands } from "./account-profiles";
 import { useI18n } from "./i18n";
@@ -26,6 +26,7 @@ export interface SnippetTarget {
   source?: TeamSshSource | null;
   location?: { tab: number; pane: number };
   canSend: () => boolean;
+  onInputQueued?: (bytes: number) => void;
   rememberCommand?: (command: string) => void;
 }
 
@@ -63,6 +64,7 @@ export function SessionSnippets({
   finalFocus,
   returnInputFocus,
   getTargets,
+  onInputQueued,
   source,
 }: {
   sessionId: string;
@@ -73,11 +75,13 @@ export function SessionSnippets({
   finalFocus?: () => HTMLButtonElement | null;
   returnInputFocus?: () => boolean;
   getTargets?: () => SnippetTarget[];
+  onInputQueued?: (bytes: number) => void;
   source?: TeamSshSource | null;
 }) {
   const commands = useProfileCommands();
   const { t } = useI18n();
   const [items, setItems] = useState<SnippetView[]>([]);
+  const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [issue, setIssue] = useState<SnippetIssue | null>(null);
@@ -129,6 +133,7 @@ export function SessionSnippets({
   useEffect(() => {
     if (sourceOwner.current === sourceKey) return;
     sourceOwner.current = sourceKey;
+    setQuery("");
     library();
     listRevision.current++;
     teamFence.current = null;
@@ -259,10 +264,34 @@ export function SessionSnippets({
       if (!alive.current) return;
       if (result.status === "error") setIssue(result.error);
       else {
+        setQuery("");
         library();
         await reload();
       }
     });
+  };
+  const choose = (snippet: SnippetView) => {
+    setSelected(snippet);
+    setValues(
+      Object.fromEntries(
+        snippet.variables
+          .filter((variable) => variable.kind === "text" || (variable.kind !== "secret" && variable.default !== null))
+          .map((variable) => [variable.name, variable.default ?? ""]),
+      ),
+    );
+    setPrepared(null);
+    const current = { sessionId, transportId, target, canSend, source, onInputQueued };
+    setTargets(
+      (getTargets?.() ?? [current]).filter(
+        (candidate) => candidate.canSend() && (!teamSelected || sameSource(candidate.source, teamLibrary?.source)),
+      ),
+    );
+    setChosen([targetKey(current)]);
+    setReviewed([]);
+    setOutcomes([]);
+    setTargetIssue(null);
+    setIssue(null);
+    setMode("values");
   };
   const prepare = () => {
     if (!selected || selected.readOnly) return;
@@ -301,8 +330,10 @@ export function SessionSnippets({
         return;
       }
       const result = await commands.snippetsPrepare(selected.id, values);
-      if (!alive.current) return;
+      if (!alive.current || revision !== selectionRevision.current) return;
       if (result.status === "error") setIssue(result.error);
+      else if (result.data.snippetId !== selected.id) setIssue({ kind: "invalidId" });
+      else if (/[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]/u.test(result.data.command)) setIssue({ kind: "invalidTemplate" });
       else {
         setPrepared(result.data);
         setReviewed(selectedTargets);
@@ -310,13 +341,24 @@ export function SessionSnippets({
       }
     });
   };
-  const send = () => {
+  const canInsert =
+    !teamSelected &&
+    !teamPrepared &&
+    !source &&
+    reviewed.length === 1 &&
+    !reviewed[0]?.source &&
+    reviewed[0]?.sessionId === sessionId &&
+    reviewed[0].transportId === transportId;
+  const send = (action: "send" | "insert") => {
     if (!prepared || !reviewed.length) return;
+    if (action === "insert" && !canInsert) return;
     if (teamSelected && !teamPrepared) return;
     if (!canSend()) return onClose();
     const revision = selectionRevision.current;
     void run(async () => {
-      const data = Array.from(new TextEncoder().encode(prepared.command + "\r"));
+      const data = Array.from(
+        new TextEncoder().encode(action === "insert" ? prepared.command : prepared.command + "\r"),
+      );
       setPrepared(null);
       setTeamPrepared(null);
       setValues({});
@@ -342,10 +384,16 @@ export function SessionSnippets({
               .sessionInput(candidate.sessionId, candidate.transportId, data)
               .catch(() => ({ status: "error" as const }));
             outcome = result.status === "ok" ? "sent" : "unknown";
+            if (outcome === "sent" && candidate.canSend()) candidate.onInputQueued?.(data.length);
           }
         }
         if (!alive.current || revision !== selectionRevision.current) return;
         if (!canSend()) return onClose();
+        if (action === "insert" && outcome === "sent") {
+          returningToTerminal.current = true;
+          onClose();
+          return;
+        }
         setOutcomes((current) => current.map((value, position) => (position === index ? outcome : value)));
       }
     });
@@ -370,6 +418,14 @@ export function SessionSnippets({
   const error = issue ? issueText(issue) : null;
   const location = (candidate: SnippetTarget) =>
     candidate.location ? t("snippets.location", candidate.location) : t("snippets.current");
+  const terms = query.trim().normalize("NFKC").toLowerCase().split(/\s+/).filter(Boolean);
+  const matches =
+    mode === "library" && terms.length
+      ? items.filter((snippet) => {
+          const metadata = [snippet.name, snippet.folder, ...snippet.tags].join(" ").normalize("NFKC").toLowerCase();
+          return terms.every((term) => metadata.includes(term));
+        })
+      : items;
 
   return (
     <Dialog
@@ -408,6 +464,10 @@ export function SessionSnippets({
             >
               <RefreshCw aria-hidden="true" className="size-4" />
             </IconButton>
+          ) : mode === "preview" ? (
+            <IconButton className="mr-auto self-center" label={t("snippets.back")} disabled={busy} onClick={library}>
+              <ArrowLeft aria-hidden="true" className="size-4" />
+            </IconButton>
           ) : (
             <Button variant="ghost" disabled={busy} onClick={library}>
               {t("snippets.back")}
@@ -430,19 +490,12 @@ export function SessionSnippets({
           ) : null}
           {mode === "preview" ? (
             <>
-              <Button
-                variant="ghost"
-                disabled={busy}
-                onClick={() => {
-                  setPrepared(null);
-                  setTeamPrepared(null);
-                  setReviewed([]);
-                  setMode("values");
-                }}
-              >
-                {t("snippets.changeReview")}
-              </Button>
-              <Button variant="primary" busy={busy} onClick={send}>
+              {canInsert ? (
+                <Button className="px-2.5!" disabled={busy} onClick={() => send("insert")}>
+                  {t("snippets.insert")}
+                </Button>
+              ) : null}
+              <Button variant="primary" className="px-2.5!" busy={busy} onClick={() => send("send")}>
                 {t(reviewed.length === 1 ? "snippets.send" : "snippets.sendSelected")}
               </Button>
             </>
@@ -477,6 +530,7 @@ export function SessionSnippets({
             disabled={busy}
             onValueChange={(next) => {
               library();
+              setQuery("");
               listRevision.current++;
               teamFence.current = null;
               setTeamLibrary(null);
@@ -541,57 +595,61 @@ export function SessionSnippets({
               </p>
             ) : null
           ) : null}
+          {items.length > 0 ? (
+            <div
+              onKeyDown={(event) => {
+                if (
+                  event.key === "Enter" &&
+                  !event.nativeEvent.isComposing &&
+                  event.target instanceof HTMLInputElement &&
+                  !busy &&
+                  !loading &&
+                  terms.length &&
+                  matches.length === 1
+                ) {
+                  event.preventDefault();
+                  choose(matches[0]!);
+                }
+              }}
+            >
+              <SearchField
+                label={t("snippets.search")}
+                placeholder={t("snippets.searchHint")}
+                clearLabel={t("hosts.search.clear")}
+                value={query}
+                onChange={setQuery}
+              />
+              {!matches.length ? (
+                <p role="status" className="mt-4 text-sm text-muted-foreground">
+                  {t("snippets.noMatch")}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
           <ul aria-label={t("snippets.list")} className="m-0 list-none divide-y divide-border p-0">
-            {items.map((snippet) => (
-              <li key={snippet.id} className="py-4">
-                <p className="m-0 text-sm font-medium wrap-anywhere">{snippet.name}</p>
-                {snippet.folder ? (
-                  <p className="mt-1 text-xs wrap-anywhere text-muted-foreground">
-                    {t("snippets.folderValue", { folder: snippet.folder })}
-                  </p>
-                ) : null}
-                {snippet.tags.length ? (
-                  <p className="mt-1 text-xs wrap-anywhere text-muted-foreground">
-                    {t("snippets.tagsValue", { tags: snippet.tags.join(", ") })}
-                  </p>
-                ) : null}
-                {snippet.readOnly ? (
-                  <p className="mt-2 text-sm text-muted-foreground">{t("snippets.readOnly")}</p>
-                ) : null}
-                {snippet.issue ? (
-                  <p className="mt-2 text-sm wrap-anywhere text-attention">{issueText(snippet.issue)}</p>
-                ) : null}
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <Button
-                    disabled={busy}
-                    onClick={() => {
-                      setSelected(snippet);
-                      setValues(
-                        Object.fromEntries(
-                          snippet.variables
-                            .filter(
-                              (variable) =>
-                                variable.kind === "text" || (variable.kind !== "secret" && variable.default !== null),
-                            )
-                            .map((variable) => [variable.name, variable.default ?? ""]),
-                        ),
-                      );
-                      setPrepared(null);
-                      const current = { sessionId, transportId, target, canSend, source };
-                      setTargets(
-                        (getTargets?.() ?? [current]).filter(
-                          (candidate) =>
-                            candidate.canSend() && (!teamSelected || sameSource(candidate.source, teamLibrary?.source)),
-                        ),
-                      );
-                      setChosen([targetKey(current)]);
-                      setReviewed([]);
-                      setOutcomes([]);
-                      setTargetIssue(null);
-                      setIssue(null);
-                      setMode("values");
-                    }}
-                  >
+            {matches.map((snippet) => (
+              <li key={snippet.id} className="flex flex-wrap items-center gap-2 py-3">
+                <div className="min-w-0 flex-[1_1_10rem]">
+                  <p className="m-0 text-sm font-medium wrap-anywhere">{snippet.name}</p>
+                  {snippet.folder ? (
+                    <p className="mt-1 text-xs wrap-anywhere text-muted-foreground">
+                      {t("snippets.folderValue", { folder: snippet.folder })}
+                    </p>
+                  ) : null}
+                  {snippet.tags.length ? (
+                    <p className="mt-1 text-xs wrap-anywhere text-muted-foreground">
+                      {t("snippets.tagsValue", { tags: snippet.tags.join(", ") })}
+                    </p>
+                  ) : null}
+                  {snippet.readOnly ? (
+                    <p className="mt-2 text-sm text-muted-foreground">{t("snippets.readOnly")}</p>
+                  ) : null}
+                  {snippet.issue ? (
+                    <p className="mt-2 text-sm wrap-anywhere text-attention">{issueText(snippet.issue)}</p>
+                  ) : null}
+                </div>
+                <div className="ml-auto flex flex-wrap items-center gap-1">
+                  <Button className="px-2.5!" disabled={busy} onClick={() => choose(snippet)}>
                     {t(snippet.readOnly || snippet.issue ? "snippets.inspect" : "snippets.use")}
                   </Button>
                   {!teamSelected && !snippet.readOnly ? (
@@ -701,8 +759,7 @@ export function SessionSnippets({
                   />
                 ) : null}
                 <label className="flex items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     checked={variable.default !== null}
                     onChange={(event) => updateVariable(variable.key, { default: event.target.checked ? "" : null })}
                   />
@@ -770,8 +827,7 @@ export function SessionSnippets({
                   const checked = chosen.includes(key);
                   return (
                     <label key={`${key}/${index}`} className="flex items-start gap-2 text-sm">
-                      <input
-                        type="checkbox"
+                      <Checkbox
                         checked={checked}
                         disabled={!checked && !candidate.canSend()}
                         onChange={(event) => {
@@ -841,14 +897,30 @@ export function SessionSnippets({
       ) : null}
       {mode === "preview" && prepared ? (
         <div className="flex flex-col gap-4">
-          <p className="m-0 text-sm text-muted-foreground">{t("snippets.promptWarning")}</p>
-          <pre
-            aria-label={t("snippets.command")}
-            className="m-0 max-h-64 overflow-auto rounded-md bg-inset p-3 font-mono text-xs whitespace-pre-wrap wrap-anywhere select-text"
-          >
-            {prepared.command}
-          </pre>
-          <p className="m-0 text-sm text-muted-foreground">{t("snippets.enterWarning")}</p>
+          {!canInsert ? <p className="m-0 text-sm text-muted-foreground">{t("snippets.promptWarning")}</p> : null}
+          <div className="flex items-start gap-1 rounded-md bg-inset p-1">
+            <pre
+              aria-label={t("snippets.command")}
+              className="m-0 max-h-64 min-w-0 flex-1 overflow-auto p-2 font-mono text-xs whitespace-pre-wrap wrap-anywhere select-text"
+            >
+              {prepared.command}
+            </pre>
+            <IconButton
+              label={t("snippets.changeReview")}
+              disabled={busy}
+              onClick={() => {
+                setPrepared(null);
+                setTeamPrepared(null);
+                setReviewed([]);
+                setMode("values");
+              }}
+            >
+              <Pencil aria-hidden="true" className="size-4" />
+            </IconButton>
+          </div>
+          <p className="m-0 text-sm text-muted-foreground">
+            {t(canInsert ? "snippets.insertHint" : "snippets.enterWarning")}
+          </p>
           <ol aria-label={t("snippets.confirmedTargets")} className="m-0 list-decimal space-y-2 pl-5 text-sm">
             {reviewed.map((candidate) => (
               <li key={targetKey(candidate)} className="wrap-anywhere">

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { Button, Dialog } from "@scoplen/ui";
+import { Button, Dialog, Checkbox } from "@scoplen/ui";
 import { useCallback, useEffect, useState } from "react";
 import { useProfile, useProfileCommands } from "./account-profiles";
 import { useI18n } from "./i18n";
@@ -167,8 +167,8 @@ export function LocalSync({ automatic = false }: { automatic?: boolean }) {
               {review.origin}
               <span className="block font-mono text-xs text-muted-foreground">{review.accountId}</span>
             </p>
-            <p className="text-muted-foreground">{t("sync.kept")}</p>
-            <p>
+            <p className="text-xs text-muted-foreground">{t("sync.kept")}</p>
+            <p className="text-sm font-medium">
               {t("sync.counts", {
                 hostCount: selected.filter((row) => row.category === "host").length,
                 groups: selected.filter((row) => row.category === "group").length,
@@ -181,12 +181,10 @@ export function LocalSync({ automatic = false }: { automatic?: boolean }) {
               <summary className="cursor-pointer font-medium">
                 {t("sync.items", { count: review.items.length })}
               </summary>
-              <p className="my-2 text-muted-foreground">{t("sync.dependencies")}</p>
               <div className="grid max-h-56 gap-2 overflow-y-auto">
                 {review.items.map((row) => (
                   <label key={row.id} className="flex items-start gap-2 py-1">
-                    <input
-                      type="checkbox"
+                    <Checkbox
                       className="mt-1"
                       disabled={busy || !!row.issue}
                       checked={checked.has(row.id)}
@@ -214,8 +212,14 @@ export function LocalSync({ automatic = false }: { automatic?: boolean }) {
                 ))}
               </div>
             </details>
-            {review.items.some((row) => row.issue || row.trust) ? (
-              <p className="text-muted-foreground">{t("sync.exclusions")}</p>
+            {review.items.some((row) => row.issue || row.trust || row.requires.length) ? (
+              <details className="text-xs text-muted-foreground">
+                <summary className="cursor-pointer font-medium text-foreground">{t("sync.rules")}</summary>
+                <div className="mt-2 grid gap-1.5">
+                  <p>{t("sync.dependencies")}</p>
+                  <p>{t("sync.exclusions")}</p>
+                </div>
+              </details>
             ) : null}
             {blocked ? (
               <p role="alert" className="text-attention">
@@ -224,9 +228,8 @@ export function LocalSync({ automatic = false }: { automatic?: boolean }) {
             ) : null}
             {secrets > 0 ? (
               <label className="flex items-start gap-2">
-                <input
+                <Checkbox
                   disabled={busy}
-                  type="checkbox"
                   className="mt-1"
                   checked={consent}
                   onChange={(e) => setConsent(e.currentTarget.checked)}

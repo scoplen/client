@@ -1,6 +1,30 @@
 // SPDX-License-Identifier: Apache-2.0
-import { SearchAddon } from "@xterm/addon-search";
+import { SearchAddon, type ISearchOptions } from "@xterm/addon-search";
 import type { IBuffer, IBufferLine, Terminal } from "@xterm/xterm";
+
+// SearchAddon 0.16 stops searching a row after the first partial word, even
+// when a later occurrence is a complete word. Use only fixed boundaries
+// and fully escaped literal text. Underscores remain part of identifiers.
+const separators = "\\s!-/:-@\\[-\\^\\x60{-~";
+function escapedLiteral(term: string): string {
+  return term.replace(/[.*+?^$(){}|[\]\\]/g, "\\$&");
+}
+
+export function searchArguments(term: string, options?: ISearchOptions): [string, ISearchOptions?] {
+  if (!options?.wholeWord || options.regex) return [term, options];
+  const pattern = "(?<![^" + separators + "])" + escapedLiteral(term) + "(?![^" + separators + "])";
+  try {
+    // Earlier WebKit releases lack lookbehind. Retain native search there.
+    new RegExp(pattern);
+  } catch {
+    return [term, options];
+  }
+  return [pattern, { ...options, regex: true, wholeWord: false }];
+}
+
+export function containsWholeWord(text: string, term: string) {
+  return new RegExp("(?:^|[" + separators + "])" + escapedLiteral(term) + "(?:$|[" + separators + "])").test(text);
+}
 
 /** Treat the first retained row as the start of the searchable text. */
 export class ScrollbackSearch extends SearchAddon {

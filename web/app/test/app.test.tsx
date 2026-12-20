@@ -243,7 +243,7 @@ describe("settings", () => {
   });
 
   it("offers OpenSSH import on an empty Hosts screen and keeps export in Data settings", async () => {
-    core({ state: "open", protection: "keystore" });
+    const calls = core({ state: "open", protection: "keystore" });
     render(<App />);
     await screen.findByRole("heading", { name: "Connect to your first host" });
     expect(screen.getByRole("button", { name: "Import OpenSSH config" })).toBeTruthy();
@@ -255,10 +255,40 @@ describe("settings", () => {
     expect(screen.getByRole("heading", { name: "Import and export" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Import OpenSSH config" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Export OpenSSH" })).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "Import team inventory" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Import team inventory" })).toBeNull();
+    expect(
+      calls.some(({ cmd }) => ["team_capabilities", "teams_page", "retained_team_inventory_imports"].includes(cmd)),
+    ).toBe(false);
     await userEvent.click(screen.getByRole("tab", { name: "Appearance" }));
     expect(screen.queryByRole("button", { name: "Import OpenSSH config" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "Import team inventory" })).toBeNull();
+  });
+
+  it.each([false, true])("shows team imports only for a deployment with Teams enabled (%s)", async (enabled) => {
+    const account = { id: "profile-1", accountId: "account-1", origin: "https://sync.example.test", ready: true };
+    let finish!: (result: unknown) => void;
+    const pending = new Promise((resolve) => {
+      finish = resolve;
+    });
+    const calls = core({ state: "open", protection: "keystore" }, (cmd) => {
+      if (cmd === "account_profiles_snapshot")
+        return { generation: "1", selected: account.id, accounts: [account], retainedProfile: false };
+      if (cmd === "team_capabilities") return pending;
+      if (cmd === "personal_sync_background_status") return "inactive";
+    });
+    render(<App />);
+    await userEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    await userEvent.click(screen.getByRole("tab", { name: "Data" }));
+    const imports = () => screen.queryByRole("heading", { name: "Import team inventory" });
+    expect(imports()).toBeNull();
+    expect(calls.filter(({ cmd }) => cmd === "team_capabilities")).toHaveLength(1);
+    await act(() => finish({ enabled, allowCreation: false }));
+    if (enabled) expect(imports()).toBeTruthy();
+    else expect(imports()).toBeNull();
+    for (const command of ["teams_page", "retained_team_inventory_imports"])
+      expect(calls.filter(({ cmd }) => cmd === command)).toHaveLength(enabled ? 1 : 0);
+    await userEvent.click(screen.getByRole("tab", { name: "Appearance" }));
+    expect(imports()).toBeNull();
   });
 
   it("sets and removes the local passphrase", async () => {

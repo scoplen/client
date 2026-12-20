@@ -15,7 +15,13 @@ import { TeamSettings } from "./team-settings";
 export function PersonalSettings({
   onConnect,
   setupRequest = 0,
-}: { onConnect?: (target: SessionTarget) => void; setupRequest?: number } = {}) {
+  teamEnabled,
+}: {
+  onConnect?: (target: SessionTarget) => void;
+  setupRequest?: number;
+  /** Deployment capability discovered by the native account boundary. */
+  teamEnabled?: boolean;
+} = {}) {
   const commands = useProfileCommands();
   const { t } = useI18n();
   const [status, setStatus] = useState<PersonalServerStatus | null>(null);
@@ -156,7 +162,15 @@ export function PersonalSettings({
                   : "settings.personal.authenticationRequiredBody",
             )}
           </p>
-          <Button className="mt-4" disabled={busy} onClick={() => void authenticate()}>
+          <p id="personal-authentication-hint" className="mt-4 max-w-prose text-sm text-muted-foreground">
+            {t("settings.personal.authenticationHint")}
+          </p>
+          <Button
+            className="mt-3"
+            disabled={busy}
+            aria-describedby="personal-authentication-hint"
+            onClick={() => void authenticate()}
+          >
             {t(
               busy
                 ? "settings.personal.working"
@@ -169,7 +183,7 @@ export function PersonalSettings({
             <>
               <PersonalAccountSettings authenticated={authenticated} disabled={busy} onBusyChange={childBusy} />
               <PasswordChangeSettings disabled={busy} onBusyChange={childBusy} />
-              {authenticated ? (
+              {authenticated && teamEnabled !== false ? (
                 <TeamSettings authenticated disabled={busy} onBusyChange={childBusy} onConnect={onConnect} />
               ) : null}
               <PersonalSyncSettings authenticated={authenticated} disabled={busy} onBusyChange={childBusy} />

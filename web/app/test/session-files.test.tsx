@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { ContextMenuProvider } from "@scoplen/ui";
 import userEvent from "@testing-library/user-event";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { StrictMode, type ComponentProps } from "react";
@@ -228,8 +229,12 @@ it("previews only an explicit ordinary file and renders markup as literal text",
   const content = await screen.findByLabelText("Remote file text");
   expect(content.textContent).toBe(literal);
   expect(content.querySelector("img, a, script, iframe")).toBeNull();
-  expect(screen.getByText(/Read-only text from fixture@example/)).toBeTruthy();
-  expect(fileCommands.download).not.toHaveBeenCalled();
+  expect(screen.getByText("fixture@example")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Download raw.bin" }));
+  await waitFor(() =>
+    expect(fileCommands.download).toHaveBeenCalledExactlyOnceWith("session-1", "transport-1", file.path, "en"),
+  );
+  expect(screen.queryByRole("dialog")).toBeNull();
   expect(fileCommands.upload).not.toHaveBeenCalled();
   expect(fileCommands.create).not.toHaveBeenCalled();
 });
@@ -259,7 +264,9 @@ it.each([
   render(view());
   await userEvent.click(await screen.findByRole("button", { name: "Preview raw.bin" }));
   expect((await screen.findByRole("alert")).textContent).toContain(message);
-  expect(screen.getByText(/Close this preview to download/)).toBeTruthy();
+  const download = within(screen.getByRole("dialog")).queryByRole("button", { name: "Download raw.bin" });
+  expect(!!download).toBe(issue === "tooLarge" || issue === "notText");
+  expect(fileCommands.download).not.toHaveBeenCalled();
   expect(fileCommands.preview).toHaveBeenCalledTimes(1);
   await userEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(await screen.findByLabelText("Remote file text")).toBeTruthy();
@@ -415,6 +422,18 @@ it("blocks preview behind runnable queue work but allows it with only paused or 
   );
   await userEvent.click(screen.getByRole("button", { name: "Preview raw.bin" }));
   expect(await screen.findByLabelText("Remote file text")).toBeTruthy();
+  const download = screen.getByRole("button", { name: "Download raw.bin" });
+  expect(download).toHaveProperty("disabled", true);
+  await userEvent.click(download);
+  expect(fileCommands.download).not.toHaveBeenCalled();
+  expect(screen.getByLabelText("Remote file text")).toBeTruthy();
+  rendered.rerender(view("transport-1", vi.fn(), vi.fn(), "en", queue({ pickerBusy: true })));
+  expect(download).toHaveProperty("disabled", true);
+  rendered.rerender(view());
+  expect(download).toHaveProperty("disabled", false);
+  await userEvent.click(download);
+  expect(fileCommands.download).toHaveBeenCalledExactlyOnceWith("session-1", "transport-1", file.path, "en");
+  expect(fileCommands.preview).toHaveBeenCalledTimes(1);
 });
 
 it("adds native-selected uploads to the queue with the current raw directory", async () => {
@@ -513,6 +532,120 @@ it("opens one directory request in StrictMode and reports an empty directory", a
   await waitFor(() => expect(screen.getByText("This directory is empty.")).toBeTruthy());
   expect(fileCommands.list).toHaveBeenCalledTimes(1);
   expect(fileCommands.list.mock.calls[0]).toMatchObject(["session-1", "transport-1", expect.any(String), [46]]);
+});
+
+function namedFile(name: string, sizeBytes: string | null = "4"): Entry {
+  return { ...file, name, path: Array.from(new TextEncoder().encode("./" + name)), sizeBytes };
+}
+
+it("filters the current listing and sorts full-width byte sizes without requesting another directory", async () => {
+  const user = userEvent.setup();
+  const entries = [
+    directory,
+    namedFile("run-2.TXT", "9007199254740992"),
+    namedFile("run-10.log", "9007199254740993"),
+    namedFile(".env"),
+    other,
+  ];
+  fileCommands.list.mockResolvedValueOnce({ status: "ok", data: { entries } });
+  render(view());
+  const rows = () =>
+    within(screen.getByRole("region", { name: "Remote directory files" }))
+      .getAllByRole("listitem")
+      .map((row) => row.textContent);
+  await screen.findByText(".env");
+  await user.click(screen.getByRole("button", { name: "Show hidden files" }));
+  expect(screen.queryByText(".env")).toBeNull();
+  const filter = screen.getByRole("searchbox", { name: "Filter files" });
+  await user.type(filter, "RUN");
+  expect(rows()).toEqual(["run-2.TXT", "run-10.log"]);
+  await user.click(screen.getByRole("combobox", { name: "Sort files by" }));
+  await user.click(await screen.findByRole("option", { name: "Size" }));
+  expect(rows()[0]).toContain("run-10.log");
+  await user.click(screen.getByRole("button", { name: "Sort ascending" }));
+  expect(rows()[0]).toContain("run-2.TXT");
+  await user.click(screen.getByRole("combobox", { name: "Sort files by" }));
+  await user.click(await screen.findByRole("option", { name: "Type" }));
+  expect(rows()[0]).toContain("run-10.log");
+  await user.type(filter, "?");
+  expect(screen.getByText("No matching files.")).toBeTruthy();
+  await user.keyboard("{Escape}");
+  expect(rows()[0]).toContain("logs");
+  expect(fileCommands.list).toHaveBeenCalledTimes(1);
+});
+
+it("filters and sorts by the complete basename even when the display label was shortened", async () => {
+  const user = userEvent.setup();
+  const prefix = "a".repeat(128);
+  const long = { ...namedFile(prefix + "-backup.zip"), name: prefix + "…" };
+  const entries = [long, namedFile("release.pdf"), file];
+  fileCommands.list.mockResolvedValueOnce({ status: "ok", data: { entries } });
+  render(view());
+  await screen.findByText(long.name);
+  await user.click(screen.getByRole("combobox", { name: "Sort files by" }));
+  await user.click(await screen.findByRole("option", { name: "Type" }));
+  const rows = within(screen.getByRole("region", { name: "Remote directory files" })).getAllByRole("listitem");
+  expect(rows.map((row) => row.textContent)).toEqual([file.name, "release.pdf", long.name]);
+  await user.type(screen.getByRole("searchbox", { name: "Filter files" }), "BACKUP.ZIP");
+  expect(screen.getByText(long.name)).toBeTruthy();
+  expect(screen.queryByText(file.name)).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Download " + long.name }));
+  expect(fileCommands.download).toHaveBeenCalledExactlyOnceWith("session-1", "transport-1", long.path, "en");
+  expect(fileCommands.list).toHaveBeenCalledTimes(1);
+});
+
+it("revisits opaque paths, clears the forward branch and drops pins on reconnect", async () => {
+  const user = userEvent.setup();
+  const opaque = { ...directory, name: "bad-byte", path: [46, 47, 255] };
+  fileCommands.list.mockImplementation((_session, _transport, _operation, path: number[]) => ({
+    status: "ok",
+    data: { entries: path.length === 1 ? [opaque, directory] : [file] },
+  }));
+  const rendered = render(view());
+  const click = async (name: string) => user.click(await screen.findByRole("button", { name }));
+  await click("bad-byte");
+  await screen.findByText("raw.bin");
+  await click("Pin folder in Files");
+  await click("Back");
+  await screen.findByText("logs");
+  await click("Forward");
+  await screen.findByText("raw.bin");
+  expect(fileCommands.list.mock.calls.at(-1)?.[3]).toEqual(opaque.path);
+  await click("Back");
+  await click("logs");
+  await screen.findByText("raw.bin");
+  expect(screen.getByRole("button", { name: "Forward" })).toHaveProperty("disabled", true);
+  await user.click(screen.getByRole("combobox", { name: "Pinned folders" }));
+  await user.click(await screen.findByRole("option", { name: "bad-byte" }));
+  await waitFor(() => expect(fileCommands.list.mock.calls.at(-1)?.[3]).toEqual(opaque.path));
+  rendered.rerender(view("replacement"));
+  await screen.findByText("logs");
+  expect(screen.queryByRole("combobox", { name: "Pinned folders" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Back" })).toHaveProperty("disabled", true);
+  expect(fileCommands.list.mock.calls.at(-1)?.[3]).toEqual([46]);
+});
+
+it("copies or proposes only exact printable UTF-8 SFTP paths after explicit selection", async () => {
+  const user = userEvent.setup();
+  const onInsertPath = vi.fn();
+  const ordinary = namedFile("测试 '$(date).txt");
+  const entries = [file, ordinary, namedFile("line\nbreak"), namedFile("escape\x1b"), namedFile("hidden\u202evalue")];
+  fileCommands.list.mockResolvedValueOnce({ status: "ok", data: { entries } });
+  render(
+    <ContextMenuProvider editLabels={{ cut: "Cut", copy: "Copy", paste: "Paste", selectAll: "Select all" }}>
+      {view("transport-1", vi.fn(), vi.fn(), "en", queue(), true, { onInsertPath })}
+    </ContextMenuProvider>,
+  );
+  const actions = await screen.findAllByRole("button", { name: /^Path actions for/ });
+  expect(actions).toHaveLength(1);
+  await user.click(actions[0]!);
+  await user.click(await screen.findByRole("menuitem", { name: "Copy SFTP path" }));
+  expect(await navigator.clipboard.readText()).toBe("./" + ordinary.name);
+  expect(onInsertPath).not.toHaveBeenCalled();
+  await user.click(actions[0]!);
+  await user.click(await screen.findByRole("menuitem", { name: "Insert path from $HOME" }));
+  expect(onInsertPath).toHaveBeenCalledExactlyOnceWith("./" + ordinary.name);
+  expect(fileCommands.list).toHaveBeenCalledTimes(1);
 });
 
 it("navigates with raw path bytes and downloads only regular files", async () => {

@@ -41,6 +41,7 @@ export function SettingsView({
   onSectionChange,
   setupRequest = 0,
   onConnect,
+  teamEnabled = false,
 }: {
   status: Status & { state: "open" };
   onStatus: (status: Status) => void;
@@ -48,6 +49,8 @@ export function SettingsView({
   onSectionChange?: (section: SettingsSection) => void;
   setupRequest?: number;
   onConnect?: (target: SessionTarget) => void;
+  /** Deployment capability discovered by the native account boundary. */
+  teamEnabled?: boolean;
 }) {
   const { t } = useI18n();
   const [selection, setSelection] = useState({ section: initial, setupRequest });
@@ -120,11 +123,13 @@ export function SettingsView({
             <>
               <PassphraseSettings status={status} onStatus={onStatus} />
               <InventoryTransferSettings />
-              <TeamInventoryImportSettings onConnect={onConnect} />
+              {teamEnabled ? <TeamInventoryImportSettings onConnect={onConnect} /> : null}
             </>
           ) : null}
           {section === "updates" ? <UpdateSettings /> : null}
-          {section === "personal" ? <PersonalSettings onConnect={onConnect} setupRequest={setupRequest} /> : null}
+          {section === "personal" ? (
+            <PersonalSettings onConnect={onConnect} setupRequest={setupRequest} teamEnabled={teamEnabled} />
+          ) : null}
         </div>
       </div>
     </main>

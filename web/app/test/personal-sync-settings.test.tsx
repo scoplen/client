@@ -103,7 +103,7 @@ it("registers the listener before reading state and keeps a newer event over a d
     }),
   );
   await act(async () => snapshot("polling"));
-  expect((await screen.findByRole("alert")).textContent).toContain("Authenticate this device");
+  expect((await screen.findByRole("alert")).textContent).toContain("Verify device access");
   rendered.unmount();
   expect(stop).toHaveBeenCalledOnce();
 });
@@ -114,7 +114,7 @@ it("keeps saved keys visible offline while requiring authentication before serve
   expect(await screen.findByText(/本机同步密钥已验证/)).toBeTruthy();
   const connect = screen.getByRole("button", { name: "验证同步密钥" }) as HTMLButtonElement;
   expect(connect.disabled).toBe(true);
-  expect(screen.getByText("请先在上方认证此设备，再连接服务器。")).toBeTruthy();
+  expect(screen.getByText("请先在上方验证设备访问权限，再连接服务器。")).toBeTruthy();
   await userEvent.click(connect);
   expect(f.calls).toEqual(["personal_sync_key_status", "personal_inventory_status"]);
 });

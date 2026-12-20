@@ -93,7 +93,7 @@ export function PersonalAccountSettings({
       ) : null}
       {snapshot ? (
         <>
-          <dl className="mt-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
+          <dl className="mt-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm sm:grid-cols-[8rem_minmax(0,1fr)] sm:items-baseline">
             <dt className="text-muted-foreground">{t("settings.personal.account.id")}</dt>
             <dd className="m-0 break-all select-text">{snapshot.accountId}</dd>
             <dt className="text-muted-foreground">{t("settings.personal.account.email")}</dt>

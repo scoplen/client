@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-import { Button, HostEgg, IconButton, Mark, Select, useContextMenu, type MarkMood } from "@scoplen/ui";
-import { Bell, PanelsTopLeft, Search, Settings, X } from "lucide-react";
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Button, Dialog, Field, HostEgg, IconButton, Mark, Select, useContextMenu, type MarkMood } from "@scoplen/ui";
+import { Bell, PanelsTopLeft, Pin, Search, Settings, X } from "lucide-react";
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useI18n } from "./i18n";
 import type { Platform } from "./ipc/bindings";
 import type { SessionState } from "./session";
@@ -13,6 +13,9 @@ export interface FrameTab {
   /** For a session tab: what the connection is doing, shown on the host's egg. */
   state?: SessionState;
   ringing?: boolean;
+  pinned?: boolean;
+  unread?: boolean;
+  alias?: string;
   /** For a session tab: the login, so the tab's egg matches the host's. */
   seed?: string;
 }
@@ -58,6 +61,8 @@ export function Frame({
   settingsActive,
   onCloseTabs,
   onDuplicate,
+  onPin,
+  onRename,
   onWorkspaces,
   workspacesBusy = false,
   onFind,
@@ -74,6 +79,8 @@ export function Frame({
   onCloseTabs?: (ids: string[]) => void;
   /** Opens another session to the same login as this tab. */
   onDuplicate?: (id: string) => void;
+  onPin?: (id: string, pinned: boolean) => void;
+  onRename?: (id: string, alias: string | undefined) => void;
   /** Manage saved tabs without changing the currently selected terminal. */
   onWorkspaces?: () => void;
   workspacesBusy?: boolean;
@@ -82,13 +89,20 @@ export function Frame({
 }) {
   const { t } = useI18n();
   const menu = useContextMenu();
-  const sessionIds = tabs.slice(1).map((tab) => tab.id);
+  const [rename, setRename] = useState<{ id: string; draft: string } | null>(null);
+  const renameTab = tabs.find((tab) => tab.id === rename?.id);
+  const renameForm = useId();
+  const applyName = (name?: string) => {
+    if (renameTab) onRename?.(renameTab.id, name);
+    setRename(null);
+  };
+  const activeIndex = tabs.findIndex((tab) => tab.id === active);
   const activeTab = useRef<HTMLDivElement>(null);
   const space = useRef<HTMLDivElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const [overflow, setOverflow] = useState(false);
-  const activeLabel = tabs.find((tab) => tab.id === active)?.label;
+  const activeLabel = tabs[activeIndex]?.alias ?? tabs[activeIndex]?.label;
   useLayoutEffect(() => {
     if (!space.current || !list.current || !viewport.current || typeof ResizeObserver === "undefined") return;
     const available = space.current;
@@ -107,7 +121,7 @@ export function Frame({
   }, []);
   useLayoutEffect(() => {
     reveal(activeTab.current);
-  }, [active, activeLabel, settingsActive]);
+  }, [active, activeLabel, activeIndex, settingsActive]);
   const controls = `${platform === "macos" ? "pl-[5.75rem]" : "pl-2"} ${platform === "windows" ? "pr-[8.625rem]" : "pr-2"}`;
   return (
     <div className="isolate flex h-screen flex-col bg-background text-foreground">
@@ -141,7 +155,9 @@ export function Frame({
               {tabs.map((tab, index) => {
                 const selected = tab.id === active && !settingsActive;
                 const face = tab.state ? faces[tab.state] : null;
-                const closable = index > 0 && onCloseTabs;
+                const closable = index > 0 && !!onCloseTabs;
+                const nickname = tab.alias ?? tab.label;
+                const editName = () => setRename({ id: tab.id, draft: nickname });
                 return (
                   <div
                     key={tab.id}
@@ -154,20 +170,36 @@ export function Frame({
                       index > 0 ? "scoplen-tab-in" : "",
                     ].join(" ")}
                     onAuxClick={(event) => {
-                      if (closable && event.button === 1) onCloseTabs([tab.id]);
+                      if (closable && !tab.pinned && event.button === 1) onCloseTabs([tab.id]);
                     }}
                     onContextMenu={(event) => {
                       if (!closable) return menu(event, []);
-                      const right = sessionIds.slice(sessionIds.indexOf(tab.id) + 1);
+                      const others = tabs
+                        .slice(1)
+                        .filter((item) => !item.pinned && item.id !== tab.id)
+                        .map((item) => item.id);
+                      const right = tabs
+                        .slice(index + 1)
+                        .filter((item) => !item.pinned)
+                        .map((item) => item.id);
                       menu(event, [
+                        ...(onRename ? [{ label: t("frame.rename"), shortcut: "F2", onSelect: editName }] : []),
+                        ...(onPin
+                          ? [
+                              {
+                                label: t(tab.pinned ? "frame.unpin" : "frame.pin"),
+                                onSelect: () => onPin(tab.id, !tab.pinned),
+                              },
+                            ]
+                          : []),
                         ...(onDuplicate
                           ? [{ label: t("menu.duplicate"), onSelect: () => onDuplicate(tab.id) }, "separator" as const]
                           : []),
                         { label: t("menu.closeTab"), onSelect: () => onCloseTabs([tab.id]) },
                         {
                           label: t("menu.closeOthers"),
-                          disabled: sessionIds.length < 2,
-                          onSelect: () => onCloseTabs(sessionIds.filter((id) => id !== tab.id)),
+                          disabled: others.length === 0,
+                          onSelect: () => onCloseTabs(others),
                         },
                         {
                           label: t("menu.closeRight"),
@@ -181,8 +213,16 @@ export function Frame({
                       type="button"
                       role="tab"
                       aria-selected={selected}
+                      title={tab.alias ? nickname + " · " + tab.label : tab.label}
+                      aria-keyshortcuts={index > 0 && index <= 9 ? "Alt+" + index : undefined}
+                      onKeyDown={(event) => {
+                        if (index && onRename && event.key === "F2" && !event.nativeEvent.isComposing) {
+                          event.preventDefault();
+                          editName();
+                        }
+                      }}
                       onClick={() => onTab(tab.id)}
-                      className={`flex h-full min-w-0 items-center gap-2 rounded-md pl-3 ${closable ? "pr-1.5" : "pr-3"}`}
+                      className={`flex h-full min-w-0 items-center gap-2 rounded-md pl-3 ${closable && !tab.pinned ? "pr-1.5" : "pr-3"}`}
                     >
                       {index === 0 ? (
                         <Mark size="1.125rem" className={selected ? "text-primary" : ""} />
@@ -197,13 +237,28 @@ export function Frame({
                           attention={face?.attention}
                         />
                       )}
-                      <span className="truncate">{tab.label}</span>
+                      <span className="truncate">{nickname}</span>
+                      {tab.pinned ? (
+                        <>
+                          <Pin aria-hidden="true" className="size-3 shrink-0" />
+                          <span className="sr-only">{t("frame.pinned")}</span>
+                        </>
+                      ) : null}
+                      {tab.unread ? (
+                        <>
+                          <span
+                            aria-hidden="true"
+                            className="absolute top-1 left-6 size-2 rounded-full bg-primary ring-2 ring-raised"
+                          />
+                          <span className="sr-only">{t("frame.unread")}</span>
+                        </>
+                      ) : null}
                       {tab.state ? <span className="sr-only">{t(`frame.state.${tab.state}`)}</span> : null}
                       {tab.ringing && <span className="sr-only">{t("session.bell")}</span>}
                     </button>
-                    {closable ? (
+                    {closable && !tab.pinned ? (
                       <IconButton
-                        label={t("frame.close", { name: tab.label })}
+                        label={t("frame.close", { name: nickname })}
                         onClick={() => onCloseTabs([tab.id])}
                         className={`mr-1 size-5! rounded-sm! ${selected ? "" : "opacity-0 group-hover/tab:opacity-100 focus-visible:opacity-100"}`}
                       >
@@ -221,7 +276,17 @@ export function Frame({
                 label={t("frame.tabs")}
                 size="icon"
                 value={settingsActive ? "" : active}
-                options={tabs.map((tab, index) => ({ value: tab.id, label: `${tab.label} · ${index + 1}` }))}
+                options={tabs.map((tab, index) => ({
+                  value: tab.id,
+                  label: [
+                    tab.alias ?? tab.label,
+                    index || undefined,
+                    tab.pinned && t("frame.pinned"),
+                    tab.unread && t("frame.unread"),
+                  ]
+                    .filter(Boolean)
+                    .join(" · "),
+                }))}
                 onValueChange={onTab}
               />
             </div>
@@ -260,6 +325,47 @@ export function Frame({
           </IconButton>
         </div>
       </header>
+      {rename && renameTab ? (
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setRename(null);
+          }}
+          title={t("frame.rename")}
+          closeLabel={t("frame.cancelRename")}
+          footer={
+            <>
+              {renameTab.alias && (
+                <Button variant="ghost" onClick={() => applyName()}>
+                  {t("frame.resetName")}
+                </Button>
+              )}
+              <Button variant="primary" type="submit" form={renameForm} disabled={!rename.draft.trim()}>
+                {t("frame.applyName")}
+              </Button>
+            </>
+          }
+        >
+          <form
+            id={renameForm}
+            onSubmit={(event) => {
+              event.preventDefault();
+              const name = rename.draft.trim();
+              if (name) applyName(name === renameTab.label ? undefined : name);
+            }}
+          >
+            <Field
+              label={t("frame.name")}
+              value={rename.draft}
+              autoFocus
+              autoComplete="off"
+              maxLength={80}
+              onFocus={(event) => event.currentTarget.select()}
+              onChange={(event) => setRename({ id: rename.id, draft: event.currentTarget.value })}
+            />
+          </form>
+        </Dialog>
+      ) : null}
       <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden">{children}</div>
     </div>
   );

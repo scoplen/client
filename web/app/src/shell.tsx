@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useEffect, useMemo, useRef, useState } from "react";
 import { TerminalWorkspace, type TerminalLayoutNode, type TerminalSplitDirection } from "@scoplen/terminal";
-import { Button } from "@scoplen/ui";
+import { Button, IconButton } from "@scoplen/ui";
+import { Maximize2, Minimize2 } from "lucide-react";
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { commands as applicationCommands, events } from "./ipc/bindings";
@@ -103,7 +104,9 @@ export function Shell({
 }) {
   const { t } = useI18n();
   const commands = useProfileCommands();
-  const profileGeneration = useProfile()?.snapshot.generation;
+  const profile = useProfile();
+  const profileGeneration = profile?.snapshot.generation;
+  const teamEnabled = profile?.organizationCapabilities.status === "enabled";
   const [view, setView] = useState<View>("hosts");
   const [sessions, setSessions] = useState<OpenSession[]>([]);
   const [workspace] = useState(() => new TerminalWorkspace());
@@ -111,6 +114,23 @@ export function Shell({
   useEffect(() => workspace.subscribe(setLayout), [workspace]);
   const activeTab = layout.activeTabId ?? "hosts";
   const setActiveTab = (id: string) => workspace.setActiveTab(id === "hosts" ? null : id);
+  // Tab decorations are local to the window. They never replace a Login's identity
+  // or reorder the mounted terminal elements.
+  const [tabOptions, setTabOptions] = useState<Record<string, { alias?: string; pinned?: boolean }>>({});
+  const [unread, setUnread] = useState<string[]>([]);
+  const [zoomTab, setZoomTab] = useState<string | null>(null);
+  const orderedTabs = [...layout.tabs].sort(
+    (a, b) => Number(!!tabOptions[b.id]?.pinned) - Number(!!tabOptions[a.id]?.pinned),
+  );
+  const currentIds = layout.layout ? paneOrder(layout.layout) : [];
+  const zoomed = activeTab === zoomTab && currentIds.length > 1;
+  const displayed: TerminalLayoutNode | null =
+    zoomed && layout.activePaneId ? { type: "pane", paneId: layout.activePaneId } : layout.layout;
+  const minimum = displayed ? canvasMinimum(displayed) : { width: 320, height: 240 };
+  const rectangles = displayed ? paneRectangles(displayed) : {};
+  if (view !== "settings" && unread.some((id) => rectangles[id])) {
+    setUnread(unread.filter((id) => !rectangles[id]));
+  }
   const [states, setStates] = useState<Record<string, { state: SessionState; live?: LiveTerminal }>>({});
   const [comparisonPeers, setComparisonPeers] = useState<Record<string, ComparisonPeer | null>>({});
   const [settingsSection, setSettingsSection] = useState<SettingsSection>("appearance");
@@ -159,6 +179,17 @@ export function Shell({
     paneElements.current.get(focusRequest.id)?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
     focusControllers.current.get(focusRequest.id)?.();
   }, [focusRequest]);
+  const selectTab = (id: string) => {
+    setActiveTab(id);
+    setView("hosts");
+    const focused = workspace.snapshot().activePaneId;
+    if (focused) setFocusRequest({ id: focused });
+  };
+  const toggleZoom = () => {
+    if (!layout.activePaneId || currentIds.length < 2 || view === "settings") return;
+    setZoomTab(zoomed ? null : activeTab);
+    setFocusRequest({ id: layout.activePaneId });
+  };
   const closingTabs = useRef(false);
   const allowWindowClose = useRef(false);
   const [windowError, setWindowError] = useState(false);
@@ -209,6 +240,57 @@ export function Shell({
     window.addEventListener("keydown", open, true);
     return () => window.removeEventListener("keydown", open, true);
   }, [info.platform]);
+  useEffect(() => {
+    const shortcut = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.getModifierState("AltGraph"))
+        return;
+      const mac = info.platform === "macos";
+      const toggle =
+        event.shiftKey &&
+        !event.altKey &&
+        event.metaKey === mac &&
+        event.ctrlKey !== mac &&
+        (event.code === "KeyM" || event.key.toLowerCase() === "m");
+      const cycle = event.ctrlKey && !event.metaKey && !event.altKey && event.key === "Tab";
+      // Option can turn a number into a symbol. Leave Alt+numpad for Windows character entry.
+      const direct = event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey;
+      if (!toggle && !cycle && !direct) return;
+      const code = !event.code || event.code === "Unidentified" ? "Digit" + event.key : event.code;
+      const digit = direct ? /^Digit([1-9])$/.exec(code)?.[1] : undefined;
+      if (direct && !digit) return;
+      if (
+        document.querySelector(openDialog + ', [role="menu"]:not([data-closed]), [role="listbox"]:not([data-closed])')
+      )
+        return;
+      if (
+        event.target instanceof HTMLElement &&
+        (event.target.isContentEditable || event.target.matches("input,textarea,select"))
+      )
+        return;
+      if (toggle) {
+        if (currentIds.length < 2 || view === "settings") return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat) toggleZoom();
+        return;
+      }
+      const count = orderedTabs.length;
+      if (!count) return;
+      const index = orderedTabs.findIndex((tab) => tab.id === activeTab);
+      const next = direct
+        ? Number(digit) - 1
+        : event.shiftKey
+          ? (Math.max(index, 0) + count - 1) % count
+          : (index + 1) % count;
+      const target = orderedTabs[next];
+      if (!target) return;
+      event.preventDefault();
+      event.stopPropagation();
+      selectTab(target.id);
+    };
+    window.addEventListener("keydown", shortcut, true);
+    return () => window.removeEventListener("keydown", shortcut, true);
+  });
   const alive = useRef(false);
   useEffect(() => {
     alive.current = true;
@@ -290,6 +372,7 @@ export function Shell({
     )
       return;
     const paneId = `pane-${crypto.randomUUID()}`;
+    setZoomTab(null);
     workspace.splitPane(id, direction, paneId);
     setSessions((current) => [
       ...current,
@@ -313,8 +396,28 @@ export function Shell({
           continue;
         }
         closed.push(id);
-        const focused = workspace.snapshot().activePaneId === id;
+        const snapshot = workspace.snapshot();
+        const focused = snapshot.activePaneId === id;
+        const owner = snapshot.panes.find((pane) => pane.id === id)?.tabId;
         workspace.closePane(id);
+        if (owner) {
+          const tree = workspace.snapshot().layouts[owner];
+          if (!tree || tree.type === "pane") setZoomTab((current) => (current === owner ? null : current));
+          if (!tree) {
+            setTabOptions((current) => Object.fromEntries(Object.entries(current).filter(([id]) => id !== owner)));
+            if (focused) {
+              const remaining = workspace.snapshot().layouts;
+              const left = orderedTabs
+                .slice(
+                  0,
+                  orderedTabs.findIndex((tab) => tab.id === owner),
+                )
+                .reverse()
+                .find((tab) => remaining[tab.id]);
+              workspace.setActiveTab(left?.id ?? null);
+            }
+          }
+        }
         const next = workspace.snapshot().activePaneId;
         if (focused && next) setFocusRequest({ id: next });
         setSessions((current) => current.filter((session) => session.id !== id));
@@ -323,6 +426,7 @@ export function Shell({
       closingTabs.current = false;
       setClosingPanes([]);
     }
+    setUnread((current) => current.filter((id) => !closed.includes(id)));
     setStates((current) => Object.fromEntries(Object.entries(current).filter(([id]) => !closed.includes(id))));
     setComparisonPeers((current) => Object.fromEntries(Object.entries(current).filter(([id]) => !closed.includes(id))));
     if (failed) {
@@ -379,7 +483,7 @@ export function Shell({
 
   const tabs = [
     { id: "hosts", label: t("frame.hosts") },
-    ...layout.tabs.map((tab) => {
+    ...orderedTabs.map((tab) => {
       const ids = paneOrder(layout.layouts[tab.id]!);
       const first = sessions.find((session) => session.id === ids[0]);
       const attention = ids
@@ -390,16 +494,15 @@ export function Shell({
       return {
         id: tab.id,
         label: first?.label ?? tab.title,
+        ...tabOptions[tab.id],
+        unread: ids.some((id) => unread.includes(id)),
         seed: first?.target.profileId,
         state: attention ?? states[ids[0]!]?.state,
         ringing: ids.some((id) => states[id]?.live?.ringing),
       };
     }),
   ];
-  const minimum = layout.layout ? canvasMinimum(layout.layout) : { width: 320, height: 240 };
-  const rectangles = layout.layout ? paneRectangles(layout.layout) : {};
-  const currentIds = layout.layout ? paneOrder(layout.layout) : [];
-  const orderedPanes = layout.tabs.flatMap((tab, tabIndex) =>
+  const orderedPanes = orderedTabs.flatMap((tab, tabIndex) =>
     paneOrder(layout.layouts[tab.id]!).flatMap((id, paneIndex) => {
       const session = sessions.find((entry) => entry.id === id);
       return session ? [{ session, tab: tabIndex + 1, pane: paneIndex + 1 }] : [];
@@ -484,12 +587,9 @@ export function Shell({
       platform={info.platform}
       tabs={tabs}
       active={activeTab}
-      onTab={(id) => {
-        setActiveTab(id);
-        setView("hosts");
-        const focused = workspace.snapshot().activePaneId;
-        if (focused) setFocusRequest({ id: focused });
-      }}
+      onTab={selectTab}
+      onRename={(id, alias) => setTabOptions((current) => ({ ...current, [id]: { ...current[id], alias } }))}
+      onPin={(id, pinned) => setTabOptions((current) => ({ ...current, [id]: { ...current[id], pinned } }))}
       onSettings={() => {
         setSetupRequest(0);
         setSettingsSection("appearance");
@@ -610,11 +710,11 @@ export function Shell({
           {workspacesOpen ? (
             <WorkspacesDialog
               teamSessions={sessions.some((session) => session.target.kind !== "personal")}
-              tabs={layout.tabs.map((tab) => ({
+              tabs={orderedTabs.map((tab) => ({
                 tree: savedTree(layout.layouts[tab.id]!, sessions),
                 focused: paneOrder(layout.layouts[tab.id]!).indexOf(layout.focusedPaneIds[tab.id]!),
               }))}
-              active={activeTab === "hosts" ? null : layout.tabs.findIndex((tab) => tab.id === activeTab)}
+              active={activeTab === "hosts" ? null : orderedTabs.findIndex((tab) => tab.id === activeTab)}
               onClose={() => setWorkspacesOpen(false)}
               onFind={() => {
                 setWorkspacesOpen(false);
@@ -654,6 +754,7 @@ export function Shell({
                 section={settingsSection}
                 onSectionChange={setSettingsSection}
                 setupRequest={setupRequest}
+                teamEnabled={teamEnabled}
                 onConnect={(target) => openSession(target, target.profileId)}
               />
             </InventoryContext.Provider>
@@ -702,6 +803,18 @@ export function Shell({
                 >
                   {t("panes.next")}
                 </Button>
+                <IconButton
+                  label={t(zoomed ? "panes.restore" : "panes.maximize")}
+                  aria-keyshortcuts={info.platform === "macos" ? "Meta+Shift+M" : "Control+Shift+M"}
+                  pressed={zoomed}
+                  onClick={toggleZoom}
+                >
+                  {zoomed ? (
+                    <Minimize2 aria-hidden="true" className="size-4" />
+                  ) : (
+                    <Maximize2 aria-hidden="true" className="size-4" />
+                  )}
+                </IconButton>
               </div>
             ) : null}
             <div
@@ -794,7 +907,7 @@ export function Shell({
                           };
                         }}
                         getSnippetTargets={() =>
-                          layout.tabs.flatMap((tab, tabIndex) =>
+                          orderedTabs.flatMap((tab, tabIndex) =>
                             paneOrder(layout.layouts[tab.id]!).flatMap((id, paneIndex) => {
                               const target = snippetTargets.current.get(id)?.();
                               return target
@@ -811,9 +924,21 @@ export function Shell({
                               closeControllers.current.delete(session.id);
                           };
                         }}
-                        onStateChange={(state, live) =>
-                          setStates((current) => ({ ...current, [session.id]: { state, live } }))
+                        onBackgroundOutput={
+                          rectangle && view !== "settings"
+                            ? undefined
+                            : () =>
+                                setUnread((current) =>
+                                  current.includes(session.id) ? current : [...current, session.id],
+                                )
                         }
+                        onStateChange={(state, live) => {
+                          if (state === "connecting" || state === "reconnecting")
+                            setUnread((current) =>
+                              current.includes(session.id) ? current.filter((id) => id !== session.id) : current,
+                            );
+                          setStates((current) => ({ ...current, [session.id]: { state, live } }));
+                        }}
                         onLabelChange={(label, identity, hostId, revision) =>
                           setSessions((current) =>
                             current.map((pane) =>

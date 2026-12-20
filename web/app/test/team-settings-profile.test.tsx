@@ -12,11 +12,31 @@ afterEach(() => {
   clearMocks();
 });
 
+it("keeps team controls and pending operations hidden without a valid capability response", async () => {
+  const calls: string[] = [];
+  mockIPC((command) => {
+    calls.push(command);
+    return null;
+  });
+  await act(async () => {
+    render(
+      <I18nProvider locale="en">
+        <TeamSettings authenticated disabled={false} onBusyChange={() => {}} />
+      </I18nProvider>,
+    );
+  });
+  expect(calls).toContain("team_capabilities");
+  expect(calls).not.toContain("pending_team_creation");
+  expect(screen.queryByRole("heading", { name: "Teams" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Refresh teams" })).toBeNull();
+});
+
 it.each(["read", "save"] as const)(
   "suppresses a late team %s after the actual Account generation boundary changes",
   async (phase) => {
     const team = { id: "0199a653-8392-7355-8b91-70ab85182e3a", name: "Operations", roles: ["owner"] };
-    const snapshot = { generation: "1", selected: null, accounts: [], retainedProfile: false };
+    const account = { id: "profile-1", accountId: "account-1", origin: "https://sync.example.test", ready: true };
+    const snapshot = { generation: "1", selected: account.id, accounts: [account], retainedProfile: false };
     const calls: string[] = [];
     let finish!: (value: unknown) => void;
     const late = new Promise((resolve) => {
@@ -26,6 +46,7 @@ it.each(["read", "save"] as const)(
       (command) => {
         calls.push(command);
         if (command === "account_profiles_snapshot") return snapshot;
+        if (command === "team_capabilities") return { enabled: true, allowCreation: true };
         if (command === "pending_team_creation") return null;
         if (command === "teams_page") return { teams: [team], nextCursor: null };
         if (command === "team_settings") return phase === "read" ? late : { team, etag: '"captured"' };

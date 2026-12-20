@@ -615,10 +615,16 @@ export function sampleInventory(
             ),
           ),
     parseQuickConnect: (text) => {
-      const entry = /^(?:ssh\s+(?:-p\s+(\d+)\s+)?)?(?:([\w.-]+)@)?([\w.-]+)$/.exec(text.trim());
+      const entry =
+        /^(?:ssh +(?:-p +(\d+) +)?)?(?:ssh:\/\/)?(?:([\w.-]+)@)?(?:\[([\da-f:.]+)\]|([\w.-]+))(?::(\d+))?$/i.exec(
+          text.trim(),
+        );
       if (!entry) return wait({ status: "error" as const, error: "invalidAddress" as const });
-      const [, port, username, address] = entry;
-      return wait(ok({ address: address!, username: username ?? null, port: port ? Number(port) : null }));
+      const [, option, username, ipv6, host, suffix] = entry;
+      const port = option ?? suffix;
+      if ((option && suffix) || (port && (Number(port) < 1 || Number(port) > 65535)))
+        return wait({ status: "error" as const, error: "invalidPort" as const });
+      return wait(ok({ address: ipv6 ?? host!, username: username ?? null, port: port ? Number(port) : null }));
     },
     savedOutput: () => wait({ status: "error" as const, error: "unavailable" as const }),
     recentSessions: () =>

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { Button, Confirm, Field } from "@scoplen/ui";
+import { Button, Confirm, Field, Checkbox } from "@scoplen/ui";
 import { useEffect, useRef, useState } from "react";
 import { useProfileCommands } from "./account-profiles";
 import { useI18n } from "./i18n";
@@ -57,8 +57,7 @@ function RoleSelection({
         .filter((role) => owner || role !== "owner")
         .map((role) => (
           <label key={role} className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
+            <Checkbox
               checked={value.includes(role)}
               onChange={(event) =>
                 onChange(event.target.checked ? [...value, role] : value.filter((item) => item !== role))
@@ -856,8 +855,7 @@ export function TeamMembership({
             owner={owner}
           />
           <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
+            <Checkbox
               disabled={locked || memberReviewRequired}
               checked={editStatus === "suspended"}
               onChange={(event) => setEditStatus(event.target.checked ? "suspended" : "active")}

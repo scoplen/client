@@ -3,14 +3,14 @@ import { Button, Dialog } from "@scoplen/ui";
 import { Cable, FolderOpen, Plug, Search, SquareTerminal, type LucideIcon } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { useI18n } from "../i18n";
-import type { HostConnectionLogin, QuickConnectError, QuickConnectTarget, SessionTarget } from "../ipc/bindings";
+import type { HostConnectionLogin, QuickConnectTarget, SessionTarget } from "../ipc/bindings";
 import type { Messages } from "../messages/en";
 import type { SessionState } from "../session";
 import { useInventory, type HostSummary } from "./api";
 import { loginTitle, reviewedLogin, sshEndpoint } from "./connection-login";
 import { routeText } from "./labels";
 import type { PaletteAction } from "./palette-actions";
-import { invalidQuickConnectText } from "./quick-connect";
+import { quickConnectInputIssue, quickConnectParseIssue } from "./quick-connect";
 import { useLoad } from "./use-load";
 
 export interface PalettePane {
@@ -89,8 +89,9 @@ export function ConnectionPalette({
   const [unsafePaste, setUnsafePaste] = useState(false);
   const [revision, setRevision] = useState(0);
   const trimmed = query.trim();
-  const command = !reviewed && /^ssh(?:\s|$)/.test(trimmed);
-  const endpoint = endpointWithPort(trimmed);
+  const link = trimmed.includes("://");
+  const command = !reviewed && (link || /^ssh(?:\s|$)/.test(trimmed));
+  const endpoint = link ? undefined : endpointWithPort(trimmed);
   const exact = reviewed?.target ?? endpoint;
   // The inventory's @host:port search includes all usernames on this endpoint.
   const search = endpoint ? (endpoint.username ? trimmed : `@${trimmed}`) : (reviewed?.target.address ?? trimmed);
@@ -155,7 +156,7 @@ export function ConnectionPalette({
       );
       if (live.current !== api) return;
       if (result.status === "error") {
-        setError(t(`quick.error.${result.error satisfies QuickConnectError}`));
+        setError(t(`quick.error.${quickConnectParseIssue(query, result.error)}`));
         return;
       }
       const target = result.data;
@@ -282,7 +283,7 @@ export function ConnectionPalette({
     trimmed &&
     (command || (hosts.state === "ready" && !trimmed.includes(" ") && !saved.length && !matchingPanes.length))
   ) {
-    choices.push({ id: "review", icon: Search, action: "quick.review", title: trimmed });
+    choices.push({ id: "review", icon: Search, action: "quick.review", title: link ? "" : trimmed });
   }
   const changed =
     reviewed &&
@@ -341,11 +342,12 @@ export function ConnectionPalette({
           }
         }}
         onPaste={(event) => {
-          if (event.target !== input.current || !invalidQuickConnectText(event.clipboardData.getData("text/plain")))
-            return;
+          if (event.target !== input.current) return;
+          const issue = quickConnectInputIssue(event.clipboardData.getData("text/plain"));
+          if (!issue) return;
           event.preventDefault();
           setUnsafePaste(true);
-          setError(t("quick.error.invalidText"));
+          setError(t(`quick.error.${issue}`));
         }}
       >
         <label className="relative flex items-center">
@@ -362,11 +364,12 @@ export function ConnectionPalette({
             value={query}
             onChange={(event) => {
               if (pending.current) return;
-              setQuery(event.target.value);
+              const issue = quickConnectInputIssue(event.target.value);
+              setQuery(issue ? "" : event.target.value);
               setReviewed(undefined);
               setCursor(null);
-              setUnsafePaste(false);
-              setError("");
+              setUnsafePaste(!!issue);
+              setError(issue ? t(`quick.error.${issue}`) : "");
             }}
           />
         </label>

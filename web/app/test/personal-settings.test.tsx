@@ -169,7 +169,7 @@ it.each(["en", "zh-Hans"] as const)(
     const f = fixture({ ...confirmed, phase: "revalidation_required" });
     const { container } = render(view(locale));
     const revalidate = await screen.findByRole("button", {
-      name: locale === "en" ? "Revalidate this device" : "重新验证此设备",
+      name: locale === "en" ? "Verify device access again" : "再次验证设备访问",
     });
     expect(screen.getByText(confirmed.origin!)).toBeTruthy();
     expect(f.calls).toEqual(["personal_server_status"]);
@@ -177,7 +177,7 @@ it.each(["en", "zh-Hans"] as const)(
     revalidate.focus();
     await userEvent.keyboard("{Enter}");
     expect(
-      await screen.findByRole("button", { name: locale === "en" ? "Authenticate this device" : "认证此设备" }),
+      await screen.findByRole("button", { name: locale === "en" ? "Verify device access" : "验证设备访问权限" }),
     ).toBeTruthy();
     expect(f.matching("revalidate_retained_device")).toHaveLength(1);
     expect(f.matching("authenticate_personal_server")).toHaveLength(0);
@@ -189,7 +189,7 @@ it("retains revalidation context after failure and ignores a late closed-view re
   const f = fixture({ ...confirmed, phase: "revalidation_required" });
   f.handlers.set("revalidate_retained_device", () => Promise.reject("admissionUnverified"));
   const rendered = render(view());
-  await userEvent.click(await screen.findByRole("button", { name: "Revalidate this device" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Verify device access again" }));
   expect(await screen.findByRole("alert")).toBeTruthy();
   expect(screen.getByText(confirmed.origin!)).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Verify sync keys" })).toBeNull();
@@ -201,7 +201,7 @@ it("retains revalidation context after failure and ignores a late closed-view re
         finish = resolve;
       }),
   );
-  await userEvent.dblClick(screen.getByRole("button", { name: "Revalidate this device" }));
+  await userEvent.dblClick(screen.getByRole("button", { name: "Verify device access again" }));
   expect(f.matching("revalidate_retained_device")).toHaveLength(2);
   expect(screen.getByRole("button", { name: "Working…" }).hasAttribute("disabled")).toBe(true);
   rendered.unmount();
@@ -234,7 +234,7 @@ it.each<PersonalServerError>(["admissionUnverified", "storage"])(
 it("retains confirmed metadata and authenticates only on explicit keyboard intent", async () => {
   const f = fixture(confirmed);
   const { container } = render(view());
-  const authenticate = await screen.findByRole("button", { name: "Authenticate this device" });
+  const authenticate = await screen.findByRole("button", { name: "Verify device access" });
   expect(screen.getByText("https://ssh.example.test")).toBeTruthy();
   expect(screen.getByText("account")).toBeTruthy();
   expect(screen.getByText("Work laptop")).toBeTruthy();
@@ -262,7 +262,7 @@ it("blocks repeated authentication and parallel child actions while the core is 
       }),
   );
   render(view());
-  await userEvent.dblClick(await screen.findByRole("button", { name: "Authenticate this device" }));
+  await userEvent.dblClick(await screen.findByRole("button", { name: "Verify device access" }));
   expect(f.matching("authenticate_personal_server")).toHaveLength(1);
   expect(screen.getByRole("button", { name: "Working…" }).hasAttribute("disabled")).toBe(true);
   expect(screen.getByRole("button", { name: "Verify sync keys" }).hasAttribute("disabled")).toBe(true);
@@ -274,8 +274,8 @@ it("localizes authentication failure without displaying arbitrary diagnostics", 
   const f = fixture(confirmed);
   f.handlers.set("authenticate_personal_server", () => Promise.reject("authentication"));
   const { container } = render(view("zh-Hans"));
-  await userEvent.click(await screen.findByRole("button", { name: "认证此设备" }));
-  expect((await screen.findByRole("alert")).textContent).toContain("服务器未能认证此设备");
+  await userEvent.click(await screen.findByRole("button", { name: "验证设备访问权限" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("服务器未能验证设备访问权限");
   expect(screen.getByText("Work laptop")).toBeTruthy();
   expect(await violations(container)).toEqual([]);
 });
@@ -291,7 +291,7 @@ it("drops late completions after the account view closes", async () => {
       }),
   );
   const rendered = render(view());
-  await userEvent.click(await screen.findByRole("button", { name: "Authenticate this device" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Verify device access" }));
   rendered.unmount();
   await act(async () => finish({ ...confirmed, phase: "authenticated" }));
   expect(f.matching("personal_server_status")).toHaveLength(1);
@@ -327,13 +327,13 @@ it("discards an older child status read after a new authentication completes", a
   const f = fixture({ ...confirmed, phase: "authenticated" });
   f.handlers.set("connect_personal_sync", () => Promise.reject("authenticationRequired"));
   render(view());
-  await screen.findByRole("button", { name: "Authenticate this device" });
+  await screen.findByRole("button", { name: "Verify device access" });
   let stale!: (value: PersonalServerStatus) => void;
   f.handlers.set("personal_server_status", () => new Promise((resolve) => (stale = resolve)));
   await userEvent.click(screen.getByRole("button", { name: "Verify sync keys" }));
   await waitFor(() => expect(f.matching("personal_server_status")).toHaveLength(2));
   f.handlers.delete("personal_server_status");
-  await userEvent.click(screen.getByRole("button", { name: "Authenticate this device" }));
+  await userEvent.click(screen.getByRole("button", { name: "Verify device access" }));
   expect(await screen.findByText(/Your account identity is ready/)).toBeTruthy();
   await act(async () => stale(empty));
   expect(screen.getByText("Work laptop")).toBeTruthy();

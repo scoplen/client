@@ -24,6 +24,7 @@ import { InventoryContext } from "../inventory/api";
 import type {
   DesktopUpdateAction,
   DesktopUpdateStatus,
+  HostSample,
   Locale,
   Platform,
   SessionEvent,
@@ -140,6 +141,9 @@ mockIPC(
       messages?: { onmessage: (event: SessionEvent | ArrayBuffer) => void };
     };
     if (cmd === "account_profiles_snapshot") return profilePreview;
+    if (cmd === "team_capabilities") {
+      return { enabled: true, allowCreation: true };
+    }
     if (cmd === "teams_page") return { teams: [], nextCursor: null };
     if (cmd === "retained_team_inventory_imports") return { organizationIds: [], nextCursor: null };
     if (cmd === "desktop_update_status") return { ...updatePreview };
@@ -301,6 +305,23 @@ mockIPC(
       interactivePreview = null;
       preview.emit({ kind: "closed" });
       return null;
+    }
+    if (cmd === "session_host_sample") {
+      const elapsed = performance.now() / 1000;
+      return {
+        cpuTotal: 84000 + Math.floor(400 * elapsed),
+        cpuIdle: 56000 + Math.floor(300 * elapsed),
+        uptimeSeconds: 96832 + elapsed,
+        loadOne: 0.42,
+        rxBytes: 120000 + Math.floor(73400 * elapsed),
+        txBytes: 65000 + Math.floor(12800 * elapsed),
+        memoryTotalKiB: 8388608,
+        memoryAvailableKiB: 5150720,
+        swapTotalKiB: 0,
+        swapFreeKiB: 0,
+        rootTotalKiB: 67108864,
+        rootUsedKiB: 18153472,
+      } satisfies HostSample;
     }
     if (cmd === "session_list_files") {
       const root = remotePath(".");

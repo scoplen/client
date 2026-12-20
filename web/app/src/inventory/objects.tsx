@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { Button, Confirm, Dialog, Field, IconButton, Mark, Notice, Select, TextAreaField } from "@scoplen/ui";
+import { Button, Confirm, Dialog, Field, IconButton, Mark, Notice, Select, TextAreaField, Checkbox } from "@scoplen/ui";
 import { Pencil, Plus, RotateCcw, Trash2, X } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useI18n } from "../i18n";
@@ -842,9 +842,8 @@ function ProfileEditor({
               const checkboxId = `profile-forward-${forward.id}`;
               return (
                 <label key={forward.id} htmlFor={checkboxId} className="flex items-start gap-2 text-sm">
-                  <input
+                  <Checkbox
                     id={checkboxId}
-                    type="checkbox"
                     checked={value.forwards.includes(forward.id)}
                     onChange={(event) =>
                       setValue((current) => ({
@@ -866,8 +865,7 @@ function ProfileEditor({
           : null}
       </fieldset>
       <label className="flex items-center gap-2 text-sm">
-        <input
-          type="checkbox"
+        <Checkbox
           checked={value.agentForwarding}
           disabled={!value.agentForwarding && !canForwardAgent}
           onChange={(event) => setValue((current) => ({ ...current, agentForwarding: event.target.checked }))}
@@ -879,8 +877,7 @@ function ProfileEditor({
         {t(canForwardAgent ? "objects.profile.agentForwardingHint" : "objects.profile.agentForwardingRequiresAgent")}
       </p>
       <label className="flex items-center gap-2 text-sm">
-        <input
-          type="checkbox"
+        <Checkbox
           checked={value.defaultProfile}
           onChange={(event) => setValue((current) => ({ ...current, defaultProfile: event.target.checked }))}
           className="size-4 accent-[var(--primary)]"

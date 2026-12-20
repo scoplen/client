@@ -16,7 +16,14 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { useProfileCommands } from "./account-profiles";
 import { useI18n } from "./i18n";
-import type { SessionTarget, TeamCreationView, TeamPageView, TeamSettingsView, TeamSummary } from "./ipc/bindings";
+import type {
+  SessionTarget,
+  TeamCapabilitiesView,
+  TeamCreationView,
+  TeamPageView,
+  TeamSettingsView,
+  TeamSummary,
+} from "./ipc/bindings";
 import { TeamMembership } from "./team-membership";
 import { TeamAssets } from "./team-assets";
 import { TeamAuthoring } from "./team-authoring";
@@ -43,6 +50,8 @@ export function TeamSettings({
   const [page, setPage] = useState<TeamPageView | null>(null);
   const [name, setName] = useState("");
   const [failed, setFailed] = useState<string | null>(null);
+  const [capabilities, setCapabilities] = useState<TeamCapabilitiesView | null>(null);
+  const [unavailable, setUnavailable] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [reviewedExpired, setReviewedExpired] = useState(false);
@@ -79,25 +88,53 @@ export function TeamSettings({
   useEffect(() => {
     let active = true;
     mounted.current = true;
-    void commands.pendingTeamCreation().then(
-      (result) => {
+    const initialize = async () => {
+      if (!authenticated) {
+        const pending = await commands.pendingTeamCreation();
         if (!active) return;
-        if (result.status === "ok") setCreation(result.data);
-        else setFailed(result.error);
+        if (pending.status === "ok") setCreation(pending.data);
+        else setFailed(pending.error);
         setLoading(false);
-      },
-      () => {
-        if (active) {
-          setFailed("storage");
-          setLoading(false);
+        return;
+      }
+      const capability = await commands
+        .teamCapabilities()
+        .catch(() => ({ status: "error" as const, error: "network" }));
+      if (!active) return;
+      if (capability.status === "error") {
+        // An older or explicitly restricted deployment has no Team surface.
+        // Connectivity errors remain visible so the user can retry instead of
+        // silently treating a transient outage as a disabled service.
+        if (["permissionDenied", "invalidTeamResponse"].includes(capability.error)) {
+          setUnavailable(true);
+        } else {
+          setFailed(capability.error);
         }
-      },
-    );
+        setLoading(false);
+        return;
+      }
+      if (capability.data?.enabled !== true) {
+        setUnavailable(true);
+        setLoading(false);
+        return;
+      }
+      setCapabilities(capability.data);
+      const pending = await commands.pendingTeamCreation();
+      if (!active) return;
+      if (pending.status === "ok") setCreation(pending.data);
+      else setFailed(pending.error);
+      setLoading(false);
+    };
+    void initialize().catch(() => {
+      if (!active) return;
+      setFailed("storage");
+      setLoading(false);
+    });
     return () => {
       active = false;
       mounted.current = false;
     };
-  }, [commands]);
+  }, [authenticated, commands]);
 
   useEffect(() => {
     if (edit) editField.current?.focus();
@@ -304,6 +341,8 @@ export function TeamSettings({
       <p className="mt-1 break-all select-text font-mono text-xs text-muted-foreground">{team.id}</p>
     </div>
   );
+
+  if (unavailable || (authenticated && loading && !capabilities)) return null;
 
   return (
     <section aria-labelledby="teams-title" className="mt-6 border-t border-border pt-6" aria-busy={busy || loading}>
@@ -621,6 +660,10 @@ export function TeamSettings({
             ) : null}
           </div>
         </div>
+      ) : capabilities && !capabilities.allowCreation ? (
+        <p role="status" className="mt-6 text-sm text-muted-foreground">
+          {t("teams.creationDisabled")}
+        </p>
       ) : (
         <form
           className="mt-6 flex max-w-sm flex-col gap-3"

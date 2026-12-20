@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useProfileCommands } from "./account-profiles";
 import { Button, Dialog } from "@scoplen/ui";
+import { Download } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
 import { useI18n } from "./i18n";
 import { type RemoteFileEntry, type RemoteTextPreview, type RemoteTextPreviewIssue } from "./ipc/bindings";
 import { isAbsoluteFilePath, SessionFileComparison, type ComparisonPeers } from "./session-file-comparison";
+import { PreviewText } from "./preview-text";
 
 type PreviewState =
   | { kind: "loading" }
@@ -20,6 +22,8 @@ export function SessionFilePreview({
   onClose,
   comparison,
   finalFocus,
+  onDownload,
+  downloadDisabled,
 }: {
   sessionId: string;
   transportId: string;
@@ -28,6 +32,8 @@ export function SessionFilePreview({
   onClose: () => void;
   comparison?: ComparisonPeers;
   finalFocus?: ComponentProps<typeof Dialog>["finalFocus"];
+  onDownload?: () => void;
+  downloadDisabled?: boolean;
 }) {
   const commands = useProfileCommands();
   const { t } = useI18n();
@@ -86,15 +92,18 @@ export function SessionFilePreview({
 
   const path = state.kind === "ready" ? (state.preview.comparisonPath ?? entry.path) : entry.path;
   const canCompare = state.kind === "ready" && comparison && isAbsoluteFilePath(path);
+  const downloadable =
+    state.kind === "ready" || (state.kind === "error" && (state.issue === "tooLarge" || state.issue === "notText"));
   return (
     <Dialog
       open={open}
+      wide
       finalFocus={finalFocus}
       onOpenChange={(next) => {
         if (!next) close();
       }}
       title={t("session.files.preview.title", { name: entry.name })}
-      description={t("session.files.preview.description", { connection: connectionLabel })}
+      description={connectionLabel}
       closeLabel={t("session.files.preview.close")}
       footer={
         <>
@@ -108,9 +117,21 @@ export function SessionFilePreview({
               {t("session.files.retry")}
             </Button>
           ) : null}
-          <Button variant="primary" onClick={close}>
-            {t("session.files.preview.close")}
-          </Button>
+          {downloadable && onDownload ? (
+            <Button
+              variant="primary"
+              aria-label={t("session.files.download", { name: entry.name })}
+              className="min-w-0 max-w-full gap-1.5"
+              disabled={downloadDisabled}
+              onClick={() => {
+                onDownload();
+                close();
+              }}
+            >
+              <Download aria-hidden="true" className="size-4 shrink-0" />
+              {t("session.transfers.direction.download")}
+            </Button>
+          ) : null}
         </>
       }
     >
@@ -122,7 +143,6 @@ export function SessionFilePreview({
       {state.kind === "error" ? (
         <div role="alert" className="text-sm text-attention">
           <p className="m-0">{t(`session.files.preview.issue.${state.issue}`)}</p>
-          <p className="mb-0 mt-2 text-muted-foreground">{t("session.files.preview.downloadHint")}</p>
         </div>
       ) : null}
       {state.kind === "ready" ? (
@@ -138,15 +158,7 @@ export function SessionFilePreview({
               {t("session.files.preview.empty")}
             </p>
           ) : (
-            <pre
-              aria-label={t("session.files.preview.content")}
-              tabIndex={0}
-              dir="auto"
-              style={{ unicodeBidi: "plaintext" }}
-              className="m-0 max-h-[42vh] overflow-auto rounded border border-border bg-inset p-3 font-mono text-xs whitespace-pre focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-            >
-              {state.preview.text}
-            </pre>
+            <PreviewText text={state.preview.text} />
           )}
         </>
       ) : null}

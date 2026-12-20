@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { Button, Dialog, Field } from "@scoplen/ui";
+import { Button, Dialog, Field, Checkbox } from "@scoplen/ui";
 import { FileInput, FileOutput } from "lucide-react";
 import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import { useI18n } from "../i18n";
@@ -352,8 +352,7 @@ function PortableImportDialog({
                 ) : null}
                 {entry.retainSecretAvailable ? (
                   <label className="flex items-start gap-3">
-                    <input
-                      type="checkbox"
+                    <Checkbox
                       className="mt-1 shrink-0 accent-primary"
                       aria-describedby={`${formId}-${entry.sourceId}-identity`}
                       disabled={busy || stale}
@@ -384,8 +383,7 @@ function PortableImportDialog({
                     </p>
                     {entry.trust.requiresConsent ? (
                       <label className="flex items-start gap-3">
-                        <input
-                          type="checkbox"
+                        <Checkbox
                           className="mt-1 shrink-0 accent-primary"
                           aria-describedby={`${formId}-${entry.sourceId}-identity ${formId}-${entry.sourceId}-key-kind ${formId}-${entry.sourceId}-algorithm ${formId}-${entry.sourceId}-fingerprint`}
                           disabled={busy || stale}
@@ -551,8 +549,7 @@ function PortableExportDialog({
           <>
             <p className="m-0 text-muted-foreground">{t("archive.jsonDefault")}</p>
             <label className="flex items-start gap-3">
-              <input
-                type="checkbox"
+              <Checkbox
                 className="mt-1 shrink-0 accent-primary"
                 checked={includeSecrets}
                 disabled={busy}
