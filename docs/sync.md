@@ -6,7 +6,7 @@ Use the same Scoplen account on both computers. [Local data](architecture.md#dat
 and enter your server's HTTPS address. **Local → Enable Sync** starts
 airily.io authorization in your browser in this release.
 
-In builds from the current source, **Local → Enable Sync** and
+Starting with `v0.1.0-rc.2`, **Local → Enable Sync** and
 **Settings → Account** both open the same screen with **Self-hosted**
 selected. Opening the screen or switching options keeps you in Scoplen
 without contacting airily.io.
