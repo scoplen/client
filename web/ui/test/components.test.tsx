@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { useRef, useState } from "react";
 import {
   Button,
+  Checkbox,
   ChoiceList,
   Confirm,
   ContextMenuProvider,
@@ -137,6 +138,36 @@ describe("Button", () => {
     await userEvent.click(screen.getByRole("button", { name: "One" }));
     await userEvent.click(screen.getByRole("button", { name: "Two" }));
     expect(onClick).not.toHaveBeenCalled();
+  });
+});
+
+describe("Checkbox", () => {
+  it("keeps native checkbox semantics while using the Scoplen control", async () => {
+    const onChange = vi.fn();
+    render(
+      <label>
+        <Checkbox aria-label="Remember this device" onChange={onChange} />
+        Remember this device
+      </label>,
+    );
+    const checkbox = screen.getByRole("checkbox", { name: "Remember this device" });
+    expect(checkbox).toHaveProperty("checked", false);
+    await userEvent.click(checkbox);
+    expect(checkbox).toHaveProperty("checked", true);
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it("respects disabled state and preserves focus semantics", async () => {
+    render(
+      <label>
+        <Checkbox aria-label="Disabled option" disabled />
+        Disabled option
+      </label>,
+    );
+    const checkbox = screen.getByRole("checkbox", { name: "Disabled option" });
+    expect(checkbox).toHaveProperty("disabled", true);
+    await userEvent.click(checkbox);
+    expect(checkbox).toHaveProperty("checked", false);
   });
 });
 

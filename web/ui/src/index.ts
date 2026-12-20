@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 export { Button, type ButtonProps } from "./components/button";
+export { Checkbox, type CheckboxProps } from "./components/checkbox";
 export { ChoiceList, type Choice, type ChoiceListProps } from "./components/choice-list";
 export {
   ContextMenuProvider,
