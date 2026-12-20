@@ -30,6 +30,17 @@ interactive challenges. Rust keeps private keys, access tokens and decrypted
 account packages out of the rendered state. It handles network access and
 cryptography. A reconnect requires a new response to any interactive challenge.
 
+**Run on active terminals** sends a single line and Enter to each selected
+terminal. Check its prompt first. Only the current terminal starts selected.
+Queued means the client accepted the input. Check each terminal for the
+actual result. Retry only applies to rejected sends. If delivery is unknown,
+inspect the terminal before sending again.
+
+**Command history** holds up to 100 distinct commands from this panel in
+memory per connection. Prefix a line with a space to skip history. Reconnecting
+clears the list. Shell history and saved terminal output are separate and may
+include commands echoed by the remote system.
+
 ## Data and privacy
 
 Scoplen keeps a SQLCipher database for each Local or account namespace. The

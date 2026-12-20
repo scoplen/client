@@ -26,6 +26,7 @@ export interface SnippetTarget {
   source?: TeamSshSource | null;
   location?: { tab: number; pane: number };
   canSend: () => boolean;
+  rememberCommand?: (command: string) => void;
 }
 
 type TargetOutcome = "pending" | "sent" | "notSent" | "unknown";

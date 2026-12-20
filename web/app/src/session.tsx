@@ -19,7 +19,7 @@ import {
   type TerminalSnapshot,
   type TerminalSplitDirection,
 } from "@scoplen/terminal";
-import { ArrowDown, Bell, Columns2, Ellipsis, FolderOpen, Rows2, Search, X } from "lucide-react";
+import { ArrowDown, Bell, Columns2, Ellipsis, FolderOpen, History, ListChecks, Rows2, Search, X } from "lucide-react";
 import { Channel } from "@tauri-apps/api/core";
 import { Terminal, type TerminalSink, type TerminalSource } from "@scoplen/terminal/react";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -46,6 +46,8 @@ import { SessionFiles, type EnqueueFeedback, type FileOperationOutcome, type Fil
 import { dismissUploadAttention, initialUploadAttention, recordUploadAttention } from "./session-upload-attention";
 import { useSessionTransfers } from "./use-session-transfers";
 import { SessionSnippetsButton, type SnippetTarget } from "./session-snippets";
+import { SessionBatchDialog } from "./session-batch";
+import { SessionCommandHistory, type SessionCommandHistoryItem } from "./session-command-history";
 import { SessionSearch } from "./session-search";
 import { SessionForwards, useSessionForwards } from "./session-forwards";
 import type { ForwardController } from "./use-forwards";
@@ -583,6 +585,39 @@ export function SessionTerminal({
     changeFilesOpen,
   ]);
 
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [batchDraft, setBatchDraft] = useState<{ command: string; targets: SnippetTarget[] } | null>(null);
+  const [historyItems, setHistoryItems] = useState<SessionCommandHistoryItem[]>([]);
+  const [historyTransport, setHistoryTransport] = useState(transportId);
+  const historyButton = useRef<HTMLButtonElement>(null);
+  const batchButton = useRef<HTMLButtonElement>(null);
+  if (transportId !== historyTransport) {
+    setHistoryTransport(transportId);
+    setHistoryOpen(false);
+    setBatchDraft(null);
+    setHistoryItems([]);
+  }
+  // PTY keystrokes can be authentication responses. Only remember explicit commands
+  // accepted by the queue for this exact transport.
+  const localTarget = useCallback((): SnippetTarget | null => {
+    if (state !== "connected" || offline || closingView || !transportId) return null;
+    const canSend = () =>
+      mounted.current && currentTransport.current === transportId && !connectionEnded.current && !closing.current;
+    const rememberCommand = (command: string) => {
+      if (
+        !canSend() ||
+        command.length > 4096 ||
+        command.startsWith(" ") ||
+        /(?:password|passwd|token|secret|api[_-]?key|private[_-]?key|BEGIN (?:RSA|OPENSSH))/i.test(command)
+      )
+        return;
+      const item = { id: crypto.randomUUID(), command, at: Date.now() };
+      setHistoryItems((current) => [...current.filter((old) => old.command !== command).slice(-99), item]);
+    };
+    return canSend()
+      ? { sessionId, transportId, target: label, canSend, source: context?.source, rememberCommand }
+      : null;
+  }, [state, offline, closingView, transportId, sessionId, label, context?.source]);
   const inputSink = useMemo<TerminalSink>(
     () => ({
       async write(bytes) {
@@ -592,6 +627,14 @@ export function SessionTerminal({
       },
     }),
     [sessionId, transportId, commands],
+  );
+  const sendBatchCommand = useCallback(
+    async (target: SnippetTarget, bytes: Uint8Array): Promise<"sent" | "failed" | "unavailable"> => {
+      if (!target.canSend()) return "unavailable";
+      const result = await commands.sessionInput(target.sessionId, target.transportId, Array.from(bytes));
+      return result.status === "ok" ? "sent" : "failed";
+    },
+    [commands],
   );
   const { colors: sharedColors } = useTerminalColors();
   const terminal = useRef<ScoplenTerminalElement>(null);
@@ -688,16 +731,17 @@ export function SessionTerminal({
       }),
     [registerFocus, state, detailsOpen, findOpen],
   );
-  useEffect(
-    () =>
-      registerSnippetTarget?.(() => {
-        if (state !== "connected" || offline || closingView || !transportId) return null;
-        const canSend = () =>
-          mounted.current && currentTransport.current === transportId && !connectionEnded.current && !closing.current;
-        return canSend() ? { sessionId, transportId, target: label, canSend, source: context?.source } : null;
-      }),
-    [registerSnippetTarget, state, offline, closingView, transportId, sessionId, label, context?.source],
-  );
+  useEffect(() => registerSnippetTarget?.(localTarget), [registerSnippetTarget, localTarget]);
+  const openBatch = (command: string) => {
+    const target = localTarget();
+    if (!target) return;
+    const targets = (getSnippetTargets?.() ?? [target]).map((candidate) =>
+      candidate.location
+        ? { ...candidate, target: candidate.target + " · " + t("palette.location", candidate.location) }
+        : candidate,
+    );
+    setBatchDraft({ command, targets });
+  };
   const menu = useContextMenu();
 
   // The remote terminal follows the window: the size is sent once the session
@@ -1226,6 +1270,16 @@ export function SessionTerminal({
               canSend={() => currentTransport.current === transportId && !connectionEnded.current && !closing.current}
             />
           ) : null}
+          {active && !offline && !closingView && state === "connected" && transportId && historyItems.length ? (
+            <IconButton ref={historyButton} label={t("session.history.title")} onClick={() => setHistoryOpen(true)}>
+              <History aria-hidden="true" className="size-4" />
+            </IconButton>
+          ) : null}
+          {visibleTransport ? (
+            <IconButton ref={batchButton} label={t("session.batch.title")} onClick={() => openBatch("")}>
+              <ListChecks aria-hidden="true" className="size-4" />
+            </IconButton>
+          ) : null}
           {!offline &&
           !closingView &&
           (state === "connected" || !!transfers.snapshot?.items.length || !!transfers.snapshot?.recent.length) ? (
@@ -1290,6 +1344,78 @@ export function SessionTerminal({
           onClose={() => {
             setFindOpen(false);
             if (selected.current) terminal.current?.focusInput();
+          }}
+        />
+        <SessionCommandHistory
+          open={active && historyOpen}
+          items={historyItems}
+          onClose={() => setHistoryOpen(false)}
+          finalFocus={() => historyButton.current}
+          onInsert={async (command) => {
+            const target = localTarget();
+            if (!target || (await sendBatchCommand(target, new TextEncoder().encode(command))) !== "sent")
+              throw new Error("insertFailed");
+          }}
+          onRun={(command) => {
+            setHistoryOpen(false);
+            openBatch(command);
+          }}
+          onCopy={(command) => (clipboard ?? navigator.clipboard).writeText(command)}
+          onClear={() => setHistoryItems([])}
+          labels={{
+            title: t("session.history.title"),
+            description: t("session.history.description"),
+            close: t("session.history.close"),
+            search: t("session.history.search"),
+            searchPlaceholder: t("session.history.searchPlaceholder"),
+            clear: t("session.history.clear"),
+            clearTitle: t("session.history.clearTitle"),
+            empty: t("session.history.empty"),
+            insert: t("session.history.insert"),
+            run: t("session.history.run"),
+            copy: t("session.history.copy"),
+            copied: t("session.history.copied"),
+            recent: t("session.history.recent"),
+            insertFailed: t("session.history.insertFailed"),
+            copyFailed: t("session.clipboardUnavailable"),
+          }}
+        />
+        <SessionBatchDialog
+          open={!!visibleTransport && batchDraft !== null}
+          initialCommand={batchDraft?.command}
+          initialSessionId={sessionId}
+          targets={batchDraft?.targets ?? []}
+          onSent={(command, target) => target.rememberCommand?.(command)}
+          onClose={() => setBatchDraft(null)}
+          finalFocus={() => batchButton.current}
+          send={sendBatchCommand}
+          labels={{
+            title: t("session.batch.title"),
+            description: t("session.batch.description"),
+            close: t("session.batch.close"),
+            command: t("session.batch.command"),
+            placeholder: t("session.batch.placeholder"),
+            targets: t("session.batch.targets"),
+            selectAll: t("session.batch.selectAll"),
+            clearSelection: t("session.batch.clearSelection"),
+            run: t("session.batch.run"),
+            retry: t("session.batch.retry"),
+            cancel: t("session.batch.cancel"),
+            empty: t("session.batch.empty"),
+            noSelection: t("session.batch.noSelection"),
+            required: t("session.batch.required"),
+            invalidCommand: t("session.batch.invalidCommand"),
+            confirmTitle: t("session.batch.confirmTitle"),
+            confirmBody: t("session.batch.confirmBody"),
+            confirm: t("session.batch.confirm"),
+            status: {
+              pending: t("session.batch.status.pending"),
+              running: t("session.batch.status.running"),
+              sent: t("session.batch.status.sent"),
+              failed: t("session.batch.status.failed"),
+              unavailable: t("session.batch.status.unavailable"),
+              unknown: t("session.batch.status.unknown"),
+            },
           }}
         />
       </header>

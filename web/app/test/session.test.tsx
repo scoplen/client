@@ -188,6 +188,38 @@ it("keeps the same transport across blur, a hidden window and background output"
   }
 });
 
+it("keeps only explicitly queued commands in this transport's history and reviews before replay", async () => {
+  const f = fixture();
+  const user = userEvent.setup();
+  const view = render(sessionView());
+  const c = await connect(f);
+  await c.ready();
+  const terminal = view.container.querySelector("scoplen-terminal") as ScoplenTerminalElement;
+  await terminal.send(new TextEncoder().encode("private input with spaces\r"));
+  const history = () => screen.queryByRole("button", { name: en["session.history.title"] });
+  expect(history()).toBeNull();
+  await user.click(screen.getByRole("button", { name: en["session.batch.title"] }));
+  const command = screen.getByRole("textbox", { name: en["session.batch.command"] });
+  await user.type(command, "uptime");
+  await user.click(screen.getByRole("button", { name: en["session.batch.run"] }));
+  expect(await screen.findByText(en["session.batch.status.sent"])).toBeTruthy();
+  expect(f.matching("session_input").at(-1)?.args).toMatchObject({
+    transportId: c.transportId,
+    data: Array.from(new TextEncoder().encode("uptime\r")),
+  });
+  await user.click(screen.getByRole("button", { name: en["session.batch.cancel"] }));
+  await user.click(history()!);
+  expect(screen.getByText("uptime")).toBeTruthy();
+  expect(screen.queryByText(/private input/)).toBeNull();
+  await user.click(screen.getByRole("button", { name: en["session.history.run"] }));
+  expect(screen.getByDisplayValue("uptime")).toBeTruthy();
+  expect(f.matching("session_input")).toHaveLength(2);
+  const next = await c.start(true);
+  await next.ready();
+  expect(history()).toBeNull();
+  expect(screen.queryByDisplayValue("uptime")).toBeNull();
+});
+
 function outputFrame(transportId: string, text: string): ArrayBuffer {
   const data = new TextEncoder().encode(text);
   const bytes = new Uint8Array(16 + data.length);

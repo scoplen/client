@@ -52,6 +52,8 @@ See the [CLI guide](docs/cli.md) for profiles, interactive workspace commands an
 | Work with remote files | [Open Files](docs/interface.md#files) on the existing SSH connection to preview, compare and transfer files. |
 | Reach a private service | [Start a tunnel](docs/interface.md#tunnels) on demand or attach it to a login. |
 | Find a common action | Use the connection palette to add a host, import OpenSSH settings, or open workspaces, tunnels and settings. |
+| Run a command across sessions | Open **Run on active terminals**, select the shells at a prompt and review the command before sending. |
+| Reuse a sent command | **Command history** lists commands queued through that panel for this connection. It never records terminal keystrokes. |
 | Move to a second computer | [Enable Sync](docs/sync.md), review what leaves Local and sign in to the same workspace. |
 
 Scoplen encrypts the local store with SQLCipher. Direct SSH and local editing
