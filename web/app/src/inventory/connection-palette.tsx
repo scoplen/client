@@ -9,6 +9,7 @@ import type { SessionState } from "../session";
 import { useInventory, type HostSummary } from "./api";
 import { loginTitle, reviewedLogin, sshEndpoint } from "./connection-login";
 import { routeText } from "./labels";
+import type { PaletteAction } from "./palette-actions";
 import { invalidQuickConnectText } from "./quick-connect";
 import { useLoad } from "./use-load";
 
@@ -63,6 +64,7 @@ export function ConnectionPalette({
   onConnect,
   onReview,
   onTunnels,
+  actions = [],
 }: {
   panes: PalettePane[];
   finalFocus: () => HTMLElement | false;
@@ -71,6 +73,7 @@ export function ConnectionPalette({
   onConnect: (target: SessionTarget, label: string, revision: string) => void;
   onReview: (target: QuickConnectTarget) => void;
   onTunnels: () => void;
+  actions?: PaletteAction[];
 }) {
   const { t } = useI18n();
   const api = useInventory();
@@ -243,8 +246,36 @@ export function ConnectionPalette({
       detail: t("palette.location", { tab: pane.tab, pane: pane.pane }),
       run: () => onFocusPane(pane.id, true),
     }));
-  const tunnelLabel = t("tunnels.title");
-  const choices = [...returns, ...(exact ? saved : saved.slice(0, Math.max(12, 36 - returns.length))), ...files];
+  const actionChoices: Choice[] = [];
+  if (!exact && !unsafePaste && !command) {
+    for (const action of actions) {
+      if (action.id === "action:tunnels" || !matches(`${action.label} ${action.detail ?? ""}`, trimmed)) continue;
+      actionChoices.push({
+        id: action.id,
+        icon: action.icon,
+        action: "palette.action",
+        title: action.label,
+        detail: action.detail,
+        run: action.run,
+      });
+    }
+    if (matches(t("tunnels.title"), trimmed)) {
+      const tunnels = actions.find((action) => action.id === "action:tunnels");
+      actionChoices.push({
+        id: "action:tunnels",
+        icon: tunnels?.icon ?? Cable,
+        action: "tunnels.title",
+        title: "",
+        run: tunnels?.run ?? onTunnels,
+      });
+    }
+  }
+  const choices = [
+    ...returns,
+    ...(exact ? saved : saved.slice(0, Math.max(12, 36 - returns.length))),
+    ...files,
+    ...actionChoices,
+  ];
   if (
     !reviewed &&
     !unsafePaste &&
@@ -252,9 +283,6 @@ export function ConnectionPalette({
     (command || (hosts.state === "ready" && !trimmed.includes(" ") && !saved.length && !matchingPanes.length))
   ) {
     choices.push({ id: "review", icon: Search, action: "quick.review", title: trimmed });
-  }
-  if (!reviewed && !unsafePaste && !command && (!trimmed || matches(tunnelLabel, trimmed))) {
-    choices.push({ id: "tunnels", icon: Cable, action: "tunnels.title", title: "", run: onTunnels });
   }
   const changed =
     reviewed &&
@@ -268,7 +296,10 @@ export function ConnectionPalette({
       if (saved.length && !Array.from(matchedLogins.keys()).some((id) => liveLogins.has(id))) return;
       return returns[0];
     }
-    return saved[0] ?? choices.find((choice) => choice.id === "review");
+    const exactAction = actionChoices.find(
+      (choice) => (choice.title || t(choice.action)).toLowerCase() === trimmed.toLowerCase(),
+    );
+    return saved[0] ?? exactAction ?? choices.find((choice) => choice.id === "review");
   };
   const selected = cursor ? choices.find((choice) => choice.id === cursor) : defaultChoice();
 
@@ -362,6 +393,7 @@ export function ConnectionPalette({
           !command &&
           !!trimmed &&
           !unsafePaste &&
+          !actionChoices.length &&
           !matchingPanes.length &&
           !saved.length ? (
             <p className="mb-2 text-sm text-muted-foreground">{t("palette.noMatch")}</p>

@@ -1456,6 +1456,7 @@ export const en = {
   "palette.files": "Open files",
   "palette.loading": "Searching hosts…",
   "palette.noMatch": "No matching terminals or hosts.",
+  "palette.action": "Action",
   "palette.choose": "Choose",
   "palette.open": "Open",
   "palette.close": "Close",

@@ -23,6 +23,7 @@ import { Frame } from "./frame";
 import { HostsHome } from "./inventory/home";
 import { AddHostDialog } from "./inventory/add-host";
 import { ConnectionPalette } from "./inventory/connection-palette";
+import { createPaletteActions } from "./inventory/palette-actions";
 import { InventoryContext } from "./inventory/api";
 import { createInventoryApi } from "./inventory/core-api";
 import { SessionTerminal, type LiveTerminal, type SessionState } from "./session";
@@ -167,6 +168,7 @@ export function Shell({
     OpenedWorkspace["forwards"][number] & { result: ForwardStartResult | null }
   > | null>(null);
   const [tunnelsRequest, setTunnelsRequest] = useState(0);
+  const [openSshImportRequest, setOpenSshImportRequest] = useState(0);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [quickAdd, setQuickAdd] = useState<QuickConnectTarget | null>(null);
   const paletteOpener = useRef<HTMLElement | null>(null);
@@ -427,6 +429,41 @@ export function Shell({
         ];
       })
     : [];
+  const paletteActions = createPaletteActions({
+    labels: {
+      addHost: t("hosts.add"),
+      settings: t("frame.settings"),
+      workspaces: t("workspaces.title"),
+      tunnels: t("tunnels.title"),
+      importOpenSsh: t("hosts.importOpenSsh"),
+    },
+    onAddHost: () => {
+      setPaletteOpen(false);
+      setQuickAdd({ address: "", username: null, port: null });
+    },
+    onSettings: () => {
+      setPaletteOpen(false);
+      setSetupRequest(0);
+      setSettingsSection("appearance");
+      setView("settings");
+    },
+    onWorkspaces: () => {
+      setPaletteOpen(false);
+      setWorkspacesOpen(true);
+    },
+    onTunnels: () => {
+      setPaletteOpen(false);
+      setActiveTab("hosts");
+      setView("hosts");
+      setTunnelsRequest((value) => value + 1);
+    },
+    onImportOpenSsh: () => {
+      setPaletteOpen(false);
+      setActiveTab("hosts");
+      setView("hosts");
+      setOpenSshImportRequest((value) => value + 1);
+    },
+  });
   const availablePeers = layout.panes.flatMap(({ id }) => {
     const peer = comparisonPeers[id];
     return peer && !closingPanes.includes(id) ? [peer] : [];
@@ -504,6 +541,7 @@ export function Shell({
                 setView("hosts");
                 setTunnelsRequest((value) => value + 1);
               }}
+              actions={paletteActions}
             />
           ) : null}
           {quickAdd ? (
@@ -631,6 +669,8 @@ export function Shell({
                       onConnect={openSession}
                       onViewOutput={viewOutput}
                       activeTerminals={activeTerminals}
+                      openSshImportRequest={openSshImportRequest}
+                      onImportStarted={() => setOpenSshImportRequest(0)}
                     />
                   </main>
                 </ForwardOwnersContext.Provider>

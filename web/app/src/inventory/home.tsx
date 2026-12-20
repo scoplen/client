@@ -30,7 +30,7 @@ import {
   Trash2,
   UserRound,
 } from "lucide-react";
-import { useContext, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useI18n } from "../i18n";
 import { AddHostDialog } from "./add-host";
 import { loginTitle, reviewedLogin, sshEndpoint } from "./connection-login";
@@ -63,6 +63,8 @@ export function HostsHome({
   onViewOutput,
   activeTerminals,
   initialSection = null,
+  openSshImportRequest = 0,
+  onImportStarted,
 }: {
   /** Whether the logins, keys, and routes editors are offered. */
   manage?: boolean;
@@ -70,6 +72,8 @@ export function HostsHome({
   onViewOutput?: (output: import("../ipc/bindings").SavedTerminalOutput) => void;
   activeTerminals?: ReadonlyMap<Id, ActiveTerminal>;
   initialSection?: ManageSection | null;
+  openSshImportRequest?: number;
+  onImportStarted?: () => void;
 } = {}) {
   const { t } = useI18n();
   const api = useInventory();
@@ -82,6 +86,15 @@ export function HostsHome({
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [toast, setToast] = useState<Toast>(null);
   const importing = useOpenSshImport((message) => setToast({ message }));
+  const { start: startOpenSshImport } = importing;
+  const openedImportRequest = useRef(0);
+  useEffect(() => {
+    if (openSshImportRequest === openedImportRequest.current) return;
+    openedImportRequest.current = openSshImportRequest;
+    if (!openSshImportRequest) return;
+    onImportStarted?.();
+    void startOpenSshImport();
+  }, [openSshImportRequest, onImportStarted, startOpenSshImport]);
   const [forgetting, setForgetting] = useState<RecentSession | null>(null);
   const forgetTrigger = useRef<HTMLButtonElement | null>(null);
   const [reconnectBusy, setReconnectBusy] = useState<Id | null>(null);

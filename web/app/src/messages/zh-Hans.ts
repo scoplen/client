@@ -1297,6 +1297,7 @@ export const zhHans: Messages = {
   "palette.files": "打开文件",
   "palette.loading": "正在搜索主机…",
   "palette.noMatch": "没有匹配的终端或主机。",
+  "palette.action": "操作",
   "palette.choose": "选择",
   "palette.open": "打开",
   "palette.close": "关闭",
