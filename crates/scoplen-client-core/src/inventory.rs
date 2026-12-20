@@ -3410,7 +3410,7 @@ fn credential_input(sign_in: SignIn) -> Result<PreparedHostCredential, AddHostEr
             ))
         }
         SignIn::KeyFile { path } => {
-            let bytes = read_private_key_file(&path)?;
+            let bytes = canonicalize_private_key(read_private_key_file(&path)?)?;
             validate_private_key(&bytes)?;
             Ok((CredentialKind::PrivateKey, CredentialBinding::Shared, Some(bytes), None))
         }
@@ -3418,7 +3418,7 @@ fn credential_input(sign_in: SignIn) -> Result<PreparedHostCredential, AddHostEr
             if key.len() as u64 > MAX_PRIVATE_KEY_BYTES {
                 return Err(AddHostError::KeyTooLarge);
             }
-            let bytes = key.into_bytes();
+            let bytes = canonicalize_private_key(key.into_bytes())?;
             validate_private_key(&bytes)?;
             Ok((CredentialKind::PrivateKey, CredentialBinding::Shared, Some(bytes), None))
         }
@@ -3470,6 +3470,17 @@ fn validate_private_key(bytes: &[u8]) -> Result<(), AddHostError> {
         return Err(AddHostError::PublicKey);
     }
     if text.contains("PRIVATE KEY") { Ok(()) } else { Err(AddHostError::NotAPrivateKey) }
+}
+
+fn canonicalize_private_key(bytes: Vec<u8>) -> Result<Vec<u8>, AddHostError> {
+    if !String::from_utf8_lossy(&bytes).contains("-----BEGIN RSA PRIVATE KEY-----") {
+        return Ok(bytes);
+    }
+    let material = SecretVec::new(bytes);
+    let key = crate::connection::read_software_key(&material)
+        .map_err(|_| AddHostError::NotAPrivateKey)?;
+    let canonical = key.to_openssh(ssh_key::LineEnding::LF).map_err(add_failed)?;
+    Ok(canonical.as_bytes().to_vec())
 }
 
 fn text(value: String) -> scoplen_model::cbor::Value {
@@ -3891,6 +3902,26 @@ mod tests {
         }
         assert_eq!(inventory.store.list(scoplen_model::ObjectType::CREDENTIAL).unwrap().len(), 1);
         assert!(!inventory.store.is_implicit(parse_id(&label.id).unwrap()).unwrap());
+    }
+
+    #[test]
+    fn legacy_rsa_key_import_is_stored_in_open_ssh_format() {
+        let mut rng = ssh_key::rand_core::UnwrapErr(ssh_key::getrandom::SysRng);
+        let key = ssh_key::PrivateKey::random(&mut rng, ssh_key::Algorithm::Rsa { hash: None })
+            .expect("test RSA key");
+        let rsa = rsa::RsaPrivateKey::try_from(key.key_data().rsa().expect("RSA keypair"))
+            .expect("RSA conversion");
+        let pem = rsa::pkcs1::EncodeRsaPrivateKey::to_pkcs1_pem(&rsa, rsa::pkcs8::LineEnding::LF)
+            .expect("PKCS#1 encoding");
+
+        let (_, _, secret, _) =
+            credential_input(SignIn::KeyText { key: pem.to_string() }).expect("import key");
+        let secret = secret.expect("stored key");
+        let parsed = ssh_key::PrivateKey::from_openssh(&secret).expect("OpenSSH key");
+        assert_eq!(
+            parsed.public_key().to_openssh().unwrap(),
+            key.public_key().to_openssh().unwrap()
+        );
     }
 
     #[test]

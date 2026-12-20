@@ -29,6 +29,7 @@ scoplen-crypto.workspace = true
 scoplen-model.workspace = true
 scoplen-ssh.workspace = true
 ssh-key.workspace = true
+rsa.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

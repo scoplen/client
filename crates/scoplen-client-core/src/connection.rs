@@ -20,6 +20,7 @@ use base64::{
     Engine as _,
     engine::general_purpose::{STANDARD, STANDARD_NO_PAD},
 };
+use rsa::pkcs1::DecodeRsaPrivateKey;
 use scoplen_client_platform::credentials;
 use scoplen_crypto::{Ed25519SigningKey, P256SigningKey, SecretVec};
 use scoplen_ssh::{
@@ -1097,14 +1098,32 @@ fn parse_device_key(
     Ok(signer)
 }
 
-fn read_software_key(material: &SecretVec) -> Result<PrivateKey, SshConnectionError> {
+pub(crate) fn read_software_key(material: &SecretVec) -> Result<PrivateKey, SshConnectionError> {
     if material.len() > MAX_SSH_INPUT {
         return Err(SshConnectionError::InputTooLarge {
             field: "private key",
             limit: MAX_SSH_INPUT,
         });
     }
-    PrivateKey::from_openssh(material.as_bytes()).map_err(|_| SshConnectionError::InvalidPrivateKey)
+    if let Ok(key) = PrivateKey::from_openssh(material.as_bytes()) {
+        return Ok(key);
+    }
+
+    // `ssh-key` intentionally parses only the native OpenSSH private-key
+    // envelope. OpenSSH still commonly emits RSA keys in the older PKCS#1
+    // PEM envelope (`BEGIN RSA PRIVATE KEY`). Parse that envelope here and
+    // convert it to the same key type used by the SSH signer. This keeps the
+    // stored secret unchanged while allowing both desktop and sssh to use it.
+    let text = std::str::from_utf8(material.as_bytes())
+        .map_err(|_| SshConnectionError::InvalidPrivateKey)?;
+    if !text.contains("-----BEGIN RSA PRIVATE KEY-----") {
+        return Err(SshConnectionError::InvalidPrivateKey);
+    }
+    let rsa = rsa::RsaPrivateKey::from_pkcs1_pem(text)
+        .map_err(|_| SshConnectionError::InvalidPrivateKey)?;
+    let keypair = ssh_key::private::RsaKeypair::try_from(rsa)
+        .map_err(|_| SshConnectionError::InvalidPrivateKey)?;
+    Ok(PrivateKey::from(keypair))
 }
 
 fn validate_private_key_kdf(kdf: &Kdf) -> Result<(), SshConnectionError> {
@@ -1901,6 +1920,29 @@ mod tests {
             ));
             assert!(!format!("{material:?}").contains("OPENSSH PRIVATE KEY"));
         }
+    }
+
+    #[test]
+    fn software_key_parser_accepts_legacy_rsa_pkcs1_pem() {
+        let mut rng = ssh_key::rand_core::UnwrapErr(ssh_key::getrandom::SysRng);
+        let openssh =
+            PrivateKey::random(&mut rng, Algorithm::Rsa { hash: None }).expect("test RSA key");
+        let rsa = rsa::RsaPrivateKey::try_from(openssh.key_data().rsa().expect("RSA keypair"))
+            .expect("RSA conversion");
+        let pem = rsa::pkcs1::EncodeRsaPrivateKey::to_pkcs1_pem(&rsa, rsa::pkcs8::LineEnding::LF)
+            .expect("PKCS#1 encoding");
+        let material = SecretVec::new(pem.as_bytes().to_vec());
+
+        let parsed = parse_software_key(&material, None).expect("legacy RSA key");
+        assert!(matches!(parsed, SoftwareKeySigner::Rsa(_)));
+        assert_eq!(
+            read_software_key(&material)
+                .expect("legacy RSA key")
+                .public_key()
+                .to_openssh()
+                .expect("public key encoding"),
+            openssh.public_key().to_openssh().expect("public key encoding")
+        );
     }
 
     #[test]

@@ -396,8 +396,9 @@ fn identity_material(
             .read(Path::new(file), 65536)
             .map_err(|_| OpenSshImportError::IdentityNotFound { path: file.into() })?,
     );
+    let material = SecretVec::new(bytes.to_vec());
     let unavailable = || OpenSshImportError::CredentialUnavailable { alias: alias.into() };
-    if let Ok(private) = ssh_key::PrivateKey::from_openssh(bytes.as_slice()) {
+    if let Ok(private) = crate::connection::read_software_key(&material) {
         if !matches!(
             private.algorithm().as_str(),
             "ssh-ed25519"
@@ -408,9 +409,19 @@ fn identity_material(
         ) {
             return Err(unavailable());
         }
-        let material = CredentialMaterial::PrivateKey(SecretVec::new(bytes.to_vec()));
-        private_key_passphrase_required(&material).map_err(|_| unavailable())?;
-        Ok((material, private.public_key().to_openssh().map_err(|_| unavailable())?))
+        let stored = if String::from_utf8_lossy(&bytes).contains("-----BEGIN RSA PRIVATE KEY-----")
+        {
+            private
+                .to_openssh(ssh_key::LineEnding::LF)
+                .map_err(|_| unavailable())?
+                .as_bytes()
+                .to_vec()
+        } else {
+            material.as_bytes().to_vec()
+        };
+        let credential = CredentialMaterial::PrivateKey(SecretVec::new(stored));
+        private_key_passphrase_required(&credential).map_err(|_| unavailable())?;
+        Ok((credential, private.public_key().to_openssh().map_err(|_| unavailable())?))
     } else {
         if !allow_agent {
             return Err(unavailable());

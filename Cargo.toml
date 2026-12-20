@@ -21,6 +21,7 @@ scoplen-client-platform = { path = "crates/scoplen-client-platform" }
 scoplen-ssh = { git = "https://github.com/scoplen/proto.git", rev = "be12fcdf246f1cab4602e65e495f7bc123d62e7a" }
 scoplen-api = { git = "https://github.com/scoplen/proto.git", rev = "be12fcdf246f1cab4602e65e495f7bc123d62e7a" }
 ssh-key = { version = "=0.7.0-rc.11", default-features = false, features = ["ed25519", "encryption", "getrandom", "p256", "p384", "p521", "rsa", "std"] }
+rsa = { version = "=0.10.0-rc.18", default-features = false, features = ["encoding"] }
 base64 = "0.22.1"
 rcgen = { version = "0.14.7", default-features = false, features = ["ring", "crypto"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider", "http2"] }
