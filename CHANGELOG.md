@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.1.0-rc.3
+
+This candidate expands the desktop workflows while keeping Local SSH independent
+of an account or hosted service.
+
+### Added
+
+- Parse reviewed ssh://, host:port and bracketed IPv6 endpoints in Quick Connect.
+- Open a read-only Linux host monitor on a separate SSH channel without interrupting the terminal.
+- Search and filter SFTP directories, preview and search remote text, format JSON for reading and download the original file.
+- Search snippets, insert a reviewed command without sending it, run a reviewed command across selected terminals and inspect delivery status.
+- Pin and rename tabs, jump between them with keyboard shortcuts, maximize a split pane and show unread output on hidden sessions.
+- Inspect connection timing and byte counters without copying host names or terminal output.
+
+### Changed
+
+- Team controls are rendered only after the server capability check confirms that Teams are enabled.
+- Clipboard copies for team invitation passwords request exclusion from supported clipboard history integrations.
+- OpenSSH export matching accepts legacy PKCS#1 RSA private keys already supported for connection authentication.
+- Preview release discovery accepts GitHub's public Atom feed and continues to verify signed update manifests.
+
+### Compatibility
+
+RC.3 introduces no database migration or server configuration change from RC.2.
+The Windows x64 preview remains unsigned until Authenticode credentials are available.
+
 ## 0.1.0-rc.2
 
 Install this candidate manually if you use RC.1. It includes the desktop
