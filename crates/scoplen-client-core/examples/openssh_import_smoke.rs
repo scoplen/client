@@ -118,7 +118,7 @@ async fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         &profile_id,
         None,
         true,
-        store,
+        store.clone(),
         |event| {
             match event {
                 SessionEvent::Ready { transport_id, .. } => {
@@ -146,9 +146,15 @@ async fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         |_, _| {},
     ));
     let exercise = Box::pin(async {
-        let result =
-            Box::pin(exercise(&manager, scratch.path(), "import", &mut ready_rx, &mut output_rx))
-                .await;
+        let result = Box::pin(exercise(
+            &manager,
+            &store,
+            scratch.path(),
+            "import",
+            &mut ready_rx,
+            &mut output_rx,
+        ))
+        .await;
         let _ = manager.close("imported-terminal");
         result
     });
@@ -171,19 +177,28 @@ async fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(live.logins[0].id, profile_id);
     assert_eq!(std::fs::read_to_string(&source)?, source_text);
     println!(
-        "OpenSSH import and portable generated-key export/import/reopen, SSH, resize and binary SFTP passed"
+        "OpenSSH import and portable generated-key export/import/reopen, Linux metrics, SSH, resize and binary SFTP passed"
     );
     Ok(())
 }
 
 async fn exercise(
     manager: &SessionManager,
+    store: &Arc<Store>,
     scratch: &Path,
     prefix: &str,
     ready: &mut mpsc::UnboundedReceiver<String>,
     output: &mut mpsc::UnboundedReceiver<Vec<u8>>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let transport = ready.recv().await.ok_or("imported terminal did not become ready")?;
+    // Exercise more channels than the default OpenSSH MaxSessions, then use
+    // the original shell and SFTP to catch leaked or misdirected probes.
+    for _ in 0..12 {
+        let sample = manager.host_sample(store, "imported-terminal", &transport).await?;
+        assert!(sample.memory_total_ki_b > 0.0 && sample.cpu_total >= sample.cpu_idle);
+        assert!(sample.uptime_seconds > 0.0);
+        assert!(sample.root_total_ki_b.is_some_and(|size| size > 0.0));
+    }
     manager.resize("imported-terminal", &transport, 100, 30)?;
     manager.input(
         "imported-terminal",
@@ -340,7 +355,7 @@ async fn portable_generated_roundtrip(
         &login,
         None,
         true,
-        reopened,
+        reopened.clone(),
         |event| {
             match event {
                 SessionEvent::Ready { transport_id, .. } => {
@@ -366,9 +381,15 @@ async fn portable_generated_roundtrip(
         |_, _| {},
     ));
     let exercise = Box::pin(async {
-        let result =
-            Box::pin(exercise(&manager, scratch.path(), "portable", &mut ready_rx, &mut output_rx))
-                .await;
+        let result = Box::pin(exercise(
+            &manager,
+            &reopened,
+            scratch.path(),
+            "portable",
+            &mut ready_rx,
+            &mut output_rx,
+        ))
+        .await;
         let _ = manager.close("imported-terminal");
         result
     });

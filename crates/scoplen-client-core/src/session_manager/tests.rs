@@ -1483,6 +1483,90 @@ async fn rejected_saved_password_fails_and_preserves_manual_retry_without_automa
 }
 
 #[tokio::test]
+async fn host_sample_uses_a_separate_channel_and_stays_bound_to_the_ready_profile() {
+    use crate::connection::{
+        preparation::{PreparationEvent, PreparationResponse},
+        test_peer::{Authentication, Peer},
+    };
+    for mode in [Authentication::Forwarding, Authentication::Password] {
+        let peer = Peer::with_authentication(mode).await;
+        let (_dir, local) = store();
+        let (_other_dir, other) = store();
+        let host = Inventory::new(local.clone())
+            .add_host(NewHost {
+                name: None,
+                address: "127.0.0.1".into(),
+                port: Some(peer.port),
+                username: "trust-fixture".into(),
+                sign_in: SignIn::Password { password: "disposable-trust-password".into() },
+            })
+            .unwrap();
+        let manager = SessionManager::default();
+        manager.reserve("terminal", true).unwrap();
+        let (ready, mut events) = mpsc::unbounded_channel();
+        let (output, mut bytes) = mpsc::unbounded_channel();
+        let run = manager.run(
+            "terminal",
+            &host.logins[0].id,
+            None,
+            true,
+            local.clone(),
+            |event| {
+                match event {
+                    SessionEvent::Preparation { transport_id, event } => {
+                        if let PreparationEvent::Trust { prompt_id, .. } = *event {
+                            manager.respond(
+                                "terminal",
+                                &transport_id,
+                                &prompt_id,
+                                PreparationResponse::AcceptHostKey,
+                            )?;
+                        }
+                    }
+                    SessionEvent::Ready { transport_id, .. } => ready.send(transport_id).unwrap(),
+                    SessionEvent::Failed { .. } => panic!("monitor must not terminate the shell"),
+                    _ => {}
+                }
+                Ok(())
+            },
+            |_, data| {
+                output.send(data).unwrap();
+                Ok(())
+            },
+            |_, _| {},
+        );
+        let sample = async {
+            let transport = events.recv().await.unwrap();
+            assert!(manager.host_sample(&other, "terminal", &transport).await.is_err());
+            assert!(
+                manager.host_sample(&local, "terminal", &Uuid::nil().to_string()).await.is_err()
+            );
+            let result = manager.host_sample(&local, "terminal", &transport).await;
+            assert!(bytes.recv().await.unwrap().starts_with(b"\x1b[32m"));
+            if mode == Authentication::Forwarding {
+                let sample = result.unwrap();
+                assert_eq!(sample.cpu_idle, 30.0);
+                assert_eq!(sample.root_used_ki_b, Some(200.0));
+                manager.input("terminal", &transport, b"still here".to_vec()).unwrap();
+                assert_eq!(bytes.recv().await.unwrap(), b"still here");
+            } else {
+                assert!(result.is_err());
+                manager.resize("terminal", &transport, 90, 25).unwrap();
+            }
+            assert_eq!(peer.authentications.load(Ordering::SeqCst), 1);
+            assert_eq!(peer.session_channels.load(Ordering::SeqCst), 2);
+            manager.close("terminal").unwrap();
+            assert!(manager.host_sample(&local, "terminal", &transport).await.is_err());
+        };
+        let (outcome, ()) =
+            tokio::time::timeout(Duration::from_secs(20), async { tokio::join!(run, sample) })
+                .await
+                .unwrap();
+        outcome.unwrap();
+    }
+}
+
+#[tokio::test]
 async fn real_ssh_output_checkpoint_survives_encrypted_reopen_and_offline_read() {
     use crate::connection::preparation::{PreparationEvent, PreparationResponse};
     let peer = crate::connection::test_peer::Peer::start().await;

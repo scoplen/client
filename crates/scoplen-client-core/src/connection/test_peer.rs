@@ -242,6 +242,13 @@ impl server::Handler for Handler {
             session.channel_success(channel)?;
             session.data(channel, b"scoplen-interactive-ok".to_vec())?;
             session.exit_status_request(channel, 0)?;
+        } else if command == crate::session_manager::monitor::PROBE
+            && self.mode == Authentication::Forwarding
+        {
+            session.channel_success(channel)?;
+            session
+                .data(channel, b"SC1 100 30 2000 400 0 0 90.5 0.12 50 20\n500 200\n".to_vec())?;
+            session.exit_status_request(channel, 0)?;
         } else if command == b"oversized-output" {
             session.channel_success(channel)?;
             for _ in 0..super::MAX_SSH_OUTPUT / (32 * 1024) {

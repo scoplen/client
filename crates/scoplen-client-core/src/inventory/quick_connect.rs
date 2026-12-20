@@ -30,7 +30,7 @@ pub enum QuickConnectError {
     InvalidText,
 }
 
-/// Parse a host, user@host, or the literal `ssh [-p PORT] [USER@]HOST` form.
+/// Parse a literal SSH endpoint, an authority-only SSH URI or `ssh [-p PORT] [USER@]HOST`.
 /// This performs no lookup, expansion, persistence, or network access.
 pub fn parse_quick_connect(text: &str) -> Result<QuickConnectTarget, QuickConnectError> {
     use QuickConnectError as Error;
@@ -40,15 +40,11 @@ pub fn parse_quick_connect(text: &str) -> Result<QuickConnectTarget, QuickConnec
     }
     let mut words = text.split_ascii_whitespace();
     let first = words.next().ok_or(Error::InvalidAddress)?;
-    let (target, port) = if first == "ssh" {
+    let (target, option_port) = if first == "ssh" {
         match words.next() {
             Some("-p") => {
                 let port = words.next().ok_or(Error::InvalidPort)?;
-                let port = port
-                    .parse::<u16>()
-                    .ok()
-                    .filter(|number| *number != 0 && port.bytes().all(|byte| byte.is_ascii_digit()))
-                    .ok_or(Error::InvalidPort)?;
+                let port = parse_port(port)?;
                 (words.next().ok_or(Error::InvalidAddress)?, Some(port))
             }
             Some(target) => (target, None),
@@ -68,7 +64,14 @@ pub fn parse_quick_connect(text: &str) -> Result<QuickConnectTarget, QuickConnec
         });
     }
 
-    let (username, address) = match target.split_once('@') {
+    // Do not decode or normalize URI input into a different destination. In particular,
+    // credentials, escaped delimiters, paths and remote commands have no representation here.
+    let (authority, uri) = match target.split_once("://") {
+        Some((scheme, value)) if scheme.eq_ignore_ascii_case("ssh") => (value, true),
+        Some(_) => return Err(Error::InvalidAddress),
+        None => (target, false),
+    };
+    let (username, endpoint) = match authority.split_once('@') {
         Some((username, address)) => {
             if username.is_empty()
                 || username.len() > 255
@@ -81,20 +84,44 @@ pub fn parse_quick_connect(text: &str) -> Result<QuickConnectTarget, QuickConnec
             }
             (Some(username.to_owned()), address)
         }
-        None => (None, target),
+        None => (None, authority),
     };
-    let address = if let Some(unbracketed) =
-        address.strip_prefix('[').and_then(|value| value.strip_suffix(']'))
-    {
-        unbracketed.parse::<Ipv6Addr>().map_err(|_| Error::InvalidAddress)?;
-        unbracketed
+    let (address, suffix) = if let Some(bracketed) = endpoint.strip_prefix('[') {
+        let (host, rest) = bracketed.split_once(']').ok_or(Error::InvalidAddress)?;
+        host.parse::<Ipv6Addr>().map_err(|_| Error::InvalidAddress)?;
+        let suffix = if rest.is_empty() {
+            None
+        } else {
+            Some(rest.strip_prefix(':').ok_or(Error::InvalidAddress)?)
+        };
+        (host, suffix)
+    } else if !uri && endpoint.parse::<Ipv6Addr>().is_ok() {
+        // A final numeric group is still part of the IPv6 address. Ports require brackets.
+        (endpoint, None)
     } else {
-        if address.parse::<IpAddr>().is_err() && !valid_dns_name(address) {
+        let (host, suffix) = match endpoint.split_once(':') {
+            Some((_, port)) if port.contains(':') => return Err(Error::InvalidAddress),
+            Some((host, port)) => (host, Some(port)),
+            None => (endpoint, None),
+        };
+        if host.parse::<IpAddr>().is_err() && !valid_dns_name(host) {
             return Err(Error::InvalidAddress);
         }
-        address
+        (host, suffix)
+    };
+    let port = match (option_port, suffix) {
+        (Some(_), Some(_)) => return Err(Error::InvalidPort),
+        (None, Some(port)) => Some(parse_port(port)?),
+        (port, None) => port,
     };
     Ok(QuickConnectTarget { address: address.into(), username, port })
+}
+
+fn parse_port(text: &str) -> Result<u16, QuickConnectError> {
+    text.parse::<u16>()
+        .ok()
+        .filter(|number| *number != 0 && text.bytes().all(|byte| byte.is_ascii_digit()))
+        .ok_or(QuickConnectError::InvalidPort)
 }
 
 fn valid_dns_name(address: &str) -> bool {
@@ -123,6 +150,15 @@ mod tests {
             (" ssh   ops@server.example ", "server.example", Some("ops"), None),
             ("ssh -p 2222 ops@server.example", "server.example", Some("ops"), Some(2222)),
             ("ssh -p 65535 ops@[2001:db8::12]", "2001:db8::12", Some("ops"), Some(65535)),
+            ("server.example:2222", "server.example", None, Some(2222)),
+            ("ops@192.0.2.12:22", "192.0.2.12", Some("ops"), Some(22)),
+            ("[2001:db8::12]:1", "2001:db8::12", None, Some(1)),
+            ("ops@[::1]:2222", "::1", Some("ops"), Some(2222)),
+            ("2001:db8::22", "2001:db8::22", None, None),
+            ("ssh://server.example", "server.example", None, None),
+            ("SSH://ops@server.example:2222", "server.example", Some("ops"), Some(2222)),
+            ("ssh://[::1]", "::1", None, None),
+            ("ssh://ops@[2001:db8::1]:65535", "2001:db8::1", Some("ops"), Some(65535)),
         ] {
             assert_eq!(
                 parse_quick_connect(text),
@@ -132,6 +168,45 @@ mod tests {
                     port
                 })
             );
+        }
+    }
+
+    #[test]
+    fn rejects_ambiguous_authorities_and_uri_components() {
+        for text in [
+            "ssh://",
+            "ssh:///host",
+            "https://host",
+            "ssh://user:pass@host",
+            "user:pass@host:22",
+            "ssh://user%3Apass@host",
+            "ssh://a@b@host",
+            "ssh://@host",
+            "ssh://host/",
+            "ssh://host/run",
+            "ssh://host?command=id",
+            "ssh://host#anchor",
+            "ssh://host:22/path",
+            "ssh://host%2Fpath",
+            "ssh://host\u{202e}example",
+            "ssh://host\r\nother",
+            "ssh://host id",
+            "ssh://2001:db8::1",
+            "ssh://[192.0.2.1]:22",
+            "ssh://[::1]extra",
+            "ssh://[::1]:",
+            "ssh://[::1]:22:23",
+            "ssh://host:+22",
+            "ssh://host:0",
+            "ssh://host:65536",
+            "host:",
+            "host:22:23",
+            "[::1]:-22",
+            "ops@host:65536",
+            "ssh -p 22 host:22",
+            "ssh -p 22 ssh://ops@host:2222",
+        ] {
+            assert!(parse_quick_connect(text).is_err(), "{text:?}");
         }
     }
 

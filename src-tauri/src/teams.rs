@@ -7,9 +7,9 @@ use scoplen_client_core::{
     locale::Locale,
     personal_server::{
         PersonalServer, PersonalServerError, SharedVaultRecipientReview, SharedVaultReviewError,
-        SharedVaultReviewTarget, TeamAssetsView, TeamCreationView, TeamError, TeamFailure,
-        TeamInvitationPageView, TeamInvitationView, TeamMemberPageView, TeamMemberView,
-        TeamOperationKind, TeamOperationView, TeamPageView, TeamSettingsView,
+        SharedVaultReviewTarget, TeamAssetsView, TeamCapabilitiesView, TeamCreationView, TeamError,
+        TeamFailure, TeamInvitationPageView, TeamInvitationView, TeamMemberPageView,
+        TeamMemberView, TeamOperationKind, TeamOperationView, TeamPageView, TeamSettingsView,
         TeammateKeyReviewTarget, TeammateQrError, read_teammate_safety_qr,
     },
     store::Store,
@@ -364,7 +364,7 @@ pub async fn copy_team_invitation_password(
             app.state::<PersonalServer>().team_invitation_password(&store, &operation_id)?;
         let text =
             std::str::from_utf8(password.as_bytes()).map_err(|_| PersonalServerError::Storage)?;
-        scoplen_client_platform::clipboard::write_text(text)
+        scoplen_client_platform::clipboard::write_secret_text(text)
             .map_err(|_| TeamFailure::ClipboardUnavailable.into())
     })
     .await
@@ -473,6 +473,16 @@ pub async fn teams_page(
     cursor: Option<String>,
 ) -> Result<TeamPageView, TeamError> {
     personal.teams_page(store(&context)?, cursor.as_deref()).await
+}
+
+/// Read deployment capabilities before rendering optional Team controls.
+#[tauri::command]
+#[specta::specta]
+pub async fn team_capabilities(
+    context: ProfileRequest,
+    personal: tauri::State<'_, PersonalServer>,
+) -> Result<TeamCapabilitiesView, TeamError> {
+    personal.team_capabilities(store(&context)?).await
 }
 
 /// Capture one current team's metadata and exact precondition for an explicit edit.

@@ -37,6 +37,9 @@ windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Security_
 [dev-dependencies]
 tempfile.workspace = true
 
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_System_DataExchange"] }
+
 # The platform layer is the only crate allowed to contain unsafe code.
 # It is denied by default and
 # allowed only on the module that needs it, with each block documented.

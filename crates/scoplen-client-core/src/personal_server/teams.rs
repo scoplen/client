@@ -28,6 +28,7 @@ use std::{fmt, sync::Arc};
 use scoplen_api::{
     ProblemDetails,
     auth::DeviceAccessOperation,
+    capabilities::{CapabilitiesResponse, MAX_CAPABILITIES_BYTES},
     organization::{
         MAX_ORGANIZATION_PAGE_BYTES, MAX_ORGANIZATION_PROBLEM_BYTES,
         MAX_ORGANIZATION_RESOURCE_BYTES, ORGANIZATION_CREATION_RECEIPT_SECONDS,
@@ -76,6 +77,16 @@ pub struct TeamPageView {
     pub teams: Vec<TeamSummary>,
     /// A verified ascending continuation, or None at the end.
     pub next_cursor: Option<String>,
+}
+
+/// Deployment-wide capabilities used to decide whether optional Team UI should be shown.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct TeamCapabilitiesView {
+    /// Whether Organization and Team functionality is enabled on this deployment.
+    pub enabled: bool,
+    /// Whether eligible accounts may create a new Organization.
+    pub allow_creation: bool,
 }
 
 /// One verified current Resource captured for an explicit name edit.
@@ -245,6 +256,43 @@ pub enum TeamError {
 }
 
 impl PersonalServer {
+    /// Read deployment capabilities before rendering optional Team controls.
+    pub async fn team_capabilities(
+        &self,
+        store: Arc<Store>,
+    ) -> Result<TeamCapabilitiesView, TeamError> {
+        let _operation = self.operation.try_lock().map_err(|_| PersonalServerError::Busy)?;
+        let session =
+            self.team_session(&store, DeviceAccessOperation::OrganizationCapabilitiesRead).await?;
+        let proof = session.proof("GET", "/api/v1/capabilities")?;
+        let response = self
+            .transport
+            .as_ref()
+            .map_err(|error| *error)?
+            .team_get(
+                &session.identity.origin,
+                "/api/v1/capabilities",
+                session.token()?,
+                &proof,
+                MAX_CAPABILITIES_BYTES,
+            )
+            .await?;
+        session.current(&store)?;
+        if response.status != 200 {
+            return Err(read_error(&store, &session, &response)?);
+        }
+        let capabilities = CapabilitiesResponse::from_http_json(
+            response.body.as_bytes(),
+            response.cache_control.as_deref(),
+            response.pragma.as_deref(),
+        )
+        .map_err(invalid)?;
+        Ok(TeamCapabilitiesView {
+            enabled: capabilities.organizations.enabled,
+            allow_creation: capabilities.organizations.allow_creation,
+        })
+    }
+
     /// Read the retained operation locally; opening Settings performs no network request.
     pub fn pending_team_creation(
         &self,

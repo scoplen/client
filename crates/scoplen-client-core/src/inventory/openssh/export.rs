@@ -17,7 +17,8 @@ use zeroize::Zeroizing;
 use crate::{
     connection::{
         CredentialMaterial, HostKeyPresentation, HostKeyStatus, assess_host_key,
-        private_key_passphrase_required, resolve_credential, validate_credential,
+        private_key_passphrase_required, read_software_key, resolve_credential,
+        validate_credential,
     },
     repository::TrustRecord,
     store::openssh::ExportSnapshot,
@@ -460,8 +461,9 @@ fn entry(
             )
         }
         CredentialMaterial::PrivateKey(secret) => {
-            let private = ssh_key::PrivateKey::from_openssh(secret.as_bytes())
-                .map_err(|_| Skip::UnavailableCredential)?;
+            // Keep export consistent with connection authentication for credentials
+            // imported before legacy PKCS#1 RSA support was added.
+            let private = read_software_key(&secret).map_err(|_| Skip::UnavailableCredential)?;
             let selected = choices.iter().find(|c| c.profile_id == profile.meta.id.to_string());
             let candidates = selected.map(|c| vec![c.identity_file.clone()]).unwrap_or_else(|| {
                 snapshot.identity_files.get(&credential.meta.id).cloned().unwrap_or_default()
@@ -515,7 +517,7 @@ fn matching_source(
     if bytes.len() > 65536 {
         return None;
     }
-    let private = ssh_key::PrivateKey::from_openssh(bytes.as_slice()).ok()?;
+    let private = read_software_key(&SecretVec::new(bytes.to_vec())).ok()?;
     if private.public_key().key_data() != public.key_data() {
         return None;
     }

@@ -59,6 +59,8 @@ mod file_compare;
 pub use file_compare::{ComparedBlock, FileComparison, FileComparisonError, FileComparisonPeer};
 pub mod file_drop;
 mod forwards;
+pub(crate) mod monitor;
+pub use monitor::HostSample;
 mod snippets;
 mod transfers;
 
@@ -336,6 +338,7 @@ struct SessionEntry {
     intent: watch::Sender<Intent>,
     receiver: Option<watch::Receiver<Intent>>,
     active: Option<ActiveAttempt>,
+    monitor: Option<mpsc::Sender<monitor::Request>>,
     // A later tab close may replace the failure intent before history is persisted.
     failed_transport: Option<Uuid>,
     checkpoint: Option<CheckpointOwner>,
@@ -597,6 +600,7 @@ impl SessionManager {
                 intent,
                 receiver: Some(receiver),
                 active: None,
+                monitor: None,
                 failed_transport: None,
                 checkpoint: None,
                 transfers: TransferQueue::default(),
@@ -1555,6 +1559,7 @@ impl SessionManager {
             && entry.active.as_ref().is_some_and(|active| active.id == transport)
         {
             interrupt_transfers(entry, transport);
+            entry.monitor = None;
             let active = entry.active.as_mut().expect("matching transport exists");
             active.ready = false;
             if let Some(file) = active.file.take()
@@ -1600,6 +1605,7 @@ impl SessionManager {
             entry.failed_transport = None;
             entry.checkpoint = None;
             entry.policy_denial = None;
+            entry.monitor = None;
             entry.active = Some(ActiveAttempt {
                 id: transport,
                 control: control.clone(),
@@ -1995,6 +2001,7 @@ impl SessionManager {
                     session.request_pty(request).await?;
                 }
                 session.request_shell().await?;
+                let (monitor_tx, monitor_rx) = mpsc::channel(1);
                 {
                     let mut sessions = self.sessions.lock().map_err(|_| {
                         AttemptError::Local("session manager is unavailable".into())
@@ -2010,6 +2017,9 @@ impl SessionManager {
                         .as_mut()
                         .ok_or_else(|| AttemptError::Local("session is closed".into()))?;
                     active.ready = true;
+                    if pty && matches!(target, SessionTarget::Personal { .. }) {
+                        entry.monitor = Some(monitor_tx);
+                    }
                 }
                 ready_at = Some(Instant::now());
                 if let Some(selection) = attached_selection {
@@ -2070,6 +2080,7 @@ impl SessionManager {
                         return Err(AttemptError::Local("the file request channel closed unexpectedly".into()));
                     }
                     result = forward_changes => result?,
+                    _ = monitor::serve(&connection, monitor_rx) => {},
                 }
             }
             Ok::<(), AttemptError>(())

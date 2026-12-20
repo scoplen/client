@@ -168,6 +168,8 @@ export function makeCommands(__TAURI_INVOKE: typeof import("@tauri-apps/api/core
 	sessionReserveTransport: (sessionId: string, pty: boolean, reviewedRevision: string | null) => typedError<null, string>(__TAURI_INVOKE("session_reserve_transport", { sessionId, pty, reviewedRevision })),
 	/**  Own one logical terminal until tab closure. Ended terminals await manual retry. */
 	sessionConnect: (target: SessionTarget, command: string | null, pty: boolean, sessionId: string, messages: Channel<SessionEvent | ArrayBuffer>) => typedError<null, string>(__TAURI_INVOKE("session_connect", { target, command, pty, sessionId, messages })),
+	/**  Read one numeric sample through a separate channel on this profile's ready shell. */
+	sessionHostSample: (sessionId: string, transportId: string) => typedError<HostSample, string>(__TAURI_INVOKE("session_host_sample", { sessionId, transportId })),
 	/**  Route one bounded input frame to the exact ready transport. */
 	sessionInput: (sessionId: string, transportId: string, data: number[]) => typedError<null, string>(__TAURI_INVOKE("session_input", { sessionId, transportId, data })),
 	/**  List retained safe definitions in the captured local store. */
@@ -469,6 +471,8 @@ export function makeCommands(__TAURI_INVOKE: typeof import("@tauri-apps/api/core
 	personalSyncBackgroundStatus: () => __TAURI_INVOKE<PersonalBackgroundStatus>("personal_sync_background_status"),
 	/**  Read one current membership page only after the user requests it. */
 	teamsPage: (cursor: string | null) => typedError<TeamPageView, TeamError>(__TAURI_INVOKE("teams_page", { cursor })),
+	/**  Read deployment capabilities before rendering optional Team controls. */
+	teamCapabilities: () => typedError<TeamCapabilitiesView, TeamError>(__TAURI_INVOKE("team_capabilities")),
 	/**  Read this team's complete current projection without starting a request. */
 	teamAssets: (organizationId: string) => typedError<TeamAssetsView, TeamError>(__TAURI_INVOKE("team_assets", { organizationId })),
 	/**  Publish every permitted asset in one source-bound view, then acknowledge that revision. */
@@ -1445,6 +1449,34 @@ export type HostLoginCredential =
 credential: string | null } |
 /**  Create and explicitly reference a secretless interactive descriptor. */
 { kind: "keyboardInteractive" };
+
+/**  One non-persistent Linux sample. Byte and CPU counters are cumulative. */
+export type HostSample = {
+	/**  CPU ticks, excluding guest time already counted in user time. */
+	cpuTotal: number | null,
+	/**  Idle and I/O wait ticks. */
+	cpuIdle: number | null,
+	/**  Total physical memory, KiB. */
+	memoryTotalKiB: number | null,
+	/**  Kernel estimate of available memory, KiB. */
+	memoryAvailableKiB: number | null,
+	/**  Total swap, KiB. */
+	swapTotalKiB: number | null,
+	/**  Free swap, KiB. */
+	swapFreeKiB: number | null,
+	/**  Time since boot, seconds. */
+	uptimeSeconds: number | null,
+	/**  One-minute load average. */
+	loadOne: number | null,
+	/**  Received bytes across non-loopback interfaces. */
+	rxBytes: number | null,
+	/**  Transmitted bytes across non-loopback interfaces. */
+	txBytes: number | null,
+	/**  Root filesystem size, KiB. */
+	rootTotalKiB: number | null,
+	/**  Used space on the root filesystem, KiB. */
+	rootUsedKiB: number | null,
+};
 
 /**  Which hosts to list. */
 export type HostSource =
@@ -4325,6 +4357,14 @@ export type TeamAuthoringResourceView_Serialize = {
 	readOnly: boolean,
 	/**  Trust acceptance metadata, separate from writable fields. */
 	trustAttribution: TeamTrustAttribution | null,
+};
+
+/**  Deployment-wide capabilities used to decide whether optional Team UI should be shown. */
+export type TeamCapabilitiesView = {
+	/**  Whether Organization and Team functionality is enabled on this deployment. */
+	enabled: boolean,
+	/**  Whether eligible accounts may create a new Organization. */
+	allowCreation: boolean,
 };
 
 /**  Local state of the one retained team-creation operation. */

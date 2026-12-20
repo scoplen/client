@@ -109,6 +109,25 @@ fn imported_source_is_discovered_and_actual_saved_key_controls_matching() {
 }
 
 #[test]
+fn legacy_rsa_pkcs1_source_is_accepted_for_export_matching() {
+    let dir = tempfile::tempdir().unwrap();
+    let key = ssh_key::PrivateKey::random(
+        &mut ssh_key::rand_core::UnwrapErr(ssh_key::getrandom::SysRng),
+        ssh_key::Algorithm::Rsa { hash: None },
+    )
+    .unwrap();
+    let rsa = rsa::RsaPrivateKey::try_from(key.key_data().rsa().unwrap()).unwrap();
+    let pem =
+        rsa::pkcs1::EncodeRsaPrivateKey::to_pkcs1_pem(&rsa, rsa::pkcs8::LineEnding::LF).unwrap();
+    let source = dir.path().join("legacy-rsa");
+    std::fs::write(&source, pem.as_bytes()).unwrap();
+
+    let mut hash = Sha256::new();
+    let matched = matching_source(&parse::display(&source), key.public_key(), &mut hash);
+    assert_eq!(matched, Some(export_path(&source.canonicalize().unwrap())));
+}
+
+#[test]
 fn reviewed_source_and_inventory_changes_refuse_before_creating_a_directory() {
     let (dir, inventory) = fixture();
     let file = dir.path().join("source identity");

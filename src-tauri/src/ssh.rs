@@ -177,6 +177,19 @@ pub async fn session_connect(
         .await
 }
 
+/// Read one numeric sample through a separate channel on this profile's ready shell.
+#[tauri::command]
+#[specta::specta]
+pub async fn session_host_sample(
+    local: LocalDataState,
+    manager: tauri::State<'_, SessionManager>,
+    session_id: String,
+    transport_id: String,
+) -> Result<scoplen_client_core::session_manager::HostSample, String> {
+    let store = local.store().ok_or("local data is locked")?;
+    manager.host_sample(&store, &session_id, &transport_id).await
+}
+
 /// Route one bounded input frame to the exact ready transport.
 #[tauri::command]
 #[specta::specta]

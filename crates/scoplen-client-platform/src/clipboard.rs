@@ -46,3 +46,27 @@ pub fn write_text(text: &str) -> Result<(), ClipboardUnavailable> {
         Err(ClipboardUnavailable)
     }
 }
+
+/// Copy a secret once, requesting exclusion from clipboard history where supported.
+/// A clipboard manager can ignore the request. Never retry as ordinary text.
+pub fn write_secret_text(text: &str) -> Result<(), ClipboardUnavailable> {
+    if text.is_empty() || text.contains('\0') {
+        return Err(ClipboardUnavailable);
+    }
+    #[cfg(any(windows, target_os = "macos"))]
+    {
+        #[cfg(target_os = "macos")]
+        use arboard::SetExtApple as _;
+        #[cfg(windows)]
+        use arboard::SetExtWindows as _;
+
+        let mut clipboard = arboard::Clipboard::new().map_err(|_| ClipboardUnavailable)?;
+        #[cfg(windows)]
+        let private = clipboard.set().exclude_from_monitoring();
+        #[cfg(target_os = "macos")]
+        let private = clipboard.set().exclude_from_history();
+        private.text(text).map_err(|_| ClipboardUnavailable)
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    Err(ClipboardUnavailable)
+}
