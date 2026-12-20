@@ -242,6 +242,12 @@ impl server::Handler for Handler {
             session.channel_success(channel)?;
             session.data(channel, b"scoplen-interactive-ok".to_vec())?;
             session.exit_status_request(channel, 0)?;
+        } else if command == b"oversized-output" {
+            session.channel_success(channel)?;
+            for _ in 0..super::MAX_SSH_OUTPUT / (32 * 1024) {
+                session.data(channel, vec![b'x'; 32 * 1024])?;
+            }
+            session.extended_data(channel, 1, vec![b'!'])?;
         } else {
             session.channel_failure(channel)?;
             session.exit_status_request(channel, 1)?;

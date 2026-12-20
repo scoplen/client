@@ -157,6 +157,37 @@ async function connect(f: ReturnType<typeof fixture>, index = 0) {
   };
 }
 
+it("keeps the same transport across blur, a hidden window and background output", async () => {
+  const f = fixture();
+  const view = render(sessionView());
+  const c = await connect(f);
+  await c.ready();
+  const visibility = vi.spyOn(document, "visibilityState", "get");
+  const hidden = vi.spyOn(document, "hidden", "get");
+  try {
+    fireEvent(window, new Event("blur"));
+    visibility.mockReturnValue("hidden");
+    hidden.mockReturnValue(true);
+    fireEvent(document, new Event("visibilitychange"));
+    view.rerender(sessionView("en", false));
+    await c.output("still running\r\n");
+    view.rerender(sessionView());
+    visibility.mockReturnValue("visible");
+    hidden.mockReturnValue(false);
+    fireEvent(document, new Event("visibilitychange"));
+    fireEvent(window, new Event("focus"));
+    const terminal = view.container.querySelector("scoplen-terminal") as ScoplenTerminalElement;
+    await terminal.send(new TextEncoder().encode("uptime\r"));
+    expect(f.connections).toHaveLength(1);
+    expect(f.matching("session_close_transport")).toHaveLength(0);
+    expect(f.matching("session_fail_transport")).toHaveLength(0);
+    expect(f.matching("session_input").at(-1)?.args.transportId).toBe(c.transportId);
+  } finally {
+    visibility.mockRestore();
+    hidden.mockRestore();
+  }
+});
+
 function outputFrame(transportId: string, text: string): ArrayBuffer {
   const data = new TextEncoder().encode(text);
   const bytes = new Uint8Array(16 + data.length);

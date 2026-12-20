@@ -955,6 +955,138 @@ async fn forwarding_reply_is_settled_before_ordinary_pty_and_shell_requests() {
     }
 }
 
+async fn connect_echo_peer(port: u16) -> SshConnection {
+    let (_dir, store) = store();
+    let profile = peer_login(
+        &store,
+        port,
+        CredentialKind::Password,
+        Some(b"disposable-trust-password".to_vec()),
+    );
+    let control = PreparationControl::default();
+    prepare_connection(&store, profile, &control, |event| {
+        if let PreparationEvent::Trust { prompt_id, .. } = event {
+            control.respond(&prompt_id, PreparationResponse::AcceptHostKey)?;
+        }
+        Ok(())
+    })
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn streaming_shell_outlives_the_buffered_exec_limit() {
+    use super::super::{
+        MAX_SSH_OUTPUT,
+        test_peer::{Authentication, Peer},
+    };
+    use scoplen_ssh::ChannelEvent;
+
+    let peer = Peer::with_authentication(Authentication::Forwarding).await;
+    let connection = connect_echo_peer(peer.port).await;
+    let mut session = connection.open_session().await.unwrap();
+    session.request_shell().await.unwrap();
+    assert!(matches!(session.next_event().await.unwrap(), Some(ChannelEvent::Success)));
+    assert!(matches!(session.next_event().await.unwrap(), Some(ChannelEvent::Data(_))));
+    let chunk = vec![b'x'; 32 * 1024];
+    tokio::time::timeout(Duration::from_secs(60), async {
+        for _ in 0..=MAX_SSH_OUTPUT / chunk.len() {
+            session.send_data(&chunk).await.unwrap();
+            let mut remaining = chunk.as_slice();
+            while !remaining.is_empty() {
+                let Some(ChannelEvent::Data(data)) = session.next_event().await.unwrap() else {
+                    panic!("shell closed during streaming");
+                };
+                remaining = remaining.strip_prefix(data.as_slice()).unwrap();
+            }
+        }
+        session.send_data(b"still here").await.unwrap();
+        assert_eq!(
+            session.next_event().await.unwrap(),
+            Some(ChannelEvent::Data(b"still here".to_vec()))
+        );
+    })
+    .await
+    .unwrap();
+    assert_eq!(peer.session_channels.load(Ordering::SeqCst), 1);
+    session.close().await.unwrap();
+    connection.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn buffered_exec_rejects_oversized_combined_stdout_and_stderr() {
+    use super::super::{MAX_SSH_OUTPUT, test_peer::Peer};
+
+    let peer = Peer::start().await;
+    let connection = connect_echo_peer(peer.port).await;
+    let mut session = connection.open_session().await.unwrap();
+    let result =
+        tokio::time::timeout(Duration::from_secs(60), session.exec(b"oversized-output", None))
+            .await
+            .unwrap();
+    assert!(matches!(result, Err(SshConnectionError::OutputTooLarge { limit: MAX_SSH_OUTPUT })));
+    connection.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn idle_shell_sends_keepalive_without_terminal_input_and_stays_interactive() {
+    use super::super::test_peer::{Authentication, Peer};
+    use scoplen_ssh::ChannelEvent;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::{TcpListener, TcpStream};
+
+    let peer = Peer::with_authentication(Authentication::Forwarding).await;
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let peer_port = peer.port;
+    let (sent, mut traffic) = watch::channel(());
+    let relay = tokio::spawn(async move {
+        let (mut client, _) = listener.accept().await.unwrap();
+        let mut server = TcpStream::connect(("127.0.0.1", peer_port)).await.unwrap();
+        let (mut from_client, mut to_client) = client.split();
+        let (mut from_server, mut to_server) = server.split();
+        let replies = tokio::io::copy(&mut from_server, &mut to_client);
+        tokio::pin!(replies);
+        let mut buffer = [0; 4096];
+        loop {
+            tokio::select! {
+                read = from_client.read(&mut buffer) => {
+                    let count = read.unwrap();
+                    if count == 0 {
+                        break;
+                    }
+                    to_server.write_all(&buffer[..count]).await.unwrap();
+                    sent.send_replace(());
+                }
+                _ = &mut replies => break,
+            }
+        }
+    });
+    let connection = connect_echo_peer(port).await;
+    let mut session = connection.open_session().await.unwrap();
+    session.request_shell().await.unwrap();
+    assert!(matches!(session.next_event().await.unwrap(), Some(ChannelEvent::Success)));
+    assert!(matches!(session.next_event().await.unwrap(), Some(ChannelEvent::Data(_))));
+
+    // Advance only the idle interval. Real socket I/O must not race automatic clock jumps.
+    traffic.mark_unchanged();
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(31)).await;
+    tokio::time::resume();
+    tokio::time::timeout(Duration::from_secs(5), traffic.changed())
+        .await
+        .expect("idle client sent no SSH traffic")
+        .unwrap();
+    session.send_data(b"resume").await.unwrap();
+    let event = tokio::time::timeout(Duration::from_secs(5), session.next_event()).await.unwrap();
+    assert_eq!(event.unwrap(), Some(ChannelEvent::Data(b"resume".to_vec())));
+    assert_eq!(peer.authentications.load(Ordering::SeqCst), 1);
+    assert_eq!(peer.session_channels.load(Ordering::SeqCst), 1);
+    session.close().await.unwrap();
+    connection.close().await.unwrap();
+    relay.abort();
+}
+
 fn raw_key(byte: u8) -> HostKey {
     HostKey::Raw { algorithm: "ssh-ed25519".into(), key_blob: vec![byte; 32] }
 }

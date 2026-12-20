@@ -18,6 +18,13 @@ The application shell exposes typed commands through Tauri. The generated
 Binary channels carry terminal and transfer data. Session readiness arrives
 separately from the first output, so a silent shell can still accept input.
 
+The SSH transport sends keepalives after 30 seconds of inactivity and allows
+three missed replies. This runs independently of window focus and rendering.
+Interactive shells stream bounded frames without a lifetime byte limit. An
+exec that collects a result buffers at most 8 MiB across stdout and stderr.
+Sleep, loss of network connectivity and server-side session limits can still
+end the connection. Use a remote multiplexer for work that must survive it.
+
 The frontend uses dedicated transient fields for passwords, passphrases and
 interactive challenges. Rust keeps private keys, access tokens and decrypted
 account packages out of the rendered state. It handles network access and

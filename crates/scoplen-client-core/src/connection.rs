@@ -697,7 +697,7 @@ pub const MAX_SSH_INPUT: usize = 64 * 1024;
 pub const MAX_PRIVATE_KEY_PASSPHRASE: usize = 4096;
 /// Maximum bcrypt work factor accepted from an imported OpenSSH key.
 pub const MAX_PRIVATE_KEY_BCRYPT_ROUNDS: u32 = 256;
-/// Maximum aggregate output retained by one session.
+/// Maximum output buffered by one exec, or accepted in a single streaming event.
 pub const MAX_SSH_OUTPUT: usize = 8 * 1024 * 1024;
 /// Maximum supported terminal width or height in character cells.
 pub const MAX_TERMINAL_DIMENSION: u32 = 4096;
@@ -908,6 +908,10 @@ pub enum SshConnectionError {
 }
 
 const PROXY_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+// Keep authenticated transports active while the desktop window is backgrounded. The
+// renderer's lifecycle must not determine whether an SSH session remains usable.
+const SSH_KEEPALIVE_INTERVAL: Duration = Duration::from_secs(30);
+const SSH_KEEPALIVE_MAX_MISSED: usize = 3;
 
 enum TransportRoute<'a> {
     Direct,
@@ -1275,6 +1279,8 @@ impl SshConnection {
             ClientConfig::new(plan.address.clone(), plan.port, move |host: &str, key: &HostKey| {
                 verifier.verify(host, key)
             })
+            .map_err(ClientError::from)?
+            .with_keepalive(Some(SSH_KEEPALIVE_INTERVAL), SSH_KEEPALIVE_MAX_MISSED)
             .map_err(ClientError::from)?;
         let setup = async {
             if let Some(parent) = parent {
@@ -1511,7 +1517,7 @@ impl SshConnection {
             return Err(SshConnectionError::Engine(ClientError::NotAuthenticated));
         }
         let connection = self.connection.as_ref().ok_or(SshConnectionError::AgentCancelled)?;
-        Ok(SshSession { channel: connection.open_session().await?, output_bytes: 0 })
+        Ok(SshSession { channel: connection.open_session().await? })
     }
 
     pub(crate) fn authenticated_connection(&self) -> Result<&ClientConnection, SshConnectionError> {
@@ -1558,7 +1564,6 @@ impl Drop for SshConnection {
 /// A bounded session channel attached to an [`SshConnection`].
 pub struct SshSession {
     channel: ClientChannel,
-    output_bytes: usize,
 }
 
 impl std::fmt::Debug for SshSession {
@@ -1566,7 +1571,6 @@ impl std::fmt::Debug for SshSession {
         formatter
             .debug_struct("SshSession")
             .field("channel_id", &self.channel.id())
-            .field("output_bytes", &self.output_bytes)
             .finish_non_exhaustive()
     }
 }
@@ -1627,7 +1631,7 @@ impl SshSession {
         }
         self.channel.exec(true, command).await?;
         let mut output = SshExecOutput::default();
-        while let Some(event) = self.next_event().await? {
+        while let Some(event) = self.read_event(output.stdout.len() + output.stderr.len()).await? {
             match event {
                 ChannelEvent::Data(data) => output.stdout.extend(data),
                 ChannelEvent::ExtendedData { data, .. } => output.stderr.extend(data),
@@ -1651,8 +1655,15 @@ impl SshSession {
         Ok(())
     }
 
-    /// Read the next peer event while enforcing aggregate output bounds.
+    /// Read one bounded event. A live PTY streams output without retaining earlier frames.
     pub async fn next_event(&mut self) -> Result<Option<ChannelEvent>, SshConnectionError> {
+        self.read_event(0).await
+    }
+
+    async fn read_event(
+        &mut self,
+        retained: usize,
+    ) -> Result<Option<ChannelEvent>, SshConnectionError> {
         let event = self.channel.next_event().await?;
         let bytes = match &event {
             Some(ChannelEvent::Data(data)) | Some(ChannelEvent::ExtendedData { data, .. }) => {
@@ -1660,11 +1671,10 @@ impl SshSession {
             }
             _ => 0,
         };
-        if self.output_bytes.saturating_add(bytes) > MAX_SSH_OUTPUT {
+        if retained.saturating_add(bytes) > MAX_SSH_OUTPUT {
             let _ = self.channel.close().await;
             return Err(SshConnectionError::OutputTooLarge { limit: MAX_SSH_OUTPUT });
         }
-        self.output_bytes += bytes;
         Ok(event)
     }
 
