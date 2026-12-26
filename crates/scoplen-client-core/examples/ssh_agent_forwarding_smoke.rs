@@ -77,7 +77,7 @@ async fn ready(events: &mut mpsc::UnboundedReceiver<SessionEvent>) -> Result<Str
             match events.recv().await.ok_or("terminal events ended")? {
                 SessionEvent::Ready { transport_id, .. } => return Ok(transport_id),
                 SessionEvent::Failed { error, .. } => return Err(error.into()),
-                SessionEvent::Closed => return Err("terminal closed before ready".into()),
+                SessionEvent::Closed { .. } => return Err("terminal closed before ready".into()),
                 _ => {}
             }
         }
@@ -94,7 +94,7 @@ async fn reconnect(
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
             match events.recv().await.ok_or("terminal events ended")? {
-                SessionEvent::Closed => return Ok::<(), Box<dyn std::error::Error>>(()),
+                SessionEvent::Closed { .. } => return Ok::<(), Box<dyn std::error::Error>>(()),
                 SessionEvent::Failed { error, .. } => return Err(error.into()),
                 _ => {}
             }

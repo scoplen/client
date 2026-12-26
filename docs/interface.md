@@ -44,6 +44,11 @@ selected login. A tab supports up to eight panes across three levels. Use
 **Previous pane** and **Next pane** to move focus. Each pane has its own shell
 and Files view.
 
+When the remote shell exits successfully, Scoplen saves the output and closes
+that pane. The last pane closes its tab. An interrupted connection, an
+unconfirmed or unsuccessful exit, unfinished file work or a failed save
+keeps the pane open.
+
 Open **Workspaces** to save the layout, focused panes and open file directories.
 Select the tunnels you want to start with it. A layout can contain tunnels alone.
 Saved output and team sessions cannot be saved as part of a layout.

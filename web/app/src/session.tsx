@@ -97,6 +97,7 @@ export function SessionTerminal({
   label,
   active = true,
   onClose,
+  onShellExit,
   onStateChange,
   onLabelChange,
   onBackgroundOutput,
@@ -133,6 +134,8 @@ export function SessionTerminal({
   /** Only the selected session may display its pending prompt. */
   active?: boolean;
   onClose: (discardOutput?: boolean) => void;
+  /** False while another pane owns the workspace close operation. */
+  onShellExit?: () => boolean;
   savedOutput?: TerminalSnapshot;
   /** Rust-resolved current Login selection for read-only saved output. */
   savedTerminalProfile?: string | null;
@@ -292,6 +295,7 @@ export function SessionTerminal({
   const connecting = useRef(false);
   const retrying = useRef(false);
   const connectionEnded = useRef(false);
+  const pendingShellExit = useRef(false);
   const localEnd = useRef<{ state: "closed" | "failed"; message: string | null } | null>(null);
   const trusting = useRef(false);
   const reportOutput = useRef(onBackgroundOutput);
@@ -354,7 +358,8 @@ export function SessionTerminal({
         const stop = () => {
           if (!active) return;
           active = false;
-          if (!ended) void commands.sessionCloseTransport(sessionId).catch(() => undefined);
+          // After an exit the pane owns cleanup, including its final output checkpoint.
+          if (!ended && !connectionEnded.current) void commands.sessionCloseTransport(sessionId).catch(() => undefined);
         };
         signal.addEventListener("abort", stop, { once: true });
 
@@ -403,6 +408,7 @@ export function SessionTerminal({
             return;
           switch (event.kind) {
             case "starting":
+              pendingShellExit.current = false;
               notified.current = false;
               activity.record(event.automatic ? "reconnecting" : "connecting");
               setHistoryId(null);
@@ -520,6 +526,19 @@ export function SessionTerminal({
               break;
             case "closed":
             case "failed":
+              if (
+                event.kind === "closed" &&
+                event.exitedTransportId &&
+                !localEnd.current &&
+                event.exitedTransportId !== currentTransport.current
+              )
+                return;
+              pendingShellExit.current =
+                event.kind === "closed" &&
+                !!event.exitedTransportId &&
+                !localEnd.current &&
+                !connectionEnded.current &&
+                !closing.current;
               activity.record(localEnd.current?.state ?? event.kind);
               beginForwards(null);
               clearPreparation();
@@ -881,6 +900,7 @@ export function SessionTerminal({
   const prepareClose = useCallback(
     async (discard = false) => {
       if (closing.current) return false;
+      pendingShellExit.current = false;
       if (discard) return true;
       closing.current = true;
       setClosingView(true);
@@ -919,6 +939,13 @@ export function SessionTerminal({
     [offline, sessionId, checkpoint, commands],
   );
   useEffect(() => registerClose?.(prepareClose), [registerClose, prepareClose]);
+
+  useEffect(() => {
+    if (state !== "closed" || !pendingShellExit.current || !onShellExit) return;
+    if (uploadAttention.unknown || uploadAttention.stagingMayRemain || onShellExit()) {
+      pendingShellExit.current = false;
+    }
+  }, [state, uploadAttention, onShellExit]);
 
   useEffect(() => {
     if (offline) return;
@@ -1071,6 +1098,7 @@ export function SessionTerminal({
 
   const reconnect = () => {
     if (closing.current || !restored) return;
+    pendingShellExit.current = false;
     if (offline) {
       setOffline(false);
       setSaveError(null);

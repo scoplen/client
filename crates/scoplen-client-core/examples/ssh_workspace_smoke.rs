@@ -247,7 +247,7 @@ impl Pane {
                         PreparationEvent::Progress { .. } | PreparationEvent::Verified { .. } => {}
                     },
                     SessionEvent::Failed { .. }
-                    | SessionEvent::Closed
+                    | SessionEvent::Closed { .. }
                     | SessionEvent::Retrying { .. } => {
                         return Err("ordinary workspace connection failed".to_owned());
                     }
@@ -357,7 +357,7 @@ impl Pane {
                         finished = true;
                         break;
                     }
-                    SessionEvent::Closed if trust => {
+                    SessionEvent::Closed { .. } if trust => {
                         finished = true;
                         break;
                     }

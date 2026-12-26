@@ -1226,8 +1226,8 @@ async fn file_permit_expires_before_select_drops_the_file_worker() {
         .reserve_file_operation("terminal", &transport.to_string(), &operation.to_string(), abort)
         .unwrap();
     tokio::select! { biased;
-        result = manager.stream_with_file_expiry("terminal", transport, async { Ok(()) }) => {
-            result.unwrap();
+        result = manager.stream_with_file_expiry("terminal", transport, async { Ok(ShellEnd::Success) }) => {
+            assert_eq!(result.unwrap(), ShellEnd::Retain);
         }
         _ = PendingFileWorker { manager: &manager, transport } => unreachable!(),
     }
@@ -1371,7 +1371,9 @@ async fn interactive_answers_reject_wrong_and_previous_transports_without_consum
                         }
                         _ => {}
                     },
-                    SessionEvent::Closed => manager.retry("terminal")?,
+                    SessionEvent::Closed { exited_transport_id: None } => {
+                        manager.retry("terminal")?
+                    }
                     SessionEvent::Ready { transport_id, history_id } => {
                         assert_eq!(&transport_id, transports.lock().unwrap().last().unwrap());
                         let recent = inventory.recent_sessions().unwrap();
@@ -1568,6 +1570,16 @@ async fn host_sample_uses_a_separate_channel_and_stays_bound_to_the_ready_profil
 
 #[tokio::test]
 async fn real_ssh_output_checkpoint_survives_encrypted_reopen_and_offline_read() {
+    check_real_ssh_checkpoint(None).await;
+}
+
+#[tokio::test]
+async fn only_successful_remote_exit_dismisses_the_matching_transport_after_output() {
+    check_real_ssh_checkpoint(Some(b"exit\n")).await;
+    check_real_ssh_checkpoint(Some(b"exit 1\n")).await;
+}
+
+async fn check_real_ssh_checkpoint(command: Option<&[u8]>) {
     use crate::connection::preparation::{PreparationEvent, PreparationResponse};
     let peer = crate::connection::test_peer::Peer::start().await;
     let (dir, local) = store();
@@ -1609,7 +1621,15 @@ async fn real_ssh_output_checkpoint_survives_encrypted_reopen_and_offline_read()
                             )?;
                         }
                     }
-                    SessionEvent::Closed => {
+                    SessionEvent::Closed { exited_transport_id } => {
+                        if command == Some(b"exit\n") {
+                            assert_eq!(
+                                exited_transport_id.as_ref(),
+                                transport.lock().unwrap().as_ref()
+                            );
+                        } else {
+                            assert_eq!(exited_transport_id, None);
+                        }
                         let data = String::from_utf8(bytes.lock().unwrap().clone()).unwrap();
                         // The core accepts a rendered snapshot supplied by its renderer boundary.
                         manager
@@ -1627,9 +1647,13 @@ async fn real_ssh_output_checkpoint_survives_encrypted_reopen_and_offline_read()
                 }
                 Ok(())
             },
-            |_, output| {
+            |transport, output| {
                 bytes.lock().unwrap().extend(output);
-                manager.stop("terminal")?;
+                if let Some(command) = command {
+                    manager.input("terminal", &transport.to_string(), command.to_vec())?;
+                } else {
+                    manager.stop("terminal")?;
+                }
                 Ok(())
             },
             |_, _| {},
@@ -1740,7 +1764,7 @@ fn closing_an_unclaimed_reservation_prevents_any_attempt() {
 
 #[test]
 fn failed_send_keeps_output_and_half_close_before_confirmed_network_loss() {
-    let mut terminal = false;
+    let mut terminal = None;
     let mut output = Vec::new();
     for event in [
         ChannelEvent::Data(b"before".to_vec()),
@@ -1758,7 +1782,7 @@ fn failed_send_keeps_output_and_half_close_before_confirmed_network_loss() {
         }
     }
     assert_eq!(output, b"beforeafter");
-    assert!(!terminal, "EOF only closes one direction");
+    assert!(terminal.is_none(), "EOF only closes one direction");
     assert_eq!(
         send_failure_event(
             Err(SshConnectionError::Engine(ClientError::NetworkLost)),
@@ -1772,6 +1796,7 @@ fn failed_send_keeps_output_and_half_close_before_confirmed_network_loss() {
 fn failed_send_keeps_terminal_priority_and_preserves_tail_output() {
     for event in [
         ChannelEvent::ExitStatus(0),
+        ChannelEvent::ExitStatus(1),
         ChannelEvent::ExitSignal {
             signal: "TERM".into(),
             core_dumped: false,
@@ -1780,9 +1805,14 @@ fn failed_send_keeps_terminal_priority_and_preserves_tail_output() {
         },
         ChannelEvent::OpenFailure { code: 1, reason: String::new() },
     ] {
-        let mut terminal = false;
+        let mut terminal = None;
+        let expected = if matches!(event, ChannelEvent::ExitStatus(0)) {
+            ShellEnd::Success
+        } else {
+            ShellEnd::Retain
+        };
         assert_eq!(send_failure_event(Ok(Some(event)), &mut terminal), SendFailureEvent::Continue);
-        assert!(terminal);
+        assert_eq!(terminal, Some(expected));
         assert_eq!(
             send_failure_event(Ok(Some(ChannelEvent::Data(b"tail".to_vec()))), &mut terminal),
             SendFailureEvent::Output(b"tail".to_vec())
@@ -1792,13 +1822,22 @@ fn failed_send_keeps_terminal_priority_and_preserves_tail_output() {
                 Err(SshConnectionError::Engine(ClientError::NetworkLost)),
                 &mut terminal
             ),
-            SendFailureEvent::Complete
+            SendFailureEvent::Complete(ShellEnd::Retain)
         );
-        assert_eq!(send_failure_event(Ok(None), &mut terminal), SendFailureEvent::Complete);
+        assert_eq!(
+            send_failure_event(Ok(None), &mut terminal),
+            SendFailureEvent::Complete(ShellEnd::Retain)
+        );
+        assert_eq!(
+            send_failure_event(Ok(Some(ChannelEvent::Close)), &mut terminal),
+            SendFailureEvent::Complete(expected)
+        );
+        observe_exit(&mut terminal, ChannelEvent::ExitStatus(0));
+        assert_eq!(terminal, Some(ShellEnd::Retain), "ambiguous exit status");
     }
     assert_eq!(
-        send_failure_event(Ok(Some(ChannelEvent::Close)), &mut false),
-        SendFailureEvent::Complete
+        send_failure_event(Ok(Some(ChannelEvent::Close)), &mut None),
+        SendFailureEvent::Complete(ShellEnd::Retain)
     );
 }
 
@@ -1810,7 +1849,7 @@ fn failed_send_keeps_unknown_none_and_other_errors_nonretryable() {
         Err(SshConnectionError::Engine(ClientError::Channel)),
         Err(SshConnectionError::OutputTooLarge { limit: 1 }),
     ] {
-        assert_eq!(send_failure_event(event, &mut false), SendFailureEvent::Original);
+        assert_eq!(send_failure_event(event, &mut None), SendFailureEvent::Original);
     }
 }
 
@@ -1946,7 +1985,7 @@ async fn stop_before_the_reserved_owner_starts_waits_for_manual_retry_without_di
             store,
             |event| {
                 match event {
-                    SessionEvent::Closed => {
+                    SessionEvent::Closed { exited_transport_id: None } => {
                         assert_eq!(starts.load(Ordering::SeqCst), 0);
                         closed.fetch_add(1, Ordering::SeqCst);
                         manager.retry("logical").unwrap();
@@ -2084,7 +2123,7 @@ async fn repeated_stop_and_fail_keep_the_ended_session_available_for_manual_retr
                         2 => manager.close("logical").unwrap(),
                         _ => panic!("only the explicit manual intent may start a new attempt"),
                     },
-                    SessionEvent::Closed => {
+                    SessionEvent::Closed { exited_transport_id: None } => {
                         closed.fetch_add(1, Ordering::SeqCst);
                         manager.retry("logical").unwrap();
                     }
@@ -2135,7 +2174,9 @@ async fn stop_during_initial_preparation_keeps_manual_retry_and_closes_each_rece
                             manager.close("logical").unwrap();
                         }
                     }
-                    SessionEvent::Closed => manager.retry("logical").unwrap(),
+                    SessionEvent::Closed { exited_transport_id: None } => {
+                        manager.retry("logical").unwrap()
+                    }
                     SessionEvent::Starting { .. } => {}
                     _ => panic!("cancelled preparation must not dial or fail"),
                 }

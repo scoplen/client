@@ -3463,7 +3463,9 @@ delaySeconds: number;
 /**  Display-safe reason for the preceding failure. */
 error: string } |
 /**  The remote shell exited or the person stopped reconnecting. */
-{ kind: "closed" } |
+{ kind: "closed";
+/**  Only a confirmed successful shell exit with no outstanding file work may dismiss a pane. */
+exitedTransportId?: string | null } |
 /**  The session remains available for an explicit manual reconnect. */
 { kind: "failed";
 /**  Actionable error, without credential or helper output. */

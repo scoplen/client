@@ -193,7 +193,7 @@ async fn shell(
                     SessionEvent::Ready { transport_id, .. } => {
                         manager.input(SESSION, &transport_id, command.to_vec())?
                     }
-                    SessionEvent::Closed => manager.close(SESSION)?,
+                    SessionEvent::Closed { .. } => manager.close(SESSION)?,
                     SessionEvent::Retrying { .. } => {
                         return Err(
                             "the checkpoint fixture requires one transport per shell".into()

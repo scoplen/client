@@ -251,7 +251,10 @@ async fn session(store: Arc<Store>, profile: Uuid) -> Result<()> {
         files(&manager, &first, directory.path()).await?;
         manager.stop("terminal")?;
         loop {
-            if matches!(events.recv().await.ok_or("session events ended")?, SessionEvent::Closed) {
+            if matches!(
+                events.recv().await.ok_or("session events ended")?,
+                SessionEvent::Closed { .. }
+            ) {
                 break;
             }
         }

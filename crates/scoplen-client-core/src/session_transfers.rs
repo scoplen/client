@@ -385,7 +385,11 @@ impl<T> TransferQueue<T> {
     }
 
     pub fn has_state(&self) -> bool {
-        !self.items.is_empty() || !self.recent.is_empty() || self.native.is_some()
+        self.has_outstanding() || !self.recent.is_empty()
+    }
+
+    pub fn has_outstanding(&self) -> bool {
+        !self.items.is_empty() || self.native.is_some()
     }
 
     pub fn is_settling(&self) -> bool {

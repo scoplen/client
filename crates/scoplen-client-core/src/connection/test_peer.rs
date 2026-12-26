@@ -300,6 +300,11 @@ impl server::Handler for Handler {
     ) -> Result<(), Self::Error> {
         if self.mode == Authentication::Forwarding {
             session.data(channel, bytes.to_vec())?;
+        } else if self.mode == Authentication::Password && matches!(bytes, b"exit\n" | b"exit 1\n")
+        {
+            session.exit_status_request(channel, u32::from(bytes == b"exit 1\n"))?;
+            session.eof(channel)?;
+            session.close(channel)?;
         }
         Ok(())
     }

@@ -361,7 +361,7 @@ async fn paused_upload_cancel_disconnect_and_close_settle_owned_resources() {
             (entry.transfers.id(), selected.identity)
         };
         match scenario {
-            1 => manager.expire_ready_transport("terminal", transport).unwrap(),
+            1 => assert!(!manager.expire_ready_transport("terminal", transport).unwrap()),
             2 => manager.close("terminal").unwrap(),
             _ => {
                 if scenario == 3 {

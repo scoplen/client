@@ -106,7 +106,11 @@ pub enum SessionEvent {
         error: String,
     },
     /// The remote shell exited or the person stopped reconnecting.
-    Closed,
+    Closed {
+        /// Only a confirmed successful shell exit with no outstanding file work may dismiss a pane.
+        #[specta(optional)]
+        exited_transport_id: Option<String>,
+    },
     /// The session remains available for an explicit manual reconnect.
     Failed {
         /// Actionable error, without credential or helper output.
@@ -1553,11 +1557,19 @@ impl SessionManager {
         Ok(())
     }
 
-    fn expire_ready_transport(&self, session_id: &str, transport: Uuid) -> Result<(), String> {
+    fn expire_ready_transport(&self, session_id: &str, transport: Uuid) -> Result<bool, String> {
+        let mut can_dismiss = false;
         let mut sessions = self.sessions.lock().map_err(|_| "session manager is unavailable")?;
         if let Some(entry) = sessions.get_mut(session_id)
             && entry.active.as_ref().is_some_and(|active| active.id == transport)
         {
+            // Check before interruption clears reservations and detaches in-flight operations.
+            can_dismiss =
+                entry.active.as_ref().is_some_and(|active| active.ready && active.file.is_none())
+                    && entry.editor.is_none()
+                    && entry.directory_sync.is_none()
+                    && entry.directory_copy.is_none()
+                    && !entry.transfers.has_outstanding();
             interrupt_transfers(entry, transport);
             entry.monitor = None;
             let active = entry.active.as_mut().expect("matching transport exists");
@@ -1570,18 +1582,19 @@ impl SessionManager {
         }
         drop(sessions);
         self.start_transfer_worker(session_id);
-        Ok(())
+        Ok(can_dismiss)
     }
 
     async fn stream_with_file_expiry(
         &self,
         session_id: &str,
         transport: Uuid,
-        stream: impl Future<Output = Result<(), AttemptError>>,
-    ) -> Result<(), AttemptError> {
+        stream: impl Future<Output = Result<ShellEnd, AttemptError>>,
+    ) -> Result<ShellEnd, AttemptError> {
         let result = stream.await;
-        self.expire_ready_transport(session_id, transport).map_err(AttemptError::Local)?;
-        result
+        let can_dismiss =
+            self.expire_ready_transport(session_id, transport).map_err(AttemptError::Local)?;
+        result.map(|end| if can_dismiss { end } else { ShellEnd::Retain })
     }
 
     fn register_attempt(
@@ -1750,8 +1763,11 @@ impl SessionManager {
             budget.ended(ready_for);
             let next = match completed {
                 None => requested,
-                Some(Ok(())) => {
-                    emit(SessionEvent::Closed)?;
+                Some(Ok(end)) => {
+                    emit(SessionEvent::Closed {
+                        exited_transport_id: (end == ShellEnd::Success)
+                            .then(|| transport.to_string()),
+                    })?;
                     if command.is_some() {
                         return Ok(());
                     }
@@ -1824,7 +1840,7 @@ impl SessionManager {
                     team_ssh_policy_denial: None,
                 })?;
             } else {
-                emit(SessionEvent::Closed)?;
+                emit(SessionEvent::Closed { exited_transport_id: None })?;
             }
             next = self.wait_manual(intents).await;
         }
@@ -1860,7 +1876,7 @@ impl SessionManager {
         emit: &(impl Fn(SessionEvent) -> Result<(), String> + Sync),
         output: &impl Fn(Uuid, Vec<u8>) -> Result<(), String>,
         history_changed: impl Fn(&str, HistoryChange) + Clone + Send + Sync + 'static,
-    ) -> Result<(), AttemptError> {
+    ) -> Result<ShellEnd, AttemptError> {
         let id = Uuid::parse_str(target.profile_id())
             .map_err(|_| AttemptError::Local("the Login identifier is invalid".into()))?;
         let team_plan = match target {
@@ -1965,7 +1981,7 @@ impl SessionManager {
             .await;
         let mut connection = match connection {
             Ok(connection) => connection,
-            Err(_) if control.is_cancelled() => return finish_history(),
+            Err(_) if control.is_cancelled() => return finish_history().map(|()| ShellEnd::Retain),
             Err(error) => return Err(error.into()),
         };
         let agent_forwarding = forwarded_agent.is_some();
@@ -2010,7 +2026,7 @@ impl SessionManager {
                         .get_mut(session_id)
                         .ok_or_else(|| AttemptError::Local("session is closed".into()))?;
                     if *entry.intent.borrow() != Intent::None {
-                        return Ok(());
+                        return Ok(ShellEnd::Retain);
                     }
                     let active = entry
                         .active
@@ -2030,7 +2046,7 @@ impl SessionManager {
                         .get_mut(session_id)
                         .ok_or_else(|| AttemptError::Local("session is closed".into()))?;
                     if *entry.intent.borrow() != Intent::None || control.is_cancelled() {
-                        return Ok(());
+                        return Ok(ShellEnd::Retain);
                     }
                     let lease = self.forwards.attach(
                         store,
@@ -2075,7 +2091,7 @@ impl SessionManager {
                         session_id,
                         transport,
                         stream_channel(&mut session, transport, commands, output),
-                    ) => result?,
+                    ) => return result,
                     _ = serve_files(self, &connection, files) => {
                         return Err(AttemptError::Local("the file request channel closed unexpectedly".into()));
                     }
@@ -2083,10 +2099,10 @@ impl SessionManager {
                     _ = monitor::serve(&connection, monitor_rx) => {},
                 }
             }
-            Ok::<(), AttemptError>(())
+            Ok::<_, AttemptError>(ShellEnd::Retain)
         };
         let result = tokio::select! { biased;
-            _ = control.cancelled() => Ok(()),
+            _ = control.cancelled() => Ok(ShellEnd::Retain),
             result = operation => result,
         };
         if let Some(forwarding) = &mut forwarding {
@@ -2107,8 +2123,9 @@ impl SessionManager {
             AttemptError::Local("terminal tunnels did not release the connection".into())
         })?;
         let _ = connection.close().await;
-        result?;
-        finish_history()
+        let end = result?;
+        finish_history()?;
+        Ok(end)
     }
 }
 
@@ -2464,13 +2481,31 @@ fn default_pty() -> scoplen_ssh::PtyRequest {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum ShellEnd {
+    Success,
+    Retain,
+}
+
+fn observe_exit(terminal: &mut Option<ShellEnd>, event: ChannelEvent) {
+    match event {
+        ChannelEvent::ExitStatus(0) if terminal.is_none() => *terminal = Some(ShellEnd::Success),
+        ChannelEvent::ExitStatus(_)
+        | ChannelEvent::ExitSignal { .. }
+        | ChannelEvent::OpenFailure { .. } => {
+            *terminal = Some(ShellEnd::Retain);
+        }
+        _ => {}
+    }
+}
+
 async fn stream_channel(
     session: &mut SshSession,
     transport: Uuid,
     commands: &mut mpsc::Receiver<TransportCommand>,
     output: &impl Fn(Uuid, Vec<u8>) -> Result<(), String>,
-) -> Result<(), AttemptError> {
-    let mut terminal = false;
+) -> Result<ShellEnd, AttemptError> {
+    let mut terminal = None;
     loop {
         tokio::select! { biased;
             command = commands.recv() => match command {
@@ -2484,13 +2519,13 @@ async fn stream_channel(
                         return confirm_send_failure(session, transport, error, terminal, output).await;
                     }
                 },
-                None => return Ok(()),
+                None => return Ok(ShellEnd::Retain),
             },
             event = session.next_event() => match event? {
                 Some(ChannelEvent::Data(data) | ChannelEvent::ExtendedData { data, .. }) => output(transport, data).map_err(AttemptError::Local)?,
-                Some(ChannelEvent::Close) | None => return Ok(()),
-                Some(ChannelEvent::ExitStatus(_) | ChannelEvent::ExitSignal { .. } | ChannelEvent::OpenFailure { .. }) => terminal = true,
-                Some(_) => {},
+                Some(ChannelEvent::Close) => return Ok(terminal.unwrap_or(ShellEnd::Retain)),
+                None => return Ok(ShellEnd::Retain),
+                Some(event) => observe_exit(&mut terminal, event),
             },
         }
     }
@@ -2500,9 +2535,9 @@ async fn confirm_send_failure(
     session: &mut SshSession,
     transport: Uuid,
     original: SshConnectionError,
-    mut terminal: bool,
+    mut terminal: Option<ShellEnd>,
     output: &impl Fn(Uuid, Vec<u8>) -> Result<(), String>,
-) -> Result<(), AttemptError> {
+) -> Result<ShellEnd, AttemptError> {
     if !matches!(
         original,
         SshConnectionError::Engine(ClientError::Channel | ClientError::ConnectionClosed)
@@ -2518,7 +2553,7 @@ async fn confirm_send_failure(
             SendFailureEvent::Output(data) => {
                 output(transport, data).map_err(AttemptError::Local)?;
             }
-            SendFailureEvent::Complete => return Ok(()),
+            SendFailureEvent::Complete(end) => return Ok(end),
             SendFailureEvent::Continue => {}
             SendFailureEvent::NetworkLost => {
                 return Err(SshConnectionError::Engine(ClientError::NetworkLost).into());
@@ -2532,33 +2567,30 @@ async fn confirm_send_failure(
 enum SendFailureEvent {
     Output(Vec<u8>),
     Continue,
-    Complete,
+    Complete(ShellEnd),
     NetworkLost,
     Original,
 }
 
 fn send_failure_event(
     event: Result<Option<ChannelEvent>, SshConnectionError>,
-    terminal: &mut bool,
+    terminal: &mut Option<ShellEnd>,
 ) -> SendFailureEvent {
     match event {
         Ok(Some(ChannelEvent::Data(data) | ChannelEvent::ExtendedData { data, .. })) => {
             SendFailureEvent::Output(data)
         }
-        Ok(Some(ChannelEvent::Close)) => SendFailureEvent::Complete,
-        Ok(Some(
-            ChannelEvent::ExitStatus(_)
-            | ChannelEvent::ExitSignal { .. }
-            | ChannelEvent::OpenFailure { .. },
-        )) => {
-            *terminal = true;
+        Ok(Some(ChannelEvent::Close)) => {
+            SendFailureEvent::Complete(terminal.unwrap_or(ShellEnd::Retain))
+        }
+        Ok(Some(event)) => {
+            observe_exit(terminal, event);
             SendFailureEvent::Continue
         }
-        Ok(Some(_)) => SendFailureEvent::Continue,
-        Err(SshConnectionError::Engine(ClientError::NetworkLost)) if !*terminal => {
+        Err(SshConnectionError::Engine(ClientError::NetworkLost)) if terminal.is_none() => {
             SendFailureEvent::NetworkLost
         }
-        _ if *terminal => SendFailureEvent::Complete,
+        _ if terminal.is_some() => SendFailureEvent::Complete(ShellEnd::Retain),
         _ => SendFailureEvent::Original,
     }
 }

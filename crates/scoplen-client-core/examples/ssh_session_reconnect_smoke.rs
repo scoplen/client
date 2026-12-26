@@ -323,7 +323,10 @@ async fn run(args: &[String], watch_quiet: bool) -> Result<(), Box<dyn std::erro
                         _ => {}
                     }
                 }
-                SessionEvent::Closed => {
+                SessionEvent::Closed { exited_transport_id } => {
+                    if mode == "normal-exit" {
+                        assert_eq!(exited_transport_id.as_ref(), starts.lock().unwrap().last());
+                    }
                     closed.store(true, Ordering::SeqCst);
                     close_or_observe()?;
                 }

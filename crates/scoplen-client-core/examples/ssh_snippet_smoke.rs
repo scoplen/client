@@ -93,7 +93,7 @@ impl Terminal {
                         PreparationEvent::Progress { .. } | PreparationEvent::Verified { .. } => {}
                     },
                     SessionEvent::Failed { .. }
-                    | SessionEvent::Closed
+                    | SessionEvent::Closed { .. }
                     | SessionEvent::Retrying { .. } => {
                         return Err("selected-terminal fixture connection failed".to_owned());
                     }
@@ -228,7 +228,7 @@ async fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
                     SessionEvent::Retrying { .. } | SessionEvent::Failed { .. } => {
                         return Err("disposable snippet connection failed".into());
                     }
-                    SessionEvent::Closed => {
+                    SessionEvent::Closed { .. } => {
                         closed.store(true, std::sync::atomic::Ordering::SeqCst);
                         manager.close("snippet-terminal")?;
                     }

@@ -382,7 +382,7 @@ export function Shell({
   };
 
   // Closing tabs ends their sessions; if the open tab goes, its left neighbor opens.
-  const closeSessions = async (ids: string[], discard = false) => {
+  const closeSessions = async (ids: string[], discard = false, automatic = false) => {
     if (closingTabs.current) return;
     closingTabs.current = true;
     setClosingPanes(ids);
@@ -429,7 +429,7 @@ export function Shell({
     setUnread((current) => current.filter((id) => !closed.includes(id)));
     setStates((current) => Object.fromEntries(Object.entries(current).filter(([id]) => !closed.includes(id))));
     setComparisonPeers((current) => Object.fromEntries(Object.entries(current).filter(([id]) => !closed.includes(id))));
-    if (failed) {
+    if (failed && !automatic) {
       selectPane(failed, true);
       setView("hosts");
     }
@@ -917,6 +917,12 @@ export function Shell({
                           )
                         }
                         onClose={(discard) => closeSession(session.id, discard)}
+                        onShellExit={() => {
+                          // A sibling completing its save re-renders the workspace and retries this pane.
+                          if (closingTabs.current) return false;
+                          void closeSessions([session.id], false, true);
+                          return true;
+                        }}
                         registerClose={(close) => {
                           closeControllers.current.set(session.id, close);
                           return () => {

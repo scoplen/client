@@ -297,6 +297,7 @@ async function connect(f: ReturnType<typeof fixture>, index: number, ready = tru
     historyId,
     transportId,
     emit,
+    exit: () => emit({ kind: "closed", exitedTransportId: transportId }),
     ready: () => emit({ kind: "ready", transportId, historyId }),
     output: (text: string) => emit(outputFrame(transportId, text)),
     prepare: (event: PreparationEvent) => emit({ kind: "preparation", transportId, event }),
@@ -309,6 +310,74 @@ async function focusPane(button: "Previous pane" | "Next pane", terminal: Scople
   await userEvent.keyboard("{Enter}");
   await waitFor(() => expect(document.activeElement).toBe(terminal));
 }
+
+it("saves the final output before dismissing a successful shell exit and returning to Hosts", async () => {
+  const f = fixture();
+  const view = shell();
+  const save = deferred<null>();
+  f.handlers.set("session_save_output", () => save.promise);
+  await userEvent.click(screen.getByText("Start first"));
+  const first = await connect(f, 0);
+  await first.output("last line\r\n");
+  await first.exit();
+  await waitFor(() => expect(f.matching("session_save_output")).toHaveLength(1));
+  expect(f.matching("session_save_output")[0]!.args).toMatchObject({
+    sessionId: first.sessionId,
+    transportId: first.transportId,
+    snapshot: { data: expect.stringContaining("last line") },
+  });
+  expect(panes(view.container)).toHaveLength(1);
+  expect(f.matching("session_close_transport")).toHaveLength(0);
+  await act(async () => save.resolve(null));
+  await waitFor(() => expect(panes(view.container)).toHaveLength(0));
+  expect(screen.getByRole("tab", { name: "Hosts" }).getAttribute("aria-selected")).toBe("true");
+  expect(f.matching("session_stop_reconnecting")).toHaveLength(0);
+  expect(f.matching("session_close_transport").map((call) => call.args.sessionId)).toEqual([first.sessionId]);
+});
+
+it("dismisses only the exited split and focuses its live neighbor", async () => {
+  const f = fixture();
+  const view = shell();
+  await userEvent.click(screen.getByText("Start first"));
+  const first = await connect(f, 0);
+  await userEvent.click(screen.getByRole("button", { name: "Split right" }));
+  const second = await connect(f, 1);
+  const left = panes(view.container)[0]!.terminal;
+  await second.exit();
+  await waitFor(() => expect(document.activeElement).toBe(left));
+  expect(panes(view.container).map(({ terminal }) => terminal)).toEqual([left]);
+  expect(f.matching("session_close_transport").map((call) => call.args.sessionId)).toEqual([second.sessionId]);
+  await first.output("still connected\r\n");
+  await waitFor(() => expect(left.findNext("still connected")).toBe(true));
+});
+
+it("serializes simultaneous successful exits and leaves an unsaved pane available for recovery", async () => {
+  const f = fixture();
+  const view = shell();
+  const save = deferred<null>();
+  await userEvent.click(screen.getByText("Start first"));
+  const first = await connect(f, 0);
+  await first.output("first saved output\r\n");
+  await userEvent.click(screen.getByRole("button", { name: "Split right" }));
+  const second = await connect(f, 1);
+  await second.output("second retained output\r\n");
+  f.handlers.set("session_save_output", ({ sessionId }) =>
+    sessionId === first.sessionId ? save.promise : Promise.reject("storage"),
+  );
+  await first.exit();
+  await waitFor(() => expect(f.matching("session_save_output")).toHaveLength(1));
+  await second.exit();
+  expect(f.matching("session_save_output")).toHaveLength(1);
+  await act(async () => save.resolve(null));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Close without saving" })).toBeTruthy());
+  expect(f.matching("session_save_output").map((call) => call.args.sessionId)).toEqual([
+    first.sessionId,
+    second.sessionId,
+  ]);
+  expect(f.matching("session_close_transport").map((call) => call.args.sessionId)).toEqual([first.sessionId]);
+  expect(panes(view.container)).toHaveLength(1);
+  expect(panes(view.container)[0]!.terminal.findNext("second retained output")).toBe(true);
+});
 
 it("maximizes a split in place and reveals the same siblings with their background output", async () => {
   const f = fixture();
@@ -439,6 +508,7 @@ it("returns from Recent to the exact split and forgets the old transport on reco
   expect(screen.queryByText(`Recent ${first.historyId}`)).toBeNull();
   const historyId = crypto.randomUUID();
   await first.emit({ kind: "ready", transportId, historyId });
+  await first.exit();
   expect(screen.getByText(`Recent ${historyId}`)).toBeTruthy();
   await first.emit({ kind: "closed" });
   expect(screen.queryByText(`Recent ${historyId}`)).toBeNull();

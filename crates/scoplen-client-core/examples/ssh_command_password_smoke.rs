@@ -393,7 +393,10 @@ async fn session_case(
         files(&manager, &first, scratch.path()).await?;
         manager.stop("terminal")?;
         loop {
-            if matches!(events.recv().await.ok_or("session events ended")?, SessionEvent::Closed) {
+            if matches!(
+                events.recv().await.ok_or("session events ended")?,
+                SessionEvent::Closed { .. }
+            ) {
                 break;
             }
         }
@@ -492,7 +495,7 @@ async fn cancelled_session(executable: &Path, password: &Path, port: u16) -> Res
                 loop {
                     if matches!(
                         events.recv().await.ok_or("session events ended")?,
-                        SessionEvent::Closed
+                        SessionEvent::Closed { .. }
                     ) {
                         break;
                     }

@@ -122,7 +122,7 @@ async fn shell(directory: &Path, name: &str, profile: &str, store: Arc<Store>) -
                 );
                 manager.input(name, &transport_id, line.into_bytes())?;
             }
-            SessionEvent::Closed => manager.close(name)?,
+            SessionEvent::Closed { .. } => manager.close(name)?,
             SessionEvent::Failed { error, .. } => return Err(error),
             _ => {}
         }
