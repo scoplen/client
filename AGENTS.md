@@ -2,7 +2,12 @@
 
 Use the [client architecture](docs/architecture.md) and [build guide](docs/development.md). Shared contract types come from [scoplen/proto](https://github.com/scoplen/proto). Keep the client independent of server implementation details.
 
-All behavior lives in Rust (`crates/scoplen-client-core`); the frontend renders state and sends intents, never holds secrets, never performs cryptography, and never talks to the network. `unsafe` code is allowed only in `crates/scoplen-client-platform`, with each block documented.
+Keep the application shell, signed desktop updates and packaging here. Shared
+SSH, storage, platform and CLI behavior belongs in [scoplen/engine](https://github.com/scoplen/engine).
+Pin all Engine crates to one full Git revision in `Cargo.toml` and commit
+`Cargo.lock` alongside it. The frontend renders state and sends intents.
+Keep credentials, cryptography and network access in Rust. This repository
+forbids unsafe Rust.
 
 ## Commands
 

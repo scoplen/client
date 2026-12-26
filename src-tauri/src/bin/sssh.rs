@@ -2,5 +2,5 @@
 //! The Scoplen command-line client.
 
 fn main() -> std::process::ExitCode {
-    scoplen_client_app::cli::run()
+    scoplen_client_app::run_cli()
 }

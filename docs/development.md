@@ -2,7 +2,13 @@
 
 ## Setup
 
-Install rustup, the Node.js version in [.nvmrc](../.nvmrc) and the pnpm version in [package.json](../package.json). Use Xcode Command Line Tools on macOS or Microsoft C++ Build Tools and WebView2 on Windows. Cargo fetches shared crates from [scoplen/proto](https://github.com/scoplen/proto).
+Install rustup, the Node.js version in [.nvmrc](../.nvmrc) and the pnpm version in [package.json](../package.json). Use Xcode Command Line Tools on macOS or Microsoft C++ Build Tools and WebView2 on Windows.
+
+One checkout is enough. Cargo fetches the revisions of
+[scoplen/engine](https://github.com/scoplen/engine) and
+[scoplen/proto](https://github.com/scoplen/proto) pinned in
+[Cargo.toml](../Cargo.toml). The terminal-only build has its own
+[instructions](https://github.com/scoplen/sssh#build).
 
 ```bash
 pnpm install --frozen-lockfile
@@ -23,6 +29,32 @@ work independently of the build-time `SCOPLEN_HOSTED_PERSONAL_URL` setting.
 | Unset or `https://on.airily.io/scoplen/create-instance` | Users can select **airily.io**. Only **Continue with airily.io** starts browser authorization. |
 | Another absolute HTTPS URL with a host and optional path | **Open hosted setup** opens that URL. Omit credentials, query and fragment. |
 | Empty or invalid | No hosted option. |
+
+## Verify the native workspace
+
+Use one full Engine revision for the runtime and both test dependencies.
+When upgrading, check that the root Cargo patches still match the Engine
+revision of Proto. Update the lockfile and regenerate the TypeScript bindings
+with `pnpm bindings`. Review both diffs before committing.
+
+```sh
+pnpm --filter @scoplen/app build
+cargo test --locked --workspace --all-targets
+cargo run --locked -p scoplen-client-app --bin sssh -- --version
+cargo run --locked -p scoplen-client-app --bin sssh -- workspace describe inventory_hosts
+```
+
+The bundled command reports the desktop version. Use the same Engine revision
+when comparing it with a standalone build. Keep a separate data directory for
+tests and close either workspace before opening that directory in the other.
+
+To test a first connection to a loopback peer and profile isolation, run
+`pwsh -File scripts/test-cli-profile-process.ps1` on Windows or macOS. This
+uses the test fixtures from the exact Engine checkout that Cargo resolved.
+On macOS, first set `SCOPLEN_MACOS_TEST_KEYCHAIN=isolated` to keep test keys
+in a separate keychain. The CI workflow also sets
+`SCOPLEN_ENGINE_PREFERENCES` to that checkout's workspace script and runs
+`web/app/test/workspace-preferences.test.ts` against the desktop readers.
 
 ## Desktop release candidates
 

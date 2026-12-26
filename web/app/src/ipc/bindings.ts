@@ -1521,6 +1521,7 @@ export type HostSummary = {
 	restored: boolean,
 };
 
+/**  Public workspace details returned after browser approval. */
 export type HostedWorkspace = {
 	origin: string,
 	setup: RegistrationSetupView | null,
