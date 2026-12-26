@@ -1180,6 +1180,7 @@ export function SessionTerminal({
                       : t("session.failed");
 
   const status = offline ? t("session.output.offline") : connectionStatus;
+  const showStage = state !== "connected" && !hasOutput;
   const splitHint = offline ? t("panes.offline") : (splitIssue ?? (closingView ? t("panes.closing") : undefined));
   const face = sessionFaces[state];
   const identity = context?.target ? sshEndpoint(context.address, context.port, context.username, true) : label;
@@ -1774,7 +1775,7 @@ export function SessionTerminal({
         <div className="min-h-0 min-w-0 flex-1 px-3 pb-3">
           <div
             className="relative h-full min-h-0 overflow-hidden rounded-xl border-(length:--scoplen-border-width) border-border p-3 shadow-(--scoplen-shadow-card) transition-colors duration-(--duration-state)"
-            style={{ background: colors.background }}
+            style={{ backgroundColor: showStage ? "var(--raised)" : colors.background }}
           >
             <div
               className="relative h-full min-h-0"
@@ -1815,7 +1816,7 @@ export function SessionTerminal({
                 sink={state === "connected" ? inputSink : null}
                 readOnly={offline || closingView || state !== "connected"}
                 aria-label={t("session.output")}
-                className={`h-full min-h-0 transition-opacity duration-(--duration-overlay) ${state === "connected" || hasOutput ? "opacity-100" : "opacity-40"}`}
+                className={`h-full min-h-0 transition-opacity duration-(--duration-overlay) ${showStage ? "opacity-0" : "opacity-100"}`}
                 profile={terminalProfile}
                 clipboard={clipboard}
                 reviewPaste={reviewPaste}
@@ -1853,7 +1854,7 @@ export function SessionTerminal({
               {linesBelow > 0 && hasOutput ? (
                 <Button
                   variant="secondary"
-                  className="absolute right-4 bottom-1 z-10 h-8 px-2 text-xs shadow-(--scoplen-shadow-popover)"
+                  className="absolute! right-4 bottom-1 z-10 h-8! gap-1.5 px-2! text-xs! shadow-(--scoplen-shadow-popover)"
                   onClick={() => {
                     terminal.current?.scrollToBottom();
                     returnInputFocus();
@@ -1880,10 +1881,10 @@ export function SessionTerminal({
                   ) : null}
                 </div>
               ) : null}
-              {state !== "connected" && !hasOutput ? (
-                <Stage state={state} seed={profileId} label={label} status={status} error={error} context={context} />
-              ) : null}
             </div>
+            {showStage ? (
+              <Stage state={state} seed={profileId} label={label} status={status} error={error} context={context} />
+            ) : null}
           </div>
         </div>
         {filesOpen && !offline && !closingView ? (
@@ -2129,7 +2130,7 @@ function Stage({
     state === "passphrase" ||
     state === "keyboardInteractive";
   return (
-    <div className="absolute inset-0 grid place-items-center bg-[color-mix(in_srgb,var(--background)_78%,transparent)] px-6 backdrop-blur-[3px]">
+    <div className="absolute inset-0 grid place-items-center px-6">
       <div className="scoplen-rise flex w-full min-w-0 max-w-md flex-col items-center text-center">
         {working ? (
           <div aria-hidden="true" className="flex items-center gap-3">

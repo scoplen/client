@@ -64,5 +64,8 @@
 }
 
 .xterm .xterm-viewport {
+  /* xterm 6 handles scrollback in .xterm-scrollable-element. The native
+     scrollbar otherwise peeks out below the last whole terminal row. */
+  overflow: hidden;
   background-color: transparent !important;
 }

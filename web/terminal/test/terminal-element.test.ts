@@ -35,6 +35,7 @@ describe("ScoplenTerminalElement", () => {
     expect(element.shadowRoot?.querySelector("style")).toBeNull();
     const css = readFileSync("dist/xterm.css", "utf8");
     expect(css).toContain(".xterm-helper-textarea");
+    expect(css).toMatch(/\.xterm \.xterm-viewport\s*\{[^}]*overflow:\s*hidden/);
     expect(css).toContain(":host(:focus-visible)");
     for (const selector of [".terminal-host", ".fallback-output", ".broadcast-indicator[hidden]"])
       expect(css).toContain(selector);
