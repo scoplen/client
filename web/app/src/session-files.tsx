@@ -138,6 +138,7 @@ export function SessionFiles({
   const pendingCancellation = useRef<Promise<unknown>>(Promise.resolve());
   const mounted = useRef(true);
   const previewFocus = useRef<{ owner: string; path: string } | null>(null);
+  const [previewRefreshDone, setPreviewRefreshDone] = useState(false);
   const previewButtons = useRef(new Map<string, HTMLButtonElement>());
   const closeFilesButton = useRef<HTMLButtonElement>(null);
   const transferList = useRef<HTMLOListElement>(null);
@@ -260,7 +261,8 @@ export function SessionFiles({
       previewFocus.current = null;
       return;
     }
-    if (previewOpen || activity !== null) return;
+    // Closing the dialog can paint before the listing starts and removes its old buttons.
+    if (previewOpen || activity !== null || (!previewRefreshDone && !queueBlocked)) return;
     const frame = requestAnimationFrame(() => {
       const target = previewFocus.current;
       previewFocus.current = null;
@@ -269,7 +271,7 @@ export function SessionFiles({
       (element?.isConnected && !element.disabled ? element : closeFilesButton.current)?.focus();
     });
     return () => cancelAnimationFrame(frame);
-  }, [active, previewOwner, previewOpen, activity]);
+  }, [active, previewOwner, previewOpen, activity, previewRefreshDone, queueBlocked]);
 
   const cancelCurrent = useCallback(() => {
     const id = operation.current;
@@ -320,6 +322,7 @@ export function SessionFiles({
         if (current && mounted.current && operation.current === id) {
           operation.current = null;
           cancelled.current = null;
+          if (previewFocus.current) setPreviewRefreshDone(true);
           setActivity(null);
         }
       }
@@ -696,6 +699,7 @@ export function SessionFiles({
                     disabled={fileOperationsDisabled}
                     onClick={() => {
                       previewFocus.current = { owner: previewOwner, path: entry.path.join(",") };
+                      setPreviewRefreshDone(false);
                       setPreview({ id: crypto.randomUUID(), owner: previewOwner, entry });
                     }}
                   >

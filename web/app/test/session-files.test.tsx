@@ -364,6 +364,44 @@ it("restores preview focus to the rebuilt action after a delayed directory respo
   await waitFor(() => expect(document.activeElement).toBe(newAction));
 });
 
+it("keeps the focus request when a frame runs before the old listing unmounts", async () => {
+  const reloaded = deferred<Listed>();
+  fileCommands.list
+    .mockResolvedValueOnce({ status: "ok", data: { entries: [file] } })
+    .mockReturnValueOnce(reloaded.promise);
+  render(view());
+  const oldAction = await screen.findByRole("button", { name: "Preview raw.bin" });
+  await userEvent.click(oldAction);
+  await screen.findByLabelText("Remote file text");
+  await waitFor(() => expect(screen.getByRole("dialog").contains(document.activeElement)).toBe(true));
+
+  // Let the closing frame run before React commits the asynchronous listing update.
+  const frames = vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+    queueMicrotask(() => callback(performance.now()));
+    return 0;
+  });
+  try {
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(oldAction.isConnected).toBe(false));
+  } finally {
+    frames.mockRestore();
+  }
+  await act(async () => reloaded.resolve({ status: "ok", data: { entries: [file] } }));
+  const newAction = await screen.findByRole("button", { name: "Preview raw.bin" });
+  await waitFor(() => expect(document.activeElement).toBe(newAction));
+});
+
+it("returns focus to Files when a transfer prevents a refresh on close", async () => {
+  fileCommands.list.mockResolvedValue({ status: "ok", data: { entries: [file] } });
+  const rendered = render(view());
+  await userEvent.click(await screen.findByRole("button", { name: "Preview raw.bin" }));
+  await screen.findByLabelText("Remote file text");
+  rendered.rerender(view("transport-1", vi.fn(), vi.fn(), "en", queue({ blocksFileOperations: true })));
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Close files" })));
+  expect(fileCommands.list).toHaveBeenCalledTimes(1);
+});
+
 it("returns focus to Files when the previewed file disappears and leaves it there after refresh", async () => {
   fileCommands.list
     .mockResolvedValueOnce({ status: "ok", data: { entries: [file] } })
