@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.1.0-rc.4
+
+### Added
+
+- Run the bundled `sssh` without a target to choose Local or a ready Personal workspace, then a saved login. Named targets still use Local unless you select a profile.
+
+### Changed
+
+- A successful shell exit saves the output and closes its pane. The last pane closes the tab. Disconnects, uncertain exits, failed saves and unfinished file operations keep the pane open.
+- The workspace menu shows sync status. Account settings and backup options now keep details behind expandable controls.
+
+### Fixed
+
+- The connection overlay covers the whole terminal. Scrolled sessions keep the button for returning to the latest output in view.
+
+### Removed
+
+- Removed the extra system scrollbar beside the terminal.
+
+### Security
+
+- A passphrase supplied to unlock Local stays with Local. Use an explicit profile to unlock a protected Personal workspace.
+
+### Migration notes
+
+Upgrading from RC.3 requires no database migration, API or server configuration changes. To return to RC.3, reinstall its verified package. RC.1 users must install RC.4 manually.
+
+### Known issues
+
+The Windows x64 installer has no Authenticode signature and may trigger SmartScreen. Verify the download against `SHA256SUMS`.
+
 ## 0.1.0-rc.3
 
 This candidate expands the desktop workflows while keeping Local SSH independent
