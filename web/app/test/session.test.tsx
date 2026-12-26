@@ -2400,6 +2400,32 @@ describe("current-pane terminal Find", () => {
     vi.unstubAllGlobals();
   });
 
+  it("overlays the latest output action in scrollback and restores terminal input at the bottom", async () => {
+    const f = fixture();
+    const view = render(sessionView("zh-Hans"));
+    const c = await connect(f);
+    await c.ready();
+    await c.output("log entry\r\n".repeat(120));
+    const terminal = view.container.querySelector<ScoplenTerminalElement>("scoplen-terminal")!;
+    await terminal.serialize();
+    const scrollToBottom = vi.spyOn(terminal, "scrollToBottom");
+    const scrollback = (linesBelow: number) =>
+      fireEvent(terminal, new CustomEvent("terminal-scrollback", { detail: linesBelow }));
+    const name = zhHans["session.output.latest"].replace("{count}", "14");
+
+    scrollback(14);
+    const latest = screen.getByRole("button", { name });
+    // The shared Button is relative by default, which otherwise clips this action below the pane.
+    expect(latest.classList).toContain("absolute!");
+    await userEvent.click(latest);
+    expect(scrollToBottom).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(terminal);
+    expect(terminal.shadowRoot?.activeElement?.classList.contains("xterm-helper-textarea")).toBe(true);
+    expect(f.matching("session_input")).toHaveLength(0);
+    scrollback(0);
+    expect(latest.isConnected).toBe(false);
+  });
+
   it("opens a visible nonmodal field without replacing the live terminal, connecting again or sending the query", async () => {
     const f = fixture();
     const view = render(sessionView());
