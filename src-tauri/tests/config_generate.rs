@@ -19,10 +19,19 @@ use std::{
 struct Fixture {
     data: Arc<LocalData>,
     directory: tempfile::TempDir,
+    #[cfg(windows)]
+    _keystore: std::sync::MutexGuard<'static, ()>,
 }
 
 impl Fixture {
     fn new() -> Self {
+        // Concurrent TPM slot creation and deletion can leave the Windows
+        // provider temporarily unavailable, even with distinct test stores.
+        #[cfg(windows)]
+        let keystore = {
+            static PROVIDER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+            PROVIDER.lock().unwrap_or_else(|error| error.into_inner())
+        };
         let directory = tempfile::tempdir().unwrap();
         #[cfg(target_os = "macos")]
         let slot = Some(
@@ -37,7 +46,12 @@ impl Fixture {
         let slot = local_key_store(directory.path());
         let data = Arc::new(LocalData::start(directory.path(), slot).unwrap());
         assert!(data.store().is_some());
-        Self { data, directory }
+        Self {
+            data,
+            directory,
+            #[cfg(windows)]
+            _keystore: keystore,
+        }
     }
 }
 
