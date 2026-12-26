@@ -36,22 +36,24 @@ try {
     Set-Content -LiteralPath $password -Value 'disposable-export-password' -NoNewline -Encoding utf8
     & ssh-keygen -q -t ed25519 -N 'disposable-export-passphrase' -C 'scoplen-export-fixture' -f $identity
     Check-LastExit 'generate disposable encrypted identity'
-    & cargo build --locked -p scoplen-client-core --example openssh_export_smoke *> (Join-Path $scratch 'build.log')
+    $fixtures = & cargo metadata --locked --format-version 1 2> (Join-Path $scratch 'metadata.stderr') |
+        node (Join-Path $PSScriptRoot 'engine-fixtures.mjs') | ConvertFrom-Json
+    Check-LastExit 'Resolve the locked engine and Cargo target'
+    & cargo build --locked --manifest-path $fixtures.manifest --target-dir $fixtures.target `
+        --example openssh_export_smoke *> (Join-Path $scratch 'build.log')
     if ($LASTEXITCODE -ne 0) {
         Get-Content -LiteralPath (Join-Path $scratch 'build.log') -Tail 35
         throw 'build OpenSSH export fixture failed'
     }
-    $metadata = & cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json
-    Check-LastExit 'read managed Cargo target directory'
     $suffix = if ($IsWindows) { '.exe' } else { '' }
-    $smoke = Join-Path $metadata.target_directory "debug/examples/openssh_export_smoke$suffix"
+    $smoke = Join-Path $fixtures.target "debug/examples/openssh_export_smoke$suffix"
     if ($CliHelper) {
         & cargo build --locked -p scoplen-client-app --bin sssh *> (Join-Path $scratch 'helper-build.log')
         if ($LASTEXITCODE -ne 0) {
             Get-Content -LiteralPath (Join-Path $scratch 'helper-build.log') -Tail 35
             throw 'build generated-Include helper failed'
         }
-        $env:SCOPLEN_EXPORT_HELPER = Join-Path $metadata.target_directory "debug/sssh$suffix"
+        $env:SCOPLEN_EXPORT_HELPER = Join-Path $fixtures.target "debug/sssh$suffix"
     } else {
         $env:SCOPLEN_EXPORT_HELPER = $null
     }

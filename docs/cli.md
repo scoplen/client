@@ -1,11 +1,15 @@
 # Scoplen CLI (`sssh`)
 
-Install the desktop app, then open a new terminal and run `sssh --version`.
+This guide covers the command bundled with the desktop app. For a terminal-only
+installation, see [standalone sssh](https://github.com/scoplen/sssh). Choose
+one installation on your PATH and verify it in a new terminal with `sssh --version`.
 The Windows installer adds its install directory to your user PATH. Restart
 Windows Terminal or your editor if it was already running during installation.
 Uninstall removes the entry only when Scoplen added it. On macOS, install the
 `.pkg` for the application and `/usr/local/bin/sssh` together. With only a DMG
 or app copy, invoke `/Applications/Scoplen.app/Contents/MacOS/sssh` directly.
+The macOS installer stops when another installation owns `/usr/local/bin/sssh`.
+Use the original package manager to remove that installation before switching.
 
 ## Choose a workspace
 
@@ -49,10 +53,31 @@ Login in `logins` with `loginId`, `hostId`, `host`, `username`, `address`,
 Read stdout only on exit 0. Listing failures write diagnostics to stderr and
 exit 2 for invalid usage or 1 for an unavailable profile, store or I/O error.
 
+## Set up Local from a terminal
+
+In builds from this checkout, you can create Local and save a direct Login
+without launching the desktop. Check `sssh --help` for `init` before using
+these commands with an older installer. Close the desktop and other writers
+first. Replace the address, key path and fingerprint with your own values.
+Get the complete SHA256 host fingerprint independently from the server operator.
+
+```sh
+sssh init --profile local
+sssh host add --profile local --name build --address build.example.com --user qa --port 2222 --identity-file ./id_ed25519
+sssh host trust build --profile local --fingerprint "SHA256:<expected>"
+sssh --profile local build uptime
+```
+
+`--identity-file` imports an unencrypted private key into the encrypted
+workspace. For a password, replace the key option and path with
+`--password-stdin` and pipe the exact bytes from a secret manager. A final
+newline becomes part of the password. Never put credentials on the command line.
+`host trust` verifies the first host key before authentication and refuses to
+replace a different key. Use `--json` for structured setup results.
+
 ## Connect to a saved host
 
-Open Scoplen once to set up the workspace, save a Login and verify the host keys.
-You can then close the desktop. To skip the Login picker, use the exact
+Once you have a verified Login, use the exact
 name, address or Login ID. For example, for a saved
 Host called `build` with a Login named `qa` on port 2222, run any of these.
 
@@ -76,7 +101,7 @@ This file only unlocks Local. To unlock a protected Personal workspace, run
 
 Scoplen uses the saved connection and its own SSH implementation. This path
 requires trusted host keys and credentials that can be used without prompts.
-Use the desktop for first-time trust, interactive challenges, program approvals
+Use the desktop for interactive challenges, program approvals
 and Organization sessions. No automatic reconnection, attached tunnels or
 agent forwarding are started by the CLI. An interactive shell needs a terminal.
 A remote command runs once, forwards standard input and streams standard
@@ -96,10 +121,11 @@ sssh workspace shell
 ```
 
 Close the desktop before opening its data folder with `workspace run` or
-`workspace shell`. These operations run the native desktop engine in a
-hidden window, require the desktop runtime and may open a system file picker
-or confirmation dialog. The ordinary `sssh host list` and connection commands
-remain available independently. Use `run` with one JSON object on standard
+`workspace shell`. These operations run the native workspace in the command's
+own process. They need a graphical session and a system WebView for a hidden
+local page and may open a system file picker or confirmation dialog. Ordinary
+host and profile queries and SSH connections do not start a WebView.
+Use `run` with one JSON object on standard
 input. Use the persistent shell for profile selection, reviews, device setup,
 SSH, file transfers and tunnels. Pipe one request per line, for example
 
@@ -147,7 +173,8 @@ sssh config generate --profile <profile-uuid> --identity-file <login-uuid> <exis
 Choose the device-local profile UUID printed by `--list-profiles`, rather than an Account or
 vault ID. It reads only the selected existing Local namespace or ready Account's Personal
 store, independently of the open desktop selection. The existing desktop data and key must
-already be present; open the desktop first for setup or schema migration. It does not start
+already be present. For a new Local workspace, start with `sssh init`.
+Use the desktop for a required schema migration. Export does not start
 synchronization or initialize missing data. `SPL_DATA_DIR` selects the same existing custom
 data directory as the desktop, when needed.
 

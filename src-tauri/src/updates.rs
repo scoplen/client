@@ -10,13 +10,15 @@ use std::{
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use minisign_verify::{PublicKey, Signature};
+use scoplen_engine::{
+    forwards::ForwardManager, local_data::LocalDataState, profile_context::NativeProfiles,
+    ssh::SessionManager, window_state,
+};
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::{AppHandle, Manager as _, Url};
 use tauri_plugin_updater::{Update, UpdaterExt as _};
-
-use crate::profile_context::NativeProfiles;
 
 const RELEASES: &str = "https://github.com/scoplen/client/releases/latest/download/latest.json";
 // GitHub's REST release index is rate-limited for unauthenticated desktop
@@ -395,16 +397,15 @@ fn install(app: &AppHandle, candidate: &Candidate) -> Result<(), Issue> {
         return Err(Issue::InUse);
     }
     let result = (|| {
-        if !app.state::<crate::ssh::SessionManager>().idle_for_update()
-            || !app.state::<crate::forwards::ForwardManager>().idle_for_update()
+        if !app.state::<SessionManager>().idle_for_update()
+            || !app.state::<ForwardManager>().idle_for_update()
         {
             return Err(Issue::InUse);
         }
-        if let (Some(store), Some(window)) = (
-            app.state::<crate::local_data::LocalDataState>().store(),
-            crate::window_state::main_window(app),
-        ) {
-            crate::window_state::save(&window, &store);
+        if let (Some(store), Some(window)) =
+            (app.state::<LocalDataState>().store(), window_state::main_window(app))
+        {
+            window_state::save(&window, &store);
         }
         candidate.update.install(package).map_err(|_| Issue::Install)?;
         app.restart()
@@ -644,7 +645,7 @@ mod tests {
 
     #[test]
     fn reserved_session_prevents_restart_even_before_authentication() {
-        let sessions = crate::ssh::SessionManager::default();
+        let sessions = SessionManager::default();
         assert!(sessions.idle_for_update());
         sessions.reserve("launching", true).unwrap();
         assert!(!sessions.idle_for_update());

@@ -1,14 +1,18 @@
 # Client architecture
 
-The desktop and [sssh](cli.md) share a Rust core. Both read the same encrypted
-inventory and use the same SSH implementation.
+The desktop and [sssh](cli.md) use [Scoplen Engine](https://github.com/scoplen/engine)
+to read the same encrypted inventory and enforce the same host trust and login
+checks. The desktop installer includes a command built with its own version.
+[Standalone sssh](https://github.com/scoplen/sssh) ships independently. Neither
+command starts the installed desktop application.
 
 | Component | Responsibility |
 | --- | --- |
 | [Desktop frontend](../web/app) | Renders state, collects input and sends typed commands. |
-| [Application shell](../src-tauri) | Owns windows, command handlers and binary channels. |
-| [Client core](../crates/scoplen-client-core) | Handles SSH, file transfers, local storage, account authentication and sync. |
-| [Platform integration](../crates/scoplen-client-platform) | Wraps operating system APIs and keystores. This is the only crate permitted to use unsafe Rust. |
+| [Application shell](../src-tauri) | Provides desktop configuration, signed updates, binding generation and the two executable entry points. |
+| [Native runtime](https://github.com/scoplen/engine/tree/main/crates/scoplen-engine) | Registers workspace commands, events and binary channels and implements the CLI. |
+| [Client core](https://github.com/scoplen/engine/tree/main/crates/scoplen-client-core) | Handles SSH, file transfers, local storage, account authentication and sync. |
+| [Platform integration](https://github.com/scoplen/engine/tree/main/crates/scoplen-client-platform) | Wraps operating system APIs and keystores. This is the only crate permitted to use unsafe Rust. |
 | [Terminal](../web/terminal/README.md) | Renders terminal bytes and sends input through a caller-owned transport. |
 
 ## IPC

@@ -32,6 +32,10 @@ credentials, jump hosts and known keys before saving anything.
 
 ## Connect with `sssh`
 
+Both desktop installers include `sssh`. For a terminal-only installation,
+see [standalone sssh](https://github.com/scoplen/sssh). Keep one installation
+on your PATH.
+
 Open a new terminal after installation and run `sssh --version`. With a verified
 host and a login that needs no prompts, you can close the desktop and list
 your hosts, open a shell or run a single command.

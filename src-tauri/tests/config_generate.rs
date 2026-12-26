@@ -4,7 +4,7 @@
 #![cfg(any(windows, target_os = "macos"))]
 
 use scoplen_client_core::{
-    inventory::{Inventory, NewHost, SignIn},
+    inventory::{HostSource, Inventory, NewHost, SignIn},
     local_data::LocalData,
     personal_server::PersonalSyncRuntime,
     profiles::AccountProfiles,
@@ -19,10 +19,19 @@ use std::{
 struct Fixture {
     data: Arc<LocalData>,
     directory: tempfile::TempDir,
+    #[cfg(windows)]
+    _keystore: std::sync::MutexGuard<'static, ()>,
 }
 
 impl Fixture {
     fn new() -> Self {
+        // Concurrent TPM slot creation and deletion can leave the Windows
+        // provider temporarily unavailable, even with distinct test stores.
+        #[cfg(windows)]
+        let keystore = {
+            static PROVIDER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+            PROVIDER.lock().unwrap_or_else(|error| error.into_inner())
+        };
         let directory = tempfile::tempdir().unwrap();
         #[cfg(target_os = "macos")]
         let slot = Some(
@@ -37,7 +46,12 @@ impl Fixture {
         let slot = local_key_store(directory.path());
         let data = Arc::new(LocalData::start(directory.path(), slot).unwrap());
         assert!(data.store().is_some());
-        Self { data, directory }
+        Self {
+            data,
+            directory,
+            #[cfg(windows)]
+            _keystore: keystore,
+        }
     }
 }
 
@@ -68,11 +82,112 @@ fn text(output: &Output) -> String {
 }
 
 #[test]
+fn bundled_command_keeps_the_desktop_version_and_complete_operation_catalog() {
+    use std::collections::BTreeSet;
+    use tauri_specta::{BuilderConfiguration, LanguageExt};
+
+    #[derive(Default)]
+    struct Catalog {
+        operations: BTreeSet<String>,
+        events: BTreeSet<String>,
+    }
+    impl LanguageExt for &mut Catalog {
+        type Error = std::io::Error;
+
+        fn export(self, ipc: &BuilderConfiguration, _: &Path) -> std::io::Result<()> {
+            self.operations.extend(ipc.commands.iter().map(|cmd| cmd.name().to_owned()));
+            self.events.extend(ipc.events.keys().map(|name| (*name).to_owned()));
+            Ok(())
+        }
+    }
+
+    let parent = tempfile::tempdir().unwrap();
+    let missing = parent.path().join("not-created");
+    let version = run(&missing, &["--version"]);
+    assert!(version.status.success());
+    assert_eq!(text(&version).trim(), concat!("sssh ", env!("CARGO_PKG_VERSION")));
+
+    let list = run(&missing, &["workspace", "list"]);
+    assert!(list.status.success());
+    let catalog: serde_json::Value = serde_json::from_slice(&list.stdout).unwrap();
+    let mut desktop = Catalog::default();
+    scoplen_client_app::ipc().export(&mut desktop, Path::new("")).unwrap();
+    desktop.operations.insert("interface_preferences".into());
+    assert_eq!(catalog["operations"], serde_json::json!(desktop.operations));
+    assert_eq!(catalog["events"], serde_json::json!(desktop.events));
+    for (name, argument) in
+        [("desktop_update", "DesktopUpdateAction"), ("inventory_hosts", "HostSource")]
+    {
+        let describe = run(&missing, &["workspace", "describe", name]);
+        assert!(describe.status.success());
+        let info: serde_json::Value = serde_json::from_slice(&describe.stdout).unwrap();
+        assert!(info["types"][argument].is_string(), "missing {argument} in {name}");
+    }
+    assert!(!missing.exists());
+}
+
+#[test]
+fn cli_setup_respects_the_workspace_lock_and_saves_to_the_desktop_inventory() {
+    use std::io::Write as _;
+
+    let fixture = Fixture::new();
+    let directory = fixture.directory.path();
+    let lock = std::fs::File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(directory.join(".workspace.lock"))
+        .unwrap();
+    lock.try_lock().unwrap();
+    let blocked = run(directory, &["init", "--profile", "local"]);
+    assert_eq!(blocked.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&blocked.stderr).contains("in use"));
+    drop(lock);
+    assert!(run(directory, &["init", "--profile", "local"]).status.success());
+
+    let mut add = Command::new(env!("CARGO_BIN_EXE_sssh"))
+        .env("SPL_DATA_DIR", directory)
+        .env_remove("SPL_CLI_PROFILE")
+        .args([
+            "host",
+            "add",
+            "--name",
+            "build",
+            "--address",
+            "build.example.com",
+            "--user",
+            "qa",
+            "--password-stdin",
+            "--json",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let secret = uuid::Uuid::now_v7().to_string();
+    add.stdin.take().unwrap().write_all(secret.as_bytes()).unwrap();
+    let result = add.wait_with_output().unwrap();
+    assert!(result.status.success());
+    assert!(!text(&result).contains(&secret));
+    assert!(!String::from_utf8_lossy(&result.stderr).contains(&secret));
+    let saved: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    let inventory = Inventory::new(fixture.data.store().unwrap());
+    let hosts = inventory.hosts(HostSource::All, String::new()).unwrap();
+    assert_eq!(hosts.len(), 1);
+    assert_eq!(hosts[0].name, "build");
+    assert_eq!(saved["hostId"], hosts[0].id);
+}
+
+#[test]
 fn help_version_usage_and_missing_data_never_initialize_a_store() {
     let parent = tempfile::tempdir().unwrap();
     let missing = parent.path().join("not-created");
     for args in [
         vec!["--help"],
+        vec!["init", "--help"],
+        vec!["host", "add", "--help"],
+        vec!["host", "trust", "--help"],
         vec!["profile", "--help"],
         vec!["--version"],
         vec!["config", "generate", "--help"],

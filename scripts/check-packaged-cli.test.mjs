@@ -6,11 +6,52 @@ import { isAbsolute, join, relative, resolve } from "node:path";
 import test from "node:test";
 import { URL } from "node:url";
 import { runInNewContext } from "node:vm";
+import { engineFixtures } from "./engine-fixtures.mjs";
 
 const source = readFileSync(new URL("./check-packaged-cli.mjs", import.meta.url), "utf8").replace(
   /^import[\s\S]*?;\r?\n/gm,
   "",
 );
+
+const revision = "a".repeat(40);
+const pinned = `git+https://github.com/scoplen/engine.git?rev=${revision}#${revision}`;
+function metadata(target) {
+  return {
+    target_directory: target,
+    resolve: { nodes: [{ id: "scoplen-engine", features: [] }] },
+    packages: ["scoplen-client-core", "scoplen-client-platform", "scoplen-engine"].map((name) => ({
+      id: name,
+      name,
+      source: pinned,
+      manifest_path: join("engine checkout", name, "Cargo.toml"),
+    })),
+  };
+}
+
+test("fixture requires exactly one pinned engine checkout", () => {
+  const graph = metadata("target");
+  assert.equal(
+    engineFixtures(graph).preferences,
+    join("engine checkout", "scoplen-engine", "assets/workspace-preferences.js"),
+  );
+  const [core, platform] = graph.packages;
+  platform.source = pinned.replaceAll(revision, "b".repeat(40));
+  assert.throws(() => engineFixtures(graph), /share a revision/);
+  platform.source = pinned;
+  for (const source of [null, pinned.replace("rev=", "branch="), pinned.replace(revision, "b".repeat(40))]) {
+    core.source = source;
+    assert.throws(() => engineFixtures(graph), /pinned engine/);
+  }
+  core.source = pinned;
+  graph.packages.push(core);
+  assert.throws(() => engineFixtures(graph), /one locked scoplen-client-core/);
+});
+
+test("desktop packages must not embed the standalone runtime's Windows resources", () => {
+  const graph = metadata("target");
+  graph.resolve.nodes[0].features.push("standalone");
+  assert.throws(() => engineFixtures(graph), /own Tauri context/);
+});
 
 const cases = [
   { name: "cleans successful output" },
@@ -56,14 +97,29 @@ const cases = [
     step: "wait-for-helper",
   },
   {
+    name: "identifies missing data separately from a missing key",
+    helperError: "Existing local data was not found. Check SPL_DATA_DIR or run sssh init for a new Local workspace.",
+    category: "store-not-found",
+  },
+  {
+    name: "identifies a workspace version mismatch",
+    helperError: "This workspace needs a matching Scoplen version. Check the installed version before retrying.",
+    category: "store-version-mismatch",
+  },
+  {
+    name: "keeps workspace recovery instructions out of diagnostics",
+    helperError: "The existing local data could not be read. Private fixture detail",
+    category: "store-read-failed",
+  },
+  {
     name: "distinguishes a missing or invisible local key",
-    helperError: "The saved local key was not found. Check the selected desktop data directory.",
+    helperError: "The saved local key was not found. Check the selected workspace data directory.",
     category: "key-not-found",
   },
   {
     name: "identifies a data protection Keychain refusal after a successful writer reopen",
     helperError:
-      "The data protection Keychain could not authorize this helper to read the saved local key. Use the sssh inside the same installed Scoplen app. If access is still denied, generate the config in Settings > Data and ask the distributor to check both executables' Keychain entitlements.",
+      "The data protection Keychain could not authorize this helper to read the saved local key. Use the signed sssh executable that created this workspace.",
     category: "protected-keychain-authorization-failed",
     fixtureError: "packaged-helper: writer=reopened",
     writer: "reopened",
@@ -71,24 +127,25 @@ const cases = [
   {
     name: "identifies a login Keychain refusal without echoing unknown writer output",
     helperError:
-      "The login Keychain could not authorize this helper to read the saved local key. Run the installed app's Contents/MacOS/sssh with --dry-run for this profile, keeping input and output connected to Terminal. If macOS prompts, verify the helper and item before allowing access.",
+      "The login Keychain could not authorize this helper to read the saved local key. Run sssh host list for this profile in an interactive Terminal with the original sssh executable.",
     category: "login-keychain-authorization-failed",
     fixtureError: "packaged-helper: writer=private detail",
   },
   {
     name: "keeps other system keystore errors private",
     helperError:
-      "private system detail\nThe system keystore could not read the saved local key. Check it in the desktop client.",
+      "private system detail\nThe system keystore could not read the saved local key. Unlock your system keystore and retry from the original user account.",
     category: "keystore-read-failed",
   },
   {
     name: "identifies malformed key material",
-    helperError: "The saved local key has an invalid format. Check it in the desktop client.",
+    helperError: "The saved local key has an invalid format. Check the workspace backup before replacing any files.",
     category: "malformed-key",
   },
   {
     name: "identifies an encrypted database that cannot be read with its saved key",
-    helperError: "The encrypted store could not be read with the saved key. Check it in the desktop client.",
+    helperError:
+      "The encrypted store could not be read with the saved key. Check that SPL_DATA_DIR and the key belong to the same workspace.",
     category: "store-key-rejected",
   },
   {
@@ -138,6 +195,7 @@ for (const {
           assert,
           process: { platform: "darwin", env: {} },
           console: { log() {}, error() {} },
+          engineFixtures,
           existsSync,
           mkdirSync,
           mkdtempSync(prefix) {
@@ -153,9 +211,16 @@ for (const {
           spawnSync(executable, args) {
             const ok = (stdout = "") => ({ status: 0, stdout, stderr: "" });
             if (executable === "cargo" && args[0] === "metadata") {
-              return ok(JSON.stringify({ target_directory: packageRoot }));
+              assert.ok(args.includes("--locked") && !args.includes("--no-deps"));
+              return ok(JSON.stringify(metadata(packageRoot)));
             }
-            if (executable === "cargo" && args[0] === "build") return ok();
+            if (executable === "cargo" && args[0] === "build") {
+              assert.ok(args.includes("--locked") && args.includes("--release"));
+              assert.equal(args[args.indexOf("--manifest-path") + 1], metadata(packageRoot).packages[0].manifest_path);
+              assert.equal(args[args.indexOf("--target-dir") + 1], packageRoot);
+              assert.equal(args[args.indexOf("--example") + 1], "openssh_export_smoke");
+              return ok();
+            }
             if (executable === helper && args[0] === "--help") return ok("config");
             if (executable === helper && args[0] === "--version") return ok("sssh test");
             if (args[0] === "--packaged-helper") {

@@ -1,8 +1,6 @@
 [workspace]
 resolver = "3"
 members = [
-    "crates/scoplen-client-core",
-    "crates/scoplen-client-platform",
     "crates/scoplen-mosh",
     "src-tauri",
 ]
@@ -16,38 +14,25 @@ authors = ["Scoplen maintainers"]
 repository = "https://github.com/scoplen/client"
 
 [workspace.dependencies]
-scoplen-client-core = { path = "crates/scoplen-client-core" }
-scoplen-client-platform = { path = "crates/scoplen-client-platform" }
-scoplen-ssh = { git = "https://github.com/scoplen/proto.git", rev = "6ca131ecfc7ef52c527b5eae8595d705358c9601" }
-scoplen-api = { git = "https://github.com/scoplen/proto.git", rev = "6ca131ecfc7ef52c527b5eae8595d705358c9601" }
-ssh-key = { version = "=0.7.0-rc.11", default-features = false, features = ["ed25519", "encryption", "getrandom", "p256", "p384", "p521", "rsa", "std"] }
-rsa = { version = "=0.10.0-rc.18", default-features = false, features = ["encoding"] }
+# This shell supplies the Tauri context and Windows executable resources.
+scoplen-engine = { git = "https://github.com/scoplen/engine.git", rev = "404f98120257fab7c1b55a02be2a385877d4b4e9", default-features = false }
+scoplen-client-core = { git = "https://github.com/scoplen/engine.git", rev = "404f98120257fab7c1b55a02be2a385877d4b4e9" }
+scoplen-client-platform = { git = "https://github.com/scoplen/engine.git", rev = "404f98120257fab7c1b55a02be2a385877d4b4e9" }
 base64 = "0.22.1"
-rcgen = { version = "0.14.7", default-features = false, features = ["ring", "crypto"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider", "http2"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
-rusqlite = { version = "0.42.0", features = ["bundled-sqlcipher-vendored-openssl"] }
-scoplen-crypto = { git = "https://github.com/scoplen/proto.git", rev = "6ca131ecfc7ef52c527b5eae8595d705358c9601", features = ["portable-export"] }
-scoplen-model = { git = "https://github.com/scoplen/proto.git", rev = "6ca131ecfc7ef52c527b5eae8595d705358c9601" }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.157"
-sha2 = "0.10.9"
 specta = { version = "=2.0.0-rc.25", features = ["derive"] }
 specta-typescript = "=0.0.12"
-sys-locale = "0.3.2"
 tauri = { version = "2.12.1", features = [] }
 tauri-build = { version = "2.5", features = [] }
 tauri-plugin-dialog = "2.4.0"
-tauri-plugin-single-instance = "2.5.5"
 tauri-plugin-updater = { version = "2.14.1", default-features = false, features = ["rustls-tls"] }
 tauri-specta = { version = "=2.0.0-rc.25", features = ["derive", "typescript"] }
-thiserror = "2.0.17"
 tempfile = "3.23.0"
-tracing = "0.1.41"
 tokio = { version = "1.53.3", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "sync", "time"] }
-tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 uuid = { version = "=1.28.0", features = ["v7"] }
-zeroize = "1.8.1"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

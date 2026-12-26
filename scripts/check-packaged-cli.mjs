@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { engineFixtures } from "./engine-fixtures.mjs";
 
 assert(["darwin", "win32"].includes(process.platform), "packaged helper checks require a supported desktop platform");
 const scratch = mkdtempSync(join(tmpdir(), "scoplen-cli-package-"));
@@ -18,20 +19,25 @@ function generationFailure(fixtureStderr) {
       .trimEnd()
       .split(/\r?\n/)
       .at(-1);
-    switch (lastLine) {
-      case "The system keychain requires user interaction. Unlock it or authorize this helper in an interactive session.":
+    // The recovery instructions vary by installation. Only classify the fixed refusal.
+    switch (lastLine?.split(". ", 1)[0]) {
+      case "Existing local data was not found":
+        return "store-not-found";
+      case "This workspace needs a matching Scoplen version":
+        return "store-version-mismatch";
+      case "The system keychain requires user interaction":
         return "keychain-interaction-required";
-      case "The saved local key was not found. Check the selected desktop data directory.":
+      case "The saved local key was not found":
         return "key-not-found";
-      case "The system keystore could not read the saved local key. Check it in the desktop client.":
+      case "The system keystore could not read the saved local key":
         return "keystore-read-failed";
-      case "The saved local key has an invalid format. Check it in the desktop client.":
+      case "The saved local key has an invalid format":
         return "malformed-key";
-      case "The encrypted store could not be read with the saved key. Check it in the desktop client.":
+      case "The encrypted store could not be read with the saved key":
         return "store-key-rejected";
-      case "The local passphrase is not correct. Check the selected passphrase file.":
+      case "The local passphrase is not correct":
         return "wrong-passphrase";
-      case "The existing local data could not be read. Check it in the desktop client.":
+      case "The existing local data could not be read":
         return "store-read-failed";
       case "the generated OpenSSH selection is invalid":
         return "invalid-selection";
@@ -134,9 +140,14 @@ Set-Acl -LiteralPath $env:SCOPLEN_CLI_PACKAGE_SCRATCH -AclObject $acl`,
       { env: { ...process.env, SCOPLEN_CLI_PACKAGE_SCRATCH: scratch } },
     );
   }
-  const target = JSON.parse(
-    run("cargo", ["metadata", "--locked", "--no-deps", "--format-version", "1"], "metadata"),
-  ).target_directory;
+  const { manifest, target } = engineFixtures(
+    JSON.parse(
+      run("cargo", ["metadata", "--locked", "--format-version", "1"], "metadata", {
+        maxBuffer: 64 * 1024 * 1024,
+        timeout: 600_000,
+      }),
+    ),
+  );
   const suffix = process.platform === "win32" ? ".exe" : "";
   let helper;
   if (process.platform === "darwin") {
@@ -159,7 +170,17 @@ Set-Acl -LiteralPath $env:SCOPLEN_CLI_PACKAGE_SCRATCH -AclObject $acl`,
 
   run(
     "cargo",
-    ["build", "--locked", "--release", "-p", "scoplen-client-core", "--example", "openssh_export_smoke"],
+    [
+      "build",
+      "--locked",
+      "--release",
+      "--manifest-path",
+      manifest,
+      "--target-dir",
+      target,
+      "--example",
+      "openssh_export_smoke",
+    ],
     "build-fixture",
     { timeout: 600_000 },
   );

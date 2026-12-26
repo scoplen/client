@@ -9,10 +9,7 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  # proto is fetched by Git; the git CLI uses the credentials below.
   CARGO_NET_GIT_FETCH_WITH_CLI: "true"
-  # Read access to scoplen/proto while that repository is private.
-  SCOPLEN_PROTO_TOKEN: ${{ secrets.SCOPLEN_PROTO_TOKEN }}
 
 jobs:
   rust:
@@ -24,10 +21,8 @@ jobs:
         os: [macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Authorize access to proto
-        if: env.SCOPLEN_PROTO_TOKEN != ''
-        shell: bash
-        run: git config --global url."https://x-access-token:${SCOPLEN_PROTO_TOKEN}@github.com/scoplen/proto.git".insteadOf "https://github.com/scoplen/proto.git"
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version-file: .nvmrc
@@ -43,17 +38,22 @@ jobs:
         run: rustup show active-toolchain
       - name: Format
         run: cargo fmt --all -- --check
+      - name: Verify desktop preferences against the pinned engine
+        shell: pwsh
+        run: |
+          $fixtures = cargo metadata --locked --format-version 1 | node scripts/engine-fixtures.mjs | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $fixtures.preferences -PathType Leaf)) {
+            throw 'The pinned engine preference script is missing'
+          }
+          $env:SCOPLEN_ENGINE_PREFERENCES = $fixtures.preferences
+          pnpm --filter @scoplen/app exec vitest run test/workspace-preferences.test.ts
       - name: Clippy
-        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+        run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
       - name: Test
         env:
           SCOPLEN_MACOS_TEST_KEYCHAIN: isolated
-        run: cargo test --workspace --all-targets --no-fail-fast
-      - name: Verify private copy markers on the disposable runner clipboard
-        env:
-          SCOPLEN_TEST_DISPOSABLE_CLIPBOARD: "yes"
-        run: cargo test --locked -p scoplen-client-platform --test clipboard -- --ignored
-      - name: Verify Local and two installed Personal profiles through sssh
+        run: cargo test --locked --workspace --all-targets --no-fail-fast
+      - name: Verify the first SSH connection and two installed Personal profiles through sssh
         env:
           SCOPLEN_MACOS_TEST_KEYCHAIN: isolated
         shell: pwsh
@@ -61,100 +61,17 @@ jobs:
 
   dependencies:
     name: Rust dependencies
-    runs-on: macos-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Authorize access to proto
-        if: env.SCOPLEN_PROTO_TOKEN != ''
-        shell: bash
-        run: git config --global url."https://x-access-token:${SCOPLEN_PROTO_TOKEN}@github.com/scoplen/proto.git".insteadOf "https://github.com/scoplen/proto.git"
+        with:
+          persist-credentials: false
       - name: Install cargo-deny and cargo-machete
         run: cargo install --locked cargo-deny@0.20.2 cargo-machete@0.9.2
       - name: Licenses, advisories, bans, and sources
-        run: cargo deny check
+        run: cargo deny --locked --all-features check
       - name: Unused dependencies
         run: cargo machete
-
-  ssh-private-key-interop:
-    name: OpenSSH key and proxy interoperability
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Authorize access to proto
-        if: env.SCOPLEN_PROTO_TOKEN != ''
-        shell: bash
-        run: git config --global url."https://x-access-token:${SCOPLEN_PROTO_TOKEN}@github.com/scoplen/proto.git".insteadOf "https://github.com/scoplen/proto.git"
-      - name: Ed25519, NIST ECDSA, and RSA SHA-2 acceptance and refusal
-        shell: pwsh
-        run: ./scripts/test-ssh-private-key.ps1
-      - name: SOCKS5, HTTP CONNECT, and saved ProxyCommand trust, timeout, and cleanup
-        shell: pwsh
-        run: ./scripts/test-ssh-proxy-route.ps1
-      - name: Saved SSH-agent identity, trust, failure, timeout, and cancellation
-        shell: pwsh
-        run: ./scripts/test-ssh-agent-unix.ps1
-      - name: Saved jump chains, independent trust and credentials, cancellation, and reconnect
-        shell: pwsh
-        run: ./scripts/test-ssh-jump.ps1
-      - name: Saved Interactive PAM, accepted factors, refusal, cancellation, reconnect, and Jump
-        shell: pwsh
-        run: ./scripts/test-ssh-keyboard-interactive.ps1
-      - name: Command password provider, per-hop confirmation, failures, cancellation, and reconnect
-        shell: pwsh
-        run: ./scripts/test-ssh-command-password.ps1
-      - name: Command private-key provider, encrypted-key retry, per-hop confirmation, and reconnect
-        shell: pwsh
-        run: ./scripts/test-ssh-command-private-key.ps1
-      - name: Rust terminal reconnect, normal exit, cancellation, current credentials, and exhaustion
-        shell: pwsh
-        run: ./scripts/test-ssh-session-reconnect.ps1
-      - name: Recent history after one SSH client is killed while another stays connected
-        shell: pwsh
-        run: ./scripts/test-ssh-recent-recovery.ps1
-      - name: Saved typed snippet preparation and current-terminal OpenSSH input
-        shell: pwsh
-        run: ./scripts/test-ssh-snippet.ps1
-      - name: Independent terminal panes and explicit saved split workspace restoration
-        shell: pwsh
-        run: ./scripts/test-ssh-workspace.ps1
-      - name: Login-attached Local and SOCKS share terminal SSH, SFTP, Stop, and reconnect
-        shell: pwsh
-        run: ./scripts/test-ssh-attached-forwards.ps1
-      - name: Exact saved Agent forwarding, real second-hop SSH, SFTP, tunnels and cancellation
-        shell: pwsh
-        run: ./scripts/test-ssh-agent-forwarding.ps1
-      - name: Terminal-owned SFTP files, recursive directory copies, refusal, and cancellation
-        shell: pwsh
-        run: ./scripts/test-ssh-session-files.ps1
-      - name: Standalone local TCP forwarding without session channels, preparation, and cleanup
-        shell: pwsh
-        run: ./scripts/test-ssh-local-forward.ps1
-      - name: Standalone Dynamic SOCKS forwarding, remote resolution, application counters, and cleanup
-        shell: pwsh
-        run: ./scripts/test-ssh-dynamic-forward.ps1
-      - name: Standalone Remote TCP forwarding, fixed local targets, requested scope, and cleanup
-        shell: pwsh
-        run: ./scripts/test-ssh-remote-forward.ps1
-
-  windows-agent-interop:
-    name: Windows native agent login
-    runs-on: windows-2025
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Authorize access to proto
-        if: env.SCOPLEN_PROTO_TOKEN != ''
-        shell: bash
-        run: git config --global url."https://x-access-token:${SCOPLEN_PROTO_TOKEN}@github.com/scoplen/proto.git".insteadOf "https://github.com/scoplen/proto.git"
-      - name: Start isolated runner OpenSSH agent
-        shell: pwsh
-        run: |
-          Set-Service ssh-agent -StartupType Manual
-          Start-Service ssh-agent
-      - name: Saved AgentStream identity, SSH command, and failure controls
-        shell: pwsh
-        run: ./scripts/test-ssh-agent-windows.ps1
 
   web:
     name: Frontend
@@ -184,16 +101,14 @@ jobs:
       matrix:
         include:
           - os: macos-latest
-            build: pnpm tauri build --bundles app
+            build: pnpm tauri build --bundles app "--" --locked
             binary: target/release/bundle/macos/Scoplen.app/Contents/MacOS/scoplen
           - os: windows-latest
-            build: pnpm tauri build --bundles nsis
+            build: pnpm tauri build --bundles nsis "--" --locked
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Authorize access to proto
-        if: env.SCOPLEN_PROTO_TOKEN != ''
-        shell: bash
-        run: git config --global url."https://x-access-token:${SCOPLEN_PROTO_TOKEN}@github.com/scoplen/proto.git".insteadOf "https://github.com/scoplen/proto.git"
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version-file: .nvmrc

@@ -1,10 +1,35 @@
 // SPDX-License-Identifier: Apache-2.0
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 import { readAppearance } from "@scoplen/ui";
 import { readChoice } from "../src/language";
 import { readStored } from "../src/terminal-colors";
 import { preferences } from "../src/workspace-preferences";
 
 afterEach(() => localStorage.clear());
+
+const engineScript = process.env.SCOPLEN_ENGINE_PREFERENCES;
+if (engineScript) {
+  it("shares device choices and storage with the standalone CLI from the pinned Engine", () => {
+    const engineWindow = {} as { scoplenPreferences: typeof preferences };
+    runInNewContext(readFileSync(engineScript, "utf8"), { window: engineWindow, localStorage });
+    const standalone = engineWindow.scoplenPreferences;
+    expect(standalone({})).toEqual(preferences({}));
+    for (const update of [
+      { language: "zh-Hans" },
+      { theme: "sakura" },
+      { scheme: "dark" },
+      { terminalScheme: "nord" },
+    ]) {
+      expect(standalone(update)).toEqual(preferences({}));
+    }
+    for (const update of [{ language: "en" }, { theme: "midnight" }, { terminalScheme: "oneDark" }]) {
+      expect(preferences(update)).toEqual(standalone({}));
+    }
+    expect(standalone({ language: "en", scheme: "light" })).toEqual({ error: "invalidArguments" });
+    expect(standalone({})).toEqual(preferences({}));
+  });
+}
 
 it("uses the desktop readers and preserves the custom palette when switching presets", () => {
   preferences({ language: "zh-Hans" });
