@@ -29,7 +29,8 @@ const IDENTIFIER: &str = "com.scoplen.client";
 const HELP: &str = "Scoplen CLI (sssh)
 
 Usage:
-  sssh                           Choose a saved Login in a terminal
+  sssh                           Choose a workspace and saved Login
+  sssh --profile <local|profile-uuid> [options]    Choose a Login
   sssh profile list [--json] [--catalog-passphrase-file <path>]
   sssh host list [--json] [options]
   sssh workspace list
@@ -50,7 +51,8 @@ Usage:
   sssh --help
   sssh --version
 
-Connections and host list use --profile, then SPL_CLI_PROFILE, then Local.
+Named targets and host list use --profile, then SPL_CLI_PROFILE, then Local.
+With no target, sssh offers ready workspaces unless a profile is already set.
 Options: --profile <local|profile-uuid>,
 --passphrase-file <path>, --catalog-passphrase-file <path> (Personal).
 Use a saved name, address, [IPv6]:port or Login ID from sssh host list.
@@ -305,8 +307,8 @@ fn identifier(value: OsString) -> Result<uuid::Uuid, Failure> {
         })
 }
 
-fn default_profile() -> Result<Option<uuid::Uuid>, Failure> {
-    match std::env::var_os("SPL_CLI_PROFILE") {
+fn default_profile(value: Option<OsString>) -> Result<Option<uuid::Uuid>, Failure> {
+    match value {
         None => Ok(None),
         Some(value) if value == "local" => Ok(None),
         Some(value) => identifier(value).map(Some).map_err(|_| {
@@ -385,7 +387,8 @@ fn execute(
         })?
     };
     if let Command::Profiles { catalog_passphrase, json, legacy } = command {
-        let selected = if legacy { None } else { default_profile()? };
+        let selected =
+            if legacy { None } else { default_profile(std::env::var_os("SPL_CLI_PROFILE"))? };
         let catalog_passphrase = passphrase(catalog_passphrase.as_deref())?;
         let profiles = OpenSshExportProfile::list(
             &directory,

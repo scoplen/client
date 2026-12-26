@@ -6,12 +6,12 @@ use super::{
 use scoplen_client_core::{
     connection::cli::{self, Target},
     inventory::{HostSource, Inventory, RouteLabel},
-    profiles::OpenSshExportProfile,
+    profiles::{AccountProfile, OpenSshExportProfile, OpenSshExportProfileError},
 };
 use std::{
     collections::VecDeque,
     ffi::OsString,
-    io::{self, Write},
+    io::{self, BufRead, Write},
     path::PathBuf,
 };
 
@@ -19,6 +19,7 @@ use std::{
 struct Options {
     list: bool,
     json: bool,
+    choose_workspace: bool,
     profile: Option<uuid::Uuid>,
     catalog: Option<PathBuf>,
     password: Option<PathBuf>,
@@ -27,9 +28,9 @@ struct Options {
     command: Option<String>,
 }
 
-fn parse(mut args: VecDeque<OsString>) -> Result<Options, Failure> {
+fn parse(mut args: VecDeque<OsString>, default: Option<OsString>) -> Result<Options, Failure> {
     let mut options = Options::default();
-    let picker = args.is_empty();
+    let mut requires_target = false;
     match args.front().and_then(|value| value.to_str()) {
         Some("host") => {
             args.pop_front();
@@ -40,6 +41,7 @@ fn parse(mut args: VecDeque<OsString>) -> Result<Options, Failure> {
         }
         Some("connect") => {
             args.pop_front();
+            requires_target = true;
         }
         _ => {}
     }
@@ -49,7 +51,10 @@ fn parse(mut args: VecDeque<OsString>) -> Result<Options, Failure> {
             break;
         }
         match args.pop_front().and_then(|arg| arg.into_string().ok()).as_deref() {
-            Some("--") if !options.list => break,
+            Some("--") if !options.list => {
+                requires_target = true;
+                break;
+            }
             Some("--json") if options.list && !options.json => options.json = true,
             Some("-p") if !options.list && options.port.is_none() => {
                 let port = argument(&mut args)?;
@@ -74,7 +79,8 @@ fn parse(mut args: VecDeque<OsString>) -> Result<Options, Failure> {
         }
     }
     if !profile_set {
-        options.profile = default_profile()?;
+        options.choose_workspace = !options.list && args.is_empty() && default.is_none();
+        options.profile = default_profile(default)?;
     }
     if options.profile.is_none() && options.catalog.is_some() {
         return Err(Failure::usage("Local uses --passphrase-file."));
@@ -82,7 +88,7 @@ fn parse(mut args: VecDeque<OsString>) -> Result<Options, Failure> {
     if options.list && !args.is_empty() {
         return Err(Failure::usage("sssh host list takes no target."));
     }
-    if !options.list && !picker {
+    if !options.list && (requires_target || options.port.is_some() || !args.is_empty()) {
         options.target = Some(
             argument(&mut args)?.into_string().map_err(|_| Failure::usage("Invalid target."))?,
         );
@@ -100,6 +106,50 @@ fn parse(mut args: VecDeque<OsString>) -> Result<Options, Failure> {
         }
     }
     Ok(options)
+}
+
+fn pick_index(
+    input: &mut impl BufRead,
+    out: &mut impl Write,
+    label: &str,
+    count: usize,
+) -> Result<Option<usize>, Failure> {
+    write!(out, "{label} number (Enter to cancel): ")?;
+    out.flush()?;
+    let mut answer = String::new();
+    input.read_line(&mut answer)?;
+    if answer.trim().is_empty() {
+        return Ok(None);
+    }
+    let index = answer
+        .trim()
+        .parse::<usize>()
+        .ok()
+        .and_then(|n| n.checked_sub(1))
+        .filter(|i| *i < count)
+        .ok_or_else(|| Failure::usage("Choose a number from the list."))?;
+    Ok(Some(index))
+}
+
+fn workspace_index(
+    profiles: &[AccountProfile],
+    input: &mut impl BufRead,
+    out: &mut impl Write,
+) -> Result<Option<usize>, Failure> {
+    if profiles.is_empty() {
+        return Ok(Some(0));
+    }
+    writeln!(out, "1. Local")?;
+    for (i, profile) in profiles.iter().enumerate() {
+        writeln!(
+            out,
+            "{}. Personal  {}  {}",
+            i + 2,
+            profile.origin.escape_debug(),
+            profile.account_id
+        )?;
+    }
+    pick_index(input, out, "Workspace", profiles.len() + 1)
 }
 
 fn print_login(out: &mut impl Write, row: Target<'_>) -> io::Result<()> {
@@ -130,7 +180,7 @@ fn print_login(out: &mut impl Write, row: Target<'_>) -> io::Result<()> {
 }
 
 pub(super) fn run(args: VecDeque<OsString>, terminal: bool) -> Result<u8, Failure> {
-    let options = parse(args)?;
+    let mut options = parse(args, std::env::var_os("SPL_CLI_PROFILE"))?;
     if !options.list && options.command.is_none() && !terminal {
         return Err(Failure::usage(
             "An interactive shell requires a terminal. Supply a remote command instead.",
@@ -143,7 +193,7 @@ pub(super) fn run(args: VecDeque<OsString>, terminal: bool) -> Result<u8, Failur
         scoplen_client_platform::keystore::suppress_keychain_prompts()
             .map_err(|_| Failure::operation("Could not disable Keychain prompts."))?
     };
-    let profile = {
+    let mut profile = {
         let catalog = passphrase(options.catalog.as_deref())?;
         let password = passphrase(options.password.as_deref())?;
         OpenSshExportProfile::open(
@@ -152,14 +202,47 @@ pub(super) fn run(args: VecDeque<OsString>, terminal: bool) -> Result<u8, Failur
             catalog.as_deref().map(String::as_str),
             password.as_deref().map(String::as_str),
         )
-        .map_err(Failure::operation)?
+        .map_err(|error| match error {
+            OpenSshExportProfileError::Locked if options.choose_workspace => Failure::operation(
+                "Local is locked. Run sssh --passphrase-file <path> to choose a workspace.",
+            ),
+            _ => Failure::operation(error),
+        })?
     };
+    if options.choose_workspace {
+        let ready = profile.ready_profiles().map_err(Failure::operation)?;
+        let Some(index) =
+            workspace_index(&ready, &mut io::stdin().lock(), &mut io::stderr().lock())?
+        else {
+            return Ok(3);
+        };
+        if let Some(i) = index.checked_sub(1) {
+            let selected = &ready[i];
+            options.profile = Some(selected.id);
+            profile = profile.select_personal(selected).map_err(|error| match error {
+                OpenSshExportProfileError::Locked => {
+                    let catalog = if options.password.is_some() {
+                        " --catalog-passphrase-file <catalog-path>"
+                    } else {
+                        ""
+                    };
+                    Failure::operation(format!(
+                        "Personal is locked. Run sssh --profile {}{catalog} --passphrase-file <path>.",
+                        selected.id
+                    ))
+                }
+                _ => Failure::operation(error),
+            })?;
+        }
+    }
     let hosts =
         Inventory::new(profile.store()).hosts(HostSource::All, String::new()).map_err(|_| {
             Failure::operation("Could not read saved Hosts. Check this profile in Scoplen.")
         })?;
-    if options.list {
+    if options.target.is_none() {
         profile.recheck().map_err(Failure::operation)?;
+    }
+    if options.list {
         let mut out = io::stdout().lock();
         if options.json {
             let logins = cli::choices(&hosts)
@@ -192,27 +275,20 @@ pub(super) fn run(args: VecDeque<OsString>, terminal: bool) -> Result<u8, Failur
         let mut out = io::stderr().lock();
         let rows = cli::choices(&hosts).collect::<Vec<_>>();
         if rows.is_empty() {
-            return Err(Failure::operation("Add a Host in Scoplen first."));
+            let workspace = if options.profile.is_some() { "Personal" } else { "Local" };
+            return Err(Failure::operation(format!(
+                "No saved Logins in {workspace}. Add one in Scoplen or run sssh profile list."
+            )));
         }
         for (i, row) in rows.iter().enumerate() {
             write!(out, "{}. ", i + 1)?;
             print_login(&mut out, *row)?;
         }
-        write!(out, "Login number (Enter to cancel): ")?;
-        out.flush()?;
-        let mut answer = String::new();
-        io::stdin().read_line(&mut answer)?;
-        if answer.trim().is_empty() {
+        let Some(index) = pick_index(&mut io::stdin().lock(), &mut out, "Login", rows.len())?
+        else {
             return Ok(3);
-        }
-        answer
-            .trim()
-            .parse::<usize>()
-            .ok()
-            .and_then(|n| n.checked_sub(1))
-            .and_then(|i| rows.get(i))
-            .copied()
-            .ok_or_else(|| Failure::usage("Choose a number from the list."))?
+        };
+        rows[index]
     };
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
     runtime
@@ -225,7 +301,76 @@ mod tests {
     use super::*;
 
     fn args(input: &[&str]) -> Result<Options, Failure> {
-        parse(input.iter().map(OsString::from).collect())
+        parse(input.iter().map(OsString::from).collect(), None)
+    }
+
+    #[test]
+    fn only_an_unscoped_interactive_picker_offers_workspaces() {
+        assert!(args(&[]).unwrap().choose_workspace);
+        assert!(args(&["--passphrase-file", "local-key"]).unwrap().choose_workspace);
+        for input in [
+            &["host", "list", "--json"][..],
+            &["build"],
+            &["connect", "build", "uptime"],
+            &["--profile", "local"],
+        ] {
+            let options = args(input).unwrap();
+            assert!(!options.choose_workspace);
+            assert_eq!(options.profile, None);
+        }
+        let id = uuid::Uuid::now_v7();
+        let personal = args(&[
+            "--profile",
+            &id.to_string(),
+            "--passphrase-file",
+            "account-key",
+            "--catalog-passphrase-file",
+            "catalog-key",
+        ])
+        .unwrap();
+        assert_eq!(personal.profile, Some(id));
+        assert!(!personal.choose_workspace);
+        assert!(personal.target.is_none());
+        for (value, expected) in [("local".to_owned(), None), (id.to_string(), Some(id))] {
+            let options = parse(VecDeque::new(), Some(value.into())).unwrap();
+            assert!(!options.choose_workspace);
+            assert_eq!(options.profile, expected);
+        }
+        assert_eq!(parse(VecDeque::new(), Some("invalid".into())).unwrap_err().code, 2);
+    }
+
+    #[test]
+    fn workspace_choices_require_explicit_input_and_hide_private_identifiers() {
+        let account = AccountProfile {
+            id: uuid::Uuid::now_v7(),
+            origin: "https://example.test\n\u{1b}[31m".into(),
+            account_id: uuid::Uuid::now_v7(),
+            personal_vault_id: uuid::Uuid::now_v7(),
+            device_id: uuid::Uuid::now_v7(),
+            operation_id: uuid::Uuid::now_v7(),
+            ready: true,
+        };
+        let mut out = Vec::new();
+        let mut input = io::Cursor::new("2\r\n");
+        assert_eq!(workspace_index(&[], &mut input, &mut out).unwrap(), Some(0));
+        assert!(out.is_empty());
+        let ready = [account];
+        assert_eq!(workspace_index(&ready, &mut input, &mut out).unwrap(), Some(1));
+        let text = String::from_utf8(out).unwrap();
+        assert!(text.contains("1. Local\n2. Personal  https://example.test\\n\\u{1b}[31m"));
+        assert!(text.contains(&ready[0].account_id.to_string()));
+        assert!(!text.contains('\u{1b}'));
+        for id in [ready[0].personal_vault_id, ready[0].device_id, ready[0].operation_id] {
+            assert!(!text.contains(&id.to_string()));
+        }
+        let pick =
+            |answer: &str| workspace_index(&ready, &mut io::Cursor::new(answer), &mut Vec::new());
+        assert_eq!(pick("1\n").unwrap(), Some(0));
+        assert_eq!(pick("").unwrap(), None);
+        assert_eq!(pick("\n").unwrap(), None);
+        for invalid in ["0", "3", "-1", "local", "2x"] {
+            assert_eq!(pick(invalid).unwrap_err().code, 2);
+        }
     }
 
     #[test]
@@ -242,6 +387,10 @@ mod tests {
             &["-p", "65536", "h"],
             &["--"],
             &["connect"],
+            &["--profile", "local", "--"],
+            &["connect", "--profile", "local"],
+            &["-p", "22"],
+            &["--profile", "local", "--profile", "local"],
             &["host", "list", "h"],
             &["-o", "h"],
             &["-p", "22", "-p", "23", "h"],

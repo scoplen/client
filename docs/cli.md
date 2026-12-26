@@ -9,6 +9,11 @@ or app copy, invoke `/Applications/Scoplen.app/Contents/MacOS/sssh` directly.
 
 ## Choose a workspace
 
+Run `sssh` in a terminal. If you have ready Personal workspaces on this device,
+choose Local or the server and account shown in Scoplen. Then choose a saved
+Login. If you only have Local, you go straight to its Logins. Press Enter at
+either prompt to cancel. Your choice applies to this connection only.
+
 Run `sssh profile list` to see Local, ready Personal profiles on this device
 and the command-line default. The list reads only the Local catalog. Use
 `--catalog-passphrase-file <path>` if you protected it with a local passphrase.
@@ -16,6 +21,8 @@ An installed profile does not prove that your device still has online access.
 
 ```sh
 sssh profile list
+sssh --profile local
+sssh --profile <profile-uuid>
 sssh host list --profile local
 sssh host list --profile <profile-uuid>
 ```
@@ -25,8 +32,9 @@ For a shell session, set `SPL_CLI_PROFILE` to one of those values. In PowerShell
 use `$env:SPL_CLI_PROFILE = 'local'` and clear it with
 `Remove-Item Env:SPL_CLI_PROFILE`. On macOS use `export SPL_CLI_PROFILE=local`
 and `unset SPL_CLI_PROFILE`. Substitute the profile UUID for `local` to switch.
-An explicit flag takes precedence. With neither set, connections and
-`host list` use Local. An invalid or missing selected profile stops the command.
+An explicit flag takes precedence. Either setting skips the workspace prompt.
+With neither set, named targets and `host list` use Local. An invalid or
+unavailable selection stops the command.
 For automation, pass the profile explicitly to avoid inheriting a shell choice.
 The desktop selection, workspace operations and OpenSSH export are independent.
 
@@ -43,9 +51,9 @@ exit 2 for invalid usage or 1 for an unavailable profile, store or I/O error.
 
 ## Connect to a saved host
 
-Open Scoplen once to set up Local, save a Login and verify the host keys.
-You can then close the desktop. Run `sssh` in a terminal to choose a saved
-Login, or use the exact name, address or Login ID. For example, for a saved
+Open Scoplen once to set up the workspace, save a Login and verify the host keys.
+You can then close the desktop. To skip the Login picker, use the exact
+name, address or Login ID. For example, for a saved
 Host called `build` with a Login named `qa` on port 2222, run any of these.
 
 ```sh
@@ -60,8 +68,11 @@ sssh -- config
 Use `connect` or `--` before a name that matches a subcommand. A supplied
 username and port must both match. If multiple Logins or routes match,
 choose a Login ID from `sssh host list`. IPv6 with a port uses `[address]:port`.
-Account passwords are never CLI arguments. For locally protected stores, use
-the passphrase file options described below.
+Account passwords are never CLI arguments. If Local is locked, run
+`sssh --passphrase-file <local-path>` with no profile set to choose a workspace.
+This file only unlocks Local. To unlock a protected Personal workspace, run
+`sssh --profile <profile-uuid> --passphrase-file <personal-path>` and add
+`--catalog-passphrase-file <local-path>` if Local is also protected.
 
 Scoplen uses the saved connection and its own SSH implementation. This path
 requires trusted host keys and credentials that can be used without prompts.
@@ -71,7 +82,7 @@ agent forwarding are started by the CLI. An interactive shell needs a terminal.
 A remote command runs once, forwards standard input and streams standard
 output and error separately. It returns the remote exit status. A connection failure or unknown result
 returns 255. A remote command can also return 255. Check remote state before
-retrying. Canceling the interactive Login picker returns 3.
+retrying. Canceling either interactive picker returns 3.
 
 ## Use the desktop operations from a terminal
 

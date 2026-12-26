@@ -48,7 +48,7 @@ pub enum OpenSshExportProfileError {
     )]
     InteractionRequired,
     /// Only a ready installed Account profile may be selected.
-    #[error("This ready account profile was not found. Use --list-profiles to choose one.")]
+    #[error("This account profile is unavailable. Run sssh profile list to choose one.")]
     ProfileUnavailable,
     /// Stored immutable identity or retained offline keys did not verify.
     #[error(
@@ -79,6 +79,7 @@ pub struct OpenSshExportProfile {
     catalog: Arc<Store>,
     store: Arc<Store>,
     record: Option<ProfileRecord>,
+    keys: KeyStoreFactory,
 }
 
 impl OpenSshExportProfile {
@@ -160,24 +161,47 @@ impl OpenSshExportProfile {
     ) -> Result<Self, OpenSshExportProfileError> {
         let local_passphrase = if profile.is_none() { passphrase } else { catalog_passphrase };
         let catalog = existing_store(data_dir, None, local_passphrase, keys)?;
-        let (store, record) = match profile {
-            Some(id) => {
-                let record = catalog
-                    .profile_record(id)
-                    .map_err(read_error)?
-                    .filter(|record| record.profile.ready)
-                    .ok_or(OpenSshExportProfileError::ProfileUnavailable)?;
-                validate(&record.profile).map_err(|_| OpenSshExportProfileError::Verification)?;
-                let accounts = data_dir.join("accounts");
-                no_link(&accounts).map_err(|_| OpenSshExportProfileError::Verification)?;
-                let directory = accounts.join(id.to_string());
-                no_link(&directory).map_err(|_| OpenSshExportProfileError::Verification)?;
-                let store = existing_store(&directory, Some(&record), passphrase, keys)?;
-                (store, Some(record))
-            }
-            None => (catalog.clone(), None),
-        };
-        let opening = Self { catalog, store, record };
+        let opening = Self { store: catalog.clone(), catalog, record: None, keys: keys.clone() };
+        if let Some(id) = profile {
+            return opening.open_personal(id, None, passphrase);
+        }
+        opening.recheck()?;
+        Ok(opening)
+    }
+
+    /// Open only the account chosen from this catalog, without unlocking Local a second time.
+    ///
+    /// # Errors
+    /// Rejects a changed selection, a locked account or an unverifiable identity.
+    pub fn select_personal(
+        self,
+        selected: &AccountProfile,
+    ) -> Result<Self, OpenSshExportProfileError> {
+        self.open_personal(selected.id, Some(selected), None)
+    }
+
+    fn open_personal(
+        self,
+        id: Uuid,
+        selected: Option<&AccountProfile>,
+        passphrase: Option<&str>,
+    ) -> Result<Self, OpenSshExportProfileError> {
+        let record = self
+            .catalog
+            .profile_record(id)
+            .map_err(read_error)?
+            .filter(|record| record.profile.ready)
+            .ok_or(OpenSshExportProfileError::ProfileUnavailable)?;
+        if selected.is_some_and(|expected| expected != &record.profile) {
+            return Err(OpenSshExportProfileError::ContextChanged);
+        }
+        validate(&record.profile).map_err(|_| OpenSshExportProfileError::Verification)?;
+        let accounts = self.catalog.data_dir().join("accounts");
+        no_link(&accounts).map_err(|_| OpenSshExportProfileError::Verification)?;
+        let directory = accounts.join(id.to_string());
+        no_link(&directory).map_err(|_| OpenSshExportProfileError::Verification)?;
+        let store = existing_store(&directory, Some(&record), passphrase, &self.keys)?;
+        let opening = Self { store, record: Some(record), ..self };
         opening.recheck()?;
         Ok(opening)
     }
@@ -187,8 +211,15 @@ impl OpenSshExportProfile {
         passphrase: Option<&str>,
         keys: &KeyStoreFactory,
     ) -> Result<Vec<AccountProfile>, OpenSshExportProfileError> {
-        let catalog = existing_store(data_dir, None, passphrase, keys)?;
-        let profiles = catalog.profile_catalog().map_err(read_error)?;
+        Self::with_keystores(data_dir, None, None, passphrase, keys)?.ready_profiles()
+    }
+
+    /// List ready Personal profiles without opening their stores or changing desktop selection.
+    ///
+    /// # Errors
+    /// Refuses unreadable, oversized or malformed catalogs.
+    pub fn ready_profiles(&self) -> Result<Vec<AccountProfile>, OpenSshExportProfileError> {
+        let profiles = self.catalog.profile_catalog().map_err(read_error)?;
         if profiles.len() > 128 {
             return Err(OpenSshExportProfileError::Verification);
         }

@@ -116,6 +116,25 @@ fn help_version_usage_and_missing_data_never_initialize_a_store() {
 }
 
 #[test]
+fn login_pickers_never_read_a_store_or_prompt_without_a_terminal() {
+    let parent = tempfile::tempdir().unwrap();
+    let missing = parent.path().join("not-created");
+    let help = run(&missing, &[]);
+    assert!(help.status.success());
+    assert!(text(&help).contains("Choose a workspace"));
+    let id = uuid::Uuid::now_v7().to_string();
+    for args in
+        [&["--profile", "local"][..], &["--profile", &id], &["--passphrase-file", "not-readable"]]
+    {
+        let result = run(&missing, args);
+        assert_eq!(result.status.code(), Some(2));
+        assert!(result.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&result.stderr).contains("requires a terminal"));
+    }
+    assert!(!missing.exists());
+}
+
+#[test]
 fn saved_targets_require_exact_users_and_ports_and_hide_secrets() {
     let fixture = Fixture::new();
     let directory = fixture.directory.path();

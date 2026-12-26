@@ -1063,6 +1063,29 @@ async fn archival_allows_a_second_account_with_independent_keys_and_keeps_both_a
         crate::profiles::OpenSshExportProfile::list_with_keystores(h.f.dir.path(), None, &factory)
             .unwrap();
     assert_eq!(ready.len(), 2);
+    let picker = || {
+        crate::profiles::OpenSshExportProfile::with_keystores(
+            h.f.dir.path(),
+            None,
+            None,
+            None,
+            &factory,
+        )
+        .unwrap()
+    };
+    let accounts = picker().ready_profiles().unwrap();
+    assert_eq!(accounts, ready);
+    for account in &accounts {
+        let selected = picker().select_personal(account).unwrap();
+        assert_eq!(selected.store().device_id(), account.device_id);
+        selected.recheck().unwrap();
+    }
+    let mut changed = accounts[0].clone();
+    changed.device_id = accounts[1].device_id;
+    assert!(matches!(
+        picker().select_personal(&changed),
+        Err(crate::profiles::OpenSshExportProfileError::ContextChanged)
+    ));
     for (id, count, expected_origin) in [
         (None, 1, None),
         (Some(first_id), 1, Some(h.f.status.origin.as_str())),
@@ -1141,6 +1164,17 @@ async fn export_opening_requires_ready_profile_separate_exact_passphrases_and_ve
     };
     keys.set_passphrase(&key, " account local \n").unwrap();
     h.f.local.set_passphrase(" catalog local \n").unwrap();
+    let catalog = OpenSshExportProfile::with_keystores(
+        h.f.dir.path(),
+        None,
+        None,
+        Some(" catalog local \n"),
+        &factory,
+    )
+    .unwrap();
+    let ready = catalog.ready_profiles().unwrap();
+    assert_eq!(ready.as_slice(), std::slice::from_ref(installed.account().unwrap()));
+    assert!(matches!(catalog.select_personal(&ready[0]), Err(Error::Locked)));
     assert!(matches!(
         OpenSshExportProfile::with_keystores(
             h.f.dir.path(),
