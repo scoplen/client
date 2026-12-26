@@ -374,7 +374,7 @@ export function AccountRegistration({ setupRequest = 0 }: { setupRequest?: numbe
                 variant="primary"
                 aria-label={hostedLabel}
                 aria-describedby="hosted-limit"
-                className="gap-2 border-white/20! bg-[#181c26]! text-white! hover:bg-[#2a3140]!"
+                className="h-10! max-w-full gap-2 border-white/20! bg-[#181c26]! px-3! text-white! hover:bg-[#2a3140]!"
                 disabled={busy}
                 onClick={() => void connect()}
               >
@@ -382,9 +382,9 @@ export function AccountRegistration({ setupRequest = 0 }: { setupRequest?: numbe
                 <img
                   src="/airilyio-wordmark.svg"
                   alt=""
-                  width={508}
-                  height={79}
-                  className="h-4 w-auto forced-colors:hidden"
+                  width={125}
+                  height={30}
+                  className="h-auto w-[125px] shrink-0 forced-colors:hidden"
                 />
                 <span className="hidden forced-colors:inline">{t("sync.airilyio")}</span>
                 {afterBrand}

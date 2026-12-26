@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useProfile, useProfileCommands } from "./account-profiles";
-import { Button } from "@scoplen/ui";
+import { Button, IconButton } from "@scoplen/ui";
+import { Cloud, KeyRound } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "./i18n";
 import {
@@ -10,6 +11,7 @@ import {
   type PersonalSyncKeyStatus,
 } from "./ipc/bindings";
 import { PersonalInventorySettings } from "./personal-inventory-settings";
+import { LocalSync } from "./local-sync";
 
 export function PersonalSyncSettings({
   authenticated,
@@ -68,24 +70,37 @@ export function PersonalSyncSettings({
     }
   };
 
+  const blocked = busy || disabled || !authenticated || loading;
+  const label = t(busy ? "settings.personal.working" : "settings.personal.sync.connect");
   return (
-    <section aria-labelledby="personal-sync-title" className="mt-6 border-t border-border pt-6" aria-busy={busy}>
-      <h3 id="personal-sync-title" className="text-sm font-medium">
-        {t("settings.personal.sync.title")}
-      </h3>
-      <p role="status" className="mt-2 text-sm text-muted-foreground">
-        {t(
-          busy
-            ? "settings.personal.sync.connecting"
-            : status === "verified"
-              ? "settings.personal.sync.verified"
-              : status === "notConnected"
-                ? "settings.personal.sync.body"
-                : failed
-                  ? "settings.personal.sync.unavailable"
-                  : "settings.personal.sync.loading",
-        )}
-      </p>
+    <section aria-labelledby="personal-sync-title" className="mt-4 border-t border-border pt-4" aria-busy={busy}>
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <h3 id="personal-sync-title" className="flex items-center gap-2 text-sm font-medium">
+            <Cloud aria-hidden="true" className="size-4 text-muted-foreground" />
+            {t("settings.personal.sync.title")}
+          </h3>
+          {status === "verified" ? <BackgroundStatus /> : null}
+          <p role="status" className="text-xs text-muted-foreground">
+            {t(
+              busy
+                ? "settings.personal.sync.connecting"
+                : status === "verified"
+                  ? "settings.personal.sync.verified"
+                  : status === "notConnected"
+                    ? "settings.personal.sync.body"
+                    : failed
+                      ? "settings.personal.sync.unavailable"
+                      : "settings.personal.sync.loading",
+            )}
+          </p>
+        </div>
+        {status === "verified" ? (
+          <IconButton label={label} disabled={blocked} onClick={() => void connect()}>
+            <KeyRound aria-hidden="true" className="size-4" />
+          </IconButton>
+        ) : null}
+      </div>
       {failed ? (
         <p role="alert" className="mt-4 text-sm text-attention">
           {t(`settings.personal.error.${failed}`)}
@@ -94,19 +109,19 @@ export function PersonalSyncSettings({
       {!authenticated ? (
         <p className="mt-2 text-sm text-muted-foreground">{t("settings.personal.sync.authenticate")}</p>
       ) : null}
-      <Button className="mt-4" disabled={busy || disabled || !authenticated || loading} onClick={() => void connect()}>
-        {t(busy ? "settings.personal.working" : "settings.personal.sync.connect")}
-      </Button>
-      {status === "verified" ? (
-        <>
-          <BackgroundStatus />
-          <PersonalInventorySettings
-            authenticated={authenticated}
-            disabled={busy || disabled}
-            onBusyChange={onBusyChange}
-          />
-        </>
+      {!loading && status !== "verified" ? (
+        <Button className="mt-3" disabled={blocked} onClick={() => void connect()}>
+          {label}
+        </Button>
       ) : null}
+      {status === "verified" ? (
+        <PersonalInventorySettings
+          authenticated={authenticated}
+          disabled={busy || disabled}
+          onBusyChange={onBusyChange}
+        />
+      ) : null}
+      {authenticated ? <LocalSync /> : null}
     </section>
   );
 }
@@ -150,7 +165,7 @@ function BackgroundStatus() {
   return (
     <p
       role={attention ? "alert" : "status"}
-      className={`mt-2 text-sm ${attention ? "text-attention" : "text-muted-foreground"}`}
+      className={attention ? "text-sm text-attention" : "text-xs text-muted-foreground"}
     >
       {t(`settings.personal.sync.background.${status}`)}
     </p>

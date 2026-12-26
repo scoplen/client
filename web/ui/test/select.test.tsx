@@ -53,6 +53,33 @@ describe("Select", () => {
     expect(onValueChange).toHaveBeenCalledExactlyOnceWith("");
   });
 
+  it("keeps toolbar status separate from the label and supports keyboard selection", async () => {
+    const onValueChange = vi.fn();
+    render(
+      <Select
+        size="toolbar"
+        label="Open profile"
+        options={[
+          { value: "", label: "Local" },
+          { value: "work", label: "Work", suffix: "ac0142", hint: "Synced", description: "Work server" },
+        ]}
+        value="work"
+        onValueChange={onValueChange}
+      />,
+    );
+    const trigger = screen.getByRole("combobox", { name: "Open profile" });
+    expect(trigger.title).toBe("Work · ac0142 · Synced");
+    expect(trigger.textContent).not.toContain("Synced");
+    await userEvent.tab();
+    await userEvent.keyboard("[Space]");
+    const selected = await screen.findByRole("option", { selected: true });
+    expect(selected.getAttribute("aria-description")).toBe("Work server");
+    expect(selected.textContent).toContain("Synced");
+    await userEvent.keyboard("Local{Enter}");
+    expect(onValueChange).toHaveBeenCalledExactlyOnceWith("");
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+  });
+
   it("cancels by Escape and treats the current selection as a no-op", async () => {
     const onValueChange = vi.fn();
     render(<Select label="Open profile" options={options} value="" onValueChange={onValueChange} />);

@@ -132,12 +132,52 @@ it("copies the server URL for signing in on another device", async () => {
   fixture({ ...confirmed, phase: "authenticated" });
   const { container } = render(view());
   const button = await screen.findByRole("button", { name: "Copy server URL" });
-  expect(screen.getByText(/Settings → Account → Sign in/)).toBeTruthy();
+  expect(screen.queryByText(/Settings → Account → Sign in/)).toBeNull();
   button.focus();
   await user.keyboard("{Enter}");
   expect(copy).toHaveBeenCalledExactlyOnceWith(confirmed.origin);
   expect(await screen.findByText("Server URL copied.")).toBeTruthy();
+  expect(screen.getByText(/Settings → Account → Sign in/)).toBeTruthy();
   expect(await violations(container)).toEqual([]);
+});
+
+it("keeps everyday controls available without opening sensitive actions or querying account details", async () => {
+  const f = fixture({ ...confirmed, phase: "authenticated" });
+  f.handlers.set("personal_sync_key_status", () => "verified");
+  f.handlers.set("personal_inventory_status", () => ({
+    vaultId: "vault",
+    objects: [],
+    backups: [],
+    recovery: [],
+    pending: 0,
+    lastSuccessMs: "1792713600000",
+    appliedCursor: "0",
+    acknowledgedCursor: "0",
+  }));
+  render(view());
+  const sync = await screen.findByRole("button", { name: "Sync now" });
+  const password = screen.getByRole("button", { name: "Change account password", expanded: false });
+  expect(sync.compareDocumentPosition(password) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.queryByLabelText("Current account password")).toBeNull();
+  expect(screen.getByText("account").closest("details")?.open).toBe(false);
+  await userEvent.click(screen.getByText("Account ID"));
+  expect(screen.getByText("account").closest("details")?.open).toBe(true);
+  expect(screen.getByRole("button", { name: "Verify device access" }).getAttribute("title")).toBe(
+    "Verify device access",
+  );
+  expect(screen.getByRole("button", { name: "Verify sync keys" }).getAttribute("title")).toBe("Verify sync keys");
+  expect(screen.getByRole("button", { name: "Refresh account and devices" }).getAttribute("title")).toBe(
+    "Refresh account and devices",
+  );
+  for (const command of [
+    "query_personal_account",
+    "authenticate_personal_server",
+    "connect_personal_sync",
+    "synchronize_personal_inventory",
+    "begin_password_change",
+  ]) {
+    expect(f.matching(command)).toHaveLength(0);
+  }
 });
 
 it("keeps the server URL available for manual copying after a clipboard error", async () => {
@@ -241,7 +281,7 @@ it("retains confirmed metadata and authenticates only on explicit keyboard inten
   expect(f.matching("authenticate_personal_server")).toHaveLength(0);
   expect(f.matching("pending_team_creation")).toHaveLength(0);
   expect(screen.queryByRole("heading", { name: "Teams" })).toBeNull();
-  const connect = screen.getByRole("button", { name: "Verify sync keys" });
+  const connect = await screen.findByRole("button", { name: "Verify sync keys" });
   expect(connect.hasAttribute("disabled")).toBe(true);
   authenticate.focus();
   await userEvent.keyboard("{Enter}");
@@ -330,11 +370,11 @@ it("discards an older child status read after a new authentication completes", a
   await screen.findByRole("button", { name: "Verify device access" });
   let stale!: (value: PersonalServerStatus) => void;
   f.handlers.set("personal_server_status", () => new Promise((resolve) => (stale = resolve)));
-  await userEvent.click(screen.getByRole("button", { name: "Verify sync keys" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Verify sync keys" }));
   await waitFor(() => expect(f.matching("personal_server_status")).toHaveLength(2));
   f.handlers.delete("personal_server_status");
   await userEvent.click(screen.getByRole("button", { name: "Verify device access" }));
-  expect(await screen.findByText(/Your account identity is ready/)).toBeTruthy();
+  expect(await screen.findByText("Device access verified")).toBeTruthy();
   await act(async () => stale(empty));
   expect(screen.getByText("Work laptop")).toBeTruthy();
   expect(screen.queryByText(/Account registration and password sign-in are not available/)).toBeNull();

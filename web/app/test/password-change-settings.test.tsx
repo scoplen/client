@@ -53,9 +53,30 @@ function fixture(initial: PasswordChangeView | null = null, locale: "en" | "zh-H
   };
 }
 
+it("discloses the password form on keyboard intent and clears both inputs when collapsed", async () => {
+  const f = fixture();
+  render(f.view());
+  const toggle = await screen.findByRole("button", { name: "Change account password", expanded: false });
+  expect(screen.queryByLabelText("Current account password")).toBeNull();
+  expect(screen.queryByText(/signs out all browser sessions/)).toBeNull();
+  toggle.focus();
+  await userEvent.keyboard("{Enter}");
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  await userEvent.type(screen.getByLabelText("Current account password"), "old");
+  await userEvent.type(screen.getByLabelText("New account password"), "new");
+  await userEvent.click(toggle);
+  expect(screen.queryByLabelText("Current account password")).toBeNull();
+  expect(screen.queryByLabelText("New account password")).toBeNull();
+  await userEvent.click(toggle);
+  expect((screen.getByLabelText("Current account password") as HTMLInputElement).value).toBe("");
+  expect((screen.getByLabelText("New account password") as HTMLInputElement).value).toBe("");
+  expect(f.calls.map((c) => c.command)).toEqual(["password_change_status"]);
+});
+
 it("reads only encrypted status, invokes passwords once and clears the DOM immediately", async () => {
   const f = fixture();
   const { container } = render(f.view());
+  await userEvent.click(await screen.findByRole("button", { name: "Change account password" }));
   const oldPassword = (await screen.findByLabelText("Current account password")) as HTMLInputElement;
   const newPassword = screen.getByLabelText("New account password") as HTMLInputElement;
   expect(f.calls.map((c) => c.command)).toEqual(["password_change_status"]);
@@ -89,7 +110,8 @@ it("reads only encrypted status, invokes passwords once and clears the DOM immed
   expect(await screen.findByText(/use your most recent password/)).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Change password" })).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "Done" }));
-  expect(await screen.findByLabelText("Current account password")).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Change account password", expanded: false })).toBeTruthy();
+  expect(screen.queryByLabelText("Current account password")).toBeNull();
   expect(await violations(container)).toEqual([]);
 });
 
@@ -160,6 +182,7 @@ it.each(["samePassword", "unsupportedService", "storage", "untrusted private det
     const f = fixture(null, "zh-Hans");
     f.handlers.set("begin_password_change", () => Promise.reject(error));
     render(f.view());
+    await userEvent.click(await screen.findByRole("button", { name: "修改账号密码" }));
     await userEvent.type(await screen.findByLabelText("当前账号密码"), "current valid account password");
     await userEvent.type(screen.getByLabelText("新账号密码"), "different valid account password");
     await userEvent.click(screen.getByRole("button", { name: "验证当前密码" }));
@@ -177,6 +200,7 @@ it("fails closed when saved status is unavailable and reloads only on explicit a
   expect(screen.queryByLabelText("Current account password")).toBeNull();
   f.handlers.delete("password_change_status");
   await userEvent.click(reload);
+  await userEvent.click(await screen.findByRole("button", { name: "Change account password", expanded: false }));
   expect(await screen.findByLabelText("Current account password")).toBeTruthy();
   await waitFor(() =>
     expect(f.calls.map((c) => c.command)).toEqual(["password_change_status", "password_change_status"]),

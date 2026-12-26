@@ -48,7 +48,7 @@ it("reads only local status on mount and queries through an explicit keyboard ac
   const query = screen.getByRole("button", { name: "Refresh account and devices" });
   await waitFor(() => expect((query as HTMLButtonElement).disabled).toBe(false));
   expect(f.calls).toEqual(["personal_account_snapshot"]);
-  expect(screen.getByText(/No account results have been saved/)).toBeTruthy();
+  expect(screen.getByText("Refresh to see devices.")).toBeTruthy();
   query.focus();
   await userEvent.keyboard("{Enter}");
   const devices = await screen.findByRole("list", { name: "Account-signed devices" });
@@ -62,6 +62,11 @@ it("reads only local status on mount and queries through an explicit keyboard ac
   expect(f.calls).toEqual(["personal_account_snapshot", "query_personal_account"]);
   expect(f.busy.mock.calls).toEqual([[true], [false]]);
   expect(document.activeElement).toBe(query);
+  const deviceId = within(devices).getByText(saved.devices[0]!.id);
+  expect(deviceId.closest("details")?.open).toBe(false);
+  await userEvent.click(within(devices).getByText("Office desktop"));
+  expect(deviceId.closest("details")?.open).toBe(true);
+  expect(f.calls).toEqual(["personal_account_snapshot", "query_personal_account"]);
   expect(await violations(container)).toEqual([]);
 });
 

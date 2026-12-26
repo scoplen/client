@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { Button, Field } from "@scoplen/ui";
+import { ChevronDown, LockKeyhole } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useProfileCommands } from "./account-profiles";
 import { useI18n } from "./i18n";
@@ -39,6 +40,7 @@ export function PasswordChangeSettings({
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const [reload, setReload] = useState(0);
   const form = useRef<HTMLFormElement>(null);
   const ticket = useRef<string | null>(null);
@@ -98,8 +100,10 @@ export function PasswordChangeSettings({
       else setFailed(result.error);
       const saved = await commands.passwordChangeStatus();
       if (started !== epoch.current) return;
-      if (saved.status === "ok") setPending(saved.data);
-      else {
+      if (saved.status === "ok") {
+        setPending(saved.data);
+        if (saved.data) setExpanded(false);
+      } else {
         setFailed(saved.error);
         setLoaded(false);
       }
@@ -141,20 +145,43 @@ export function PasswordChangeSettings({
       });
   };
   const unavailable = disabled || busy || loading || !loaded;
+  const canExpand = loaded && !loading && !pending;
   const error = errors.find((code) => code === failed) ?? "verification";
 
   return (
     <section
       aria-labelledby="password-change-title"
       aria-busy={busy || loading}
-      className="mt-6 border-t border-border pt-6"
+      className="mt-4 border-t border-border pt-3"
     >
       <h3 id="password-change-title" className="text-sm font-medium">
-        {t("passwordChange.title")}
+        {canExpand ? (
+          <button
+            type="button"
+            className="flex min-h-9 w-full items-center gap-2 rounded-md pr-2 text-left hover:text-primary disabled:opacity-55"
+            aria-expanded={expanded}
+            disabled={unavailable}
+            onClick={() => {
+              form.current?.reset();
+              setExpanded(!expanded);
+            }}
+          >
+            <LockKeyhole aria-hidden="true" className="size-4 text-muted-foreground" />
+            {t("passwordChange.title")}
+            <ChevronDown
+              aria-hidden="true"
+              className={`ml-auto size-4 text-muted-foreground transition-transform duration-(--duration-micro) ${expanded ? "rotate-180" : ""}`}
+            />
+          </button>
+        ) : (
+          t("passwordChange.title")
+        )}
       </h3>
-      <p id="password-change-consequences" className="mt-2 text-sm text-muted-foreground">
-        {t("passwordChange.consequences")}
-      </p>
+      {pending || (canExpand && expanded) ? (
+        <p id="password-change-consequences" className="mt-2 text-sm text-muted-foreground">
+          {t("passwordChange.consequences")}
+        </p>
+      ) : null}
       {loading ? (
         <p role="status" className="mt-3 text-sm text-muted-foreground">
           {t("passwordChange.loading")}
@@ -204,7 +231,7 @@ export function PasswordChangeSettings({
             ) : null}
           </div>
         </>
-      ) : loaded && !loading ? (
+      ) : canExpand && expanded ? (
         <form
           ref={form}
           className="mt-4 grid max-w-md gap-4"

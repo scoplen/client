@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-import { Check, Copy } from "lucide-react";
+import { Check, Copy, ShieldCheck } from "lucide-react";
 import { Button, IconButton } from "@scoplen/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useI18n } from "./i18n";
 import { type PersonalServerError, type PersonalServerStatus, type SessionTarget } from "./ipc/bindings";
 import { useProfileCommands } from "./account-profiles";
 import { AccountRegistration } from "./account-registration";
-import { LocalSync } from "./local-sync";
 import { PersonalSyncSettings } from "./personal-sync-settings";
 import { PersonalAccountSettings } from "./personal-account-settings";
 import { PasswordChangeSettings } from "./password-change-settings";
@@ -26,6 +25,7 @@ export function PersonalSettings({
   const { t } = useI18n();
   const [status, setStatus] = useState<PersonalServerStatus | null>(null);
   const [busy, setBusy] = useState(false);
+  const [verification, setVerification] = useState<"idle" | "working" | "verified">("idle");
   const [failed, setFailed] = useState<PersonalServerError | null>(null);
   const mounted = useRef(false);
   const pending = useRef(false);
@@ -67,17 +67,26 @@ export function PersonalSettings({
     pending.current = true;
     ++statusRequest.current;
     setBusy(true);
+    setVerification("working");
     setFailed(null);
     try {
       const result = await (status?.phase === "revalidation_required"
         ? commands.revalidateRetainedDevice()
         : commands.authenticatePersonalServer());
       if (!mounted.current) return;
-      if (result.status === "ok") setStatus(result.data);
-      else setFailed(result.error);
+      if (result.status === "ok") {
+        setStatus(result.data);
+        setVerification(result.data.phase === "authenticated" ? "verified" : "idle");
+      } else {
+        setFailed(result.error);
+        setVerification("idle");
+      }
       await reload();
     } catch {
-      if (mounted.current) setFailed("storage");
+      if (mounted.current) {
+        setFailed("storage");
+        setVerification("idle");
+      }
     } finally {
       pending.current = false;
       if (mounted.current) setBusy(false);
@@ -89,6 +98,7 @@ export function PersonalSettings({
       pending.current = value;
       if (!mounted.current) return;
       setBusy(value);
+      setVerification("idle");
       if (!value) void reload();
     },
     [reload],
@@ -136,57 +146,79 @@ export function PersonalSettings({
       ) : null}
       {configured && status ? (
         <div key={context}>
-          {authenticated ? <LocalSync /> : null}
           {setupRequest ? (
             <p role="status" className="mt-2 text-sm text-muted-foreground">
               {t("accounts.setupLocalProfile")}
             </p>
           ) : null}
-          <dl className="mt-4 grid gap-3 text-sm [&>div]:grid sm:[&>div]:grid-cols-[8rem_minmax(0,1fr)] sm:[&>div]:items-baseline">
+          <dl className="grid gap-2 text-sm [&>div]:grid [&>div]:grid-cols-1 [&>div]:items-center sm:[&>div]:grid-cols-[8rem_minmax(0,1fr)]">
             {status.origin ? <PersonalServerAddress key={status.origin} origin={status.origin} /> : null}
             <div>
-              <dt className="text-muted-foreground">{t("settings.personal.account.id")}</dt>
-              <dd className="break-all">{status.accountId}</dd>
-            </div>
-            <div>
               <dt className="text-muted-foreground">{t("settings.personal.deviceName")}</dt>
-              <dd className="break-words">{status.deviceName}</dd>
+              <dd className="flex items-center justify-between gap-2">
+                <span className="min-w-0 [overflow-wrap:anywhere]">{status.deviceName}</span>
+                {authenticated ? (
+                  <div className="flex items-center gap-2">
+                    <span role="status" className="text-xs text-muted-foreground">
+                      {verification === "working"
+                        ? t("settings.personal.working")
+                        : verification === "verified" && !failed
+                          ? t("settings.personal.authenticatedBody")
+                          : null}
+                    </span>
+                    <IconButton
+                      label={t(
+                        verification === "working" ? "settings.personal.working" : "settings.personal.authenticate",
+                      )}
+                      disabled={busy}
+                      aria-describedby="personal-authentication-hint"
+                      onClick={() => void authenticate()}
+                    >
+                      <ShieldCheck aria-hidden="true" className="size-4" />
+                    </IconButton>
+                  </div>
+                ) : null}
+              </dd>
             </div>
           </dl>
-          <p role="status" className="mt-4 text-sm text-muted-foreground">
-            {t(
-              revalidation
-                ? "settings.personal.revalidationBody"
-                : authenticated
-                  ? "settings.personal.authenticatedBody"
-                  : "settings.personal.authenticationRequiredBody",
-            )}
-          </p>
-          <p id="personal-authentication-hint" className="mt-4 max-w-prose text-sm text-muted-foreground">
+          <details className="mt-2 text-xs text-muted-foreground">
+            <summary className="w-fit cursor-pointer py-1 hover:text-foreground">
+              {t("settings.personal.account.id")}
+            </summary>
+            <p className="mt-1 break-all select-text font-mono">{status.accountId}</p>
+          </details>
+          {!authenticated ? (
+            <p role="status" className="mt-4 text-sm text-muted-foreground">
+              {t(revalidation ? "settings.personal.revalidationBody" : "settings.personal.authenticationRequiredBody")}
+            </p>
+          ) : null}
+          <p id="personal-authentication-hint" className="sr-only">
             {t("settings.personal.authenticationHint")}
           </p>
-          <Button
-            className="mt-3"
-            disabled={busy}
-            aria-describedby="personal-authentication-hint"
-            onClick={() => void authenticate()}
-          >
-            {t(
-              busy
-                ? "settings.personal.working"
-                : revalidation
-                  ? "settings.personal.revalidate"
-                  : "settings.personal.authenticate",
-            )}
-          </Button>
+          {!authenticated ? (
+            <Button
+              className="mt-3"
+              disabled={busy}
+              aria-describedby="personal-authentication-hint"
+              onClick={() => void authenticate()}
+            >
+              {t(
+                busy
+                  ? "settings.personal.working"
+                  : revalidation
+                    ? "settings.personal.revalidate"
+                    : "settings.personal.authenticate",
+              )}
+            </Button>
+          ) : null}
           {!revalidation ? (
             <>
+              <PersonalSyncSettings authenticated={authenticated} disabled={busy} onBusyChange={childBusy} />
               <PersonalAccountSettings authenticated={authenticated} disabled={busy} onBusyChange={childBusy} />
               <PasswordChangeSettings disabled={busy} onBusyChange={childBusy} />
               {authenticated && teamEnabled !== false ? (
                 <TeamSettings authenticated disabled={busy} onBusyChange={childBusy} onConnect={onConnect} />
               ) : null}
-              <PersonalSyncSettings authenticated={authenticated} disabled={busy} onBusyChange={childBusy} />
             </>
           ) : null}
         </div>
@@ -212,7 +244,7 @@ function PersonalServerAddress({ origin }: { origin: string }) {
     <div>
       <dt className="text-muted-foreground">{t("settings.personal.server")}</dt>
       <dd>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <div className="flex items-center justify-between gap-2">
           <span className="min-w-0 break-all select-text">{origin}</span>
           <IconButton label={t("settings.personal.copyServerUrl")} onClick={() => void copy()}>
             {copyResult === "copied" ? (
@@ -221,16 +253,19 @@ function PersonalServerAddress({ origin }: { origin: string }) {
               <Copy aria-hidden="true" className="size-4" />
             )}
           </IconButton>
-          <span role="status" className="text-xs text-muted-foreground">
-            {copyResult === "copied" ? t("settings.personal.serverUrlCopied") : null}
-          </span>
         </div>
+        <p role="status" className="text-xs text-muted-foreground">
+          {copyResult === "copied" ? (
+            <>
+              <span>{t("settings.personal.serverUrlCopied")}</span> {t("settings.personal.addDeviceHint")}
+            </>
+          ) : null}
+        </p>
         {copyResult === "failed" ? (
           <p role="alert" className="mt-2 text-sm text-attention">
             {t("settings.personal.copyServerUrlFailed")}
           </p>
         ) : null}
-        <p className="mt-2 text-sm text-muted-foreground">{t("settings.personal.addDeviceHint")}</p>
       </dd>
     </div>
   );

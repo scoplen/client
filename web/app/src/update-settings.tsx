@@ -111,7 +111,7 @@ export function UpdateSettings() {
           </div>
           <label className="mt-7 flex items-start gap-3 text-sm">
             <Checkbox
-              className="mt-1"
+              className="mt-[calc((1lh-1rem)/2)]"
               checked={status.automatic}
               disabled={busy}
               onChange={(event) => void perform({ kind: "automatic", enabled: event.target.checked })}

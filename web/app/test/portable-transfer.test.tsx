@@ -294,6 +294,36 @@ describe("portable inventory backup", () => {
     expect(within(dialog).getByText("Saved as JSON with portable secrets omitted.")).toBeTruthy();
   });
 
+  it("keeps backup scope optional and updates both the summary and details when encryption changes", async () => {
+    const api = setup();
+    const dialog = await openExport(api);
+    const view = within(dialog);
+    const option = view.getByRole("checkbox", { name: "Encrypt and include passwords and private keys" });
+    const summary = view.getByText("Backup contents");
+    const details = summary.closest("details");
+    expect(details?.open).toBe(false);
+    expect(view.getByText(/Plaintext JSON · No passwords or private keys/)).toBeTruthy();
+    await userEvent.click(summary);
+    expect(details?.open).toBe(true);
+    expect(view.getByText(/excluding passwords, private keys and Secret variable defaults/)).toBeTruthy();
+    expect(view.getByText(/Device-bound secrets, account identity keys and team certificate caches/)).toBeTruthy();
+    await userEvent.click(option);
+    expect(view.queryByText(/Plaintext JSON|excluding passwords/)).toBeNull();
+    expect(view.getByText(/including passwords, software private keys and Secret variable defaults/)).toBeTruthy();
+    await userEvent.click(summary);
+    expect(details?.open).toBe(false);
+    expect(view.getByText("Encrypted with age · Includes Secret variable defaults")).toBeTruthy();
+    expect(view.getByText(/Scoplen cannot recover it/)).toBeTruthy();
+    expect(await violations(dialog)).toEqual([]);
+    const input = view.getByLabelText<HTMLInputElement>("Backup passphrase");
+    await userEvent.type(input, "fixture export not submitted");
+    await userEvent.click(option);
+    expect(input.value).toBe("");
+    expect(view.queryByText(/Encrypted with age/)).toBeNull();
+    expect(view.queryByLabelText("Backup passphrase")).toBeNull();
+    expect(api.portableArchiveExport).not.toHaveBeenCalled();
+  });
+
   it("requires an explicit secret choice and matching passphrases, clearing both before native completion", async () => {
     const api = setup();
     let resolve: ((value: Awaited<ReturnType<InventoryApi["portableArchiveExport"]>>) => void) | undefined;

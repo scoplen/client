@@ -535,12 +535,15 @@ export const en = {
   "archive.importUnknown":
     "The import result could not be confirmed. Check the destination and refresh the preview before trying again.",
   "archive.exportTitle": "Export Scoplen backup",
-  "archive.exportBody": "Export all inventory from the selected Local or account profile.",
-  "archive.jsonDefault":
-    "The default JSON backup omits passwords, software private keys and Secret variable defaults. Other inventory data remains readable.",
-  "archive.includeSecrets": "Include passwords, software private keys and Secret defaults in an encrypted age backup.",
-  "archive.exportPassphrase":
-    "Choose a dedicated backup passphrase. You will need it to import this file; Scoplen cannot recover it.",
+  "archive.jsonDefault": "Plaintext JSON · No passwords or private keys",
+  "archive.encrypted": "Encrypted with age · Includes Secret variable defaults",
+  "archive.includeSecrets": "Encrypt and include passwords and private keys",
+  "archive.contents": "Backup contents",
+  "archive.jsonContents":
+    "The current profile’s inventory, excluding passwords, private keys and Secret variable defaults.",
+  "archive.encryptedContents":
+    "The current profile’s inventory, including passwords, software private keys and Secret variable defaults.",
+  "archive.exportPassphrase": "Required to restore this backup. Scoplen cannot recover it.",
   "archive.deviceExcluded":
     "Device-bound secrets, account identity keys and team certificate caches are never exported.",
   "archive.save": "Save backup",
@@ -618,10 +621,10 @@ export const en = {
   "settings.personal.error.invalidAccountResponse":
     "The account or signed device list could not be verified. Saved results were retained. Ask your server operator to check the response, then query again.",
   "settings.personal.account.title": "Account and devices",
-  "settings.personal.account.loading": "Reading saved account results on this device…",
-  "settings.personal.account.empty": "No account results have been saved. Refresh to check your devices.",
-  "settings.personal.account.saved": "Last manual query · Available offline. Recent changes may be missing.",
-  "settings.personal.account.querying": "Querying your server and verifying the complete signed device list…",
+  "settings.personal.account.loading": "Reading saved devices…",
+  "settings.personal.account.empty": "Refresh to see devices.",
+  "settings.personal.account.saved": "Available offline. Recent changes may be missing.",
+  "settings.personal.account.querying": "Querying your server…",
   "settings.personal.account.query": "Refresh account and devices",
   "settings.personal.account.id": "Account ID",
   "settings.personal.account.email": "Email",
@@ -634,8 +637,7 @@ export const en = {
   "settings.personal.account.unspecified": "Not specified",
   "settings.personal.account.claims":
     "Names and platforms are claims signed by this account. They do not show recent activity, hardware protection or current server access.",
-  "settings.personal.account.authenticate":
-    "Authenticate this device above before querying. Saved results remain available offline.",
+  "settings.personal.account.authenticate": "Verify device access above to refresh.",
   "settings.personal.account.network":
     "The query did not finish. Saved results were retained. Check your connection and server certificate, then query again.",
   "settings.personal.account.deferred":
@@ -656,8 +658,7 @@ export const en = {
   "settings.personal.authenticate": "Verify device access",
   "settings.personal.authenticationHint":
     "Uses the device identity saved on this computer to verify access. Your local inventory stays here.",
-  "settings.personal.authenticatedBody":
-    "Your account identity is ready. Local inventory stays on this device until you select it for sync.",
+  "settings.personal.authenticatedBody": "Device access verified",
   "settings.personal.sync.title": "Personal sync",
   "settings.personal.sync.loading": "Checking saved sync keys on this device…",
   "settings.personal.sync.body": "Verify your account and vault keys. Hosts and credentials remain local.",
@@ -669,8 +670,7 @@ export const en = {
   "settings.personal.sync.background.inactive":
     "Background sync starts when this device's saved Personal keys are verified.",
   "settings.personal.sync.background.connecting": "Connecting background sync for objects already in Personal.",
-  "settings.personal.sync.background.connected":
-    "Background sync is connected. Changes to Personal objects sync automatically.",
+  "settings.personal.sync.background.connected": "Background sync connected",
   "settings.personal.sync.background.polling":
     "Live notifications are unavailable. Personal sync checks for changes every 60 seconds.",
   "settings.personal.sync.background.authenticationRequired":
@@ -2067,6 +2067,7 @@ export const en = {
   "accounts.unavailable": "This profile could not be opened",
   "accounts.reload": "Try again",
   "accounts.local": "Local",
+  "accounts.personal": "Personal",
   "sync.enable": "Enable Sync",
   "sync.title": "Sync your SSH workspace",
   "sync.selfHosted": "Self-hosted",

@@ -96,8 +96,12 @@ it("keeps sync available without offering selection or restore actions for empty
   f.set({ ...f.status(), objects: [] });
   render(f.view());
   expect(await screen.findByRole("button", { name: "Sync now" })).toBeTruthy();
-  expect(screen.getByText(/No local items to add/)).toBeTruthy();
-  expect(screen.getByText(/No original copies yet/)).toBeTruthy();
+  const diagnostics = screen.getByText("Sync diagnostics").closest("details");
+  expect(diagnostics?.open).toBe(false);
+  await userEvent.click(screen.getByText("Sync diagnostics"));
+  expect(diagnostics?.open).toBe(true);
+  expect(screen.getByText(/No local items to add/).closest("details")).toBe(diagnostics);
+  expect(screen.getByText(/No original copies yet/).closest("details")).toBe(diagnostics);
   expect(screen.queryByRole("button", { name: /Review selected|Restore selected copies/ })).toBeNull();
   expect(screen.queryByText(/Shared credentials include/)).toBeNull();
 });

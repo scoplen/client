@@ -150,7 +150,7 @@ it.each<PersonalSyncFailure>(["authenticationRequired", "invalidSyncResponse", "
     const f = fixture("notConnected", true, "zh-Hans");
     f.handlers.set("connect_personal_sync", () => Promise.reject(error));
     render(f.view());
-    const connect = screen.getByRole("button", { name: "验证同步密钥" });
+    const connect = await screen.findByRole("button", { name: "验证同步密钥" });
     await waitFor(() => expect((connect as HTMLButtonElement).disabled).toBe(false));
     await userEvent.click(connect);
     expect((await screen.findByRole("alert")).textContent).not.toContain("settings.personal.error");

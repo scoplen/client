@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { Button, Dialog, Field, Checkbox } from "@scoplen/ui";
-import { FileInput, FileOutput } from "lucide-react";
+import { ChevronRight, FileInput, FileOutput } from "lucide-react";
 import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import { useI18n } from "../i18n";
 import {
@@ -353,7 +353,7 @@ function PortableImportDialog({
                 {entry.retainSecretAvailable ? (
                   <label className="flex items-start gap-3">
                     <Checkbox
-                      className="mt-1 shrink-0 accent-primary"
+                      className="mt-[calc((1lh-1rem)/2)]"
                       aria-describedby={`${formId}-${entry.sourceId}-identity`}
                       disabled={busy || stale}
                       checked={consent.retainSecretSourceIds.includes(entry.sourceId)}
@@ -384,7 +384,7 @@ function PortableImportDialog({
                     {entry.trust.requiresConsent ? (
                       <label className="flex items-start gap-3">
                         <Checkbox
-                          className="mt-1 shrink-0 accent-primary"
+                          className="mt-[calc((1lh-1rem)/2)]"
                           aria-describedby={`${formId}-${entry.sourceId}-identity ${formId}-${entry.sourceId}-key-kind ${formId}-${entry.sourceId}-algorithm ${formId}-${entry.sourceId}-fingerprint`}
                           disabled={busy || stale}
                           checked={consent.trustSourceIds.includes(entry.sourceId)}
@@ -487,7 +487,7 @@ function PortableExportDialog({
     <Dialog
       open
       title={t("archive.exportTitle")}
-      description={t("archive.exportBody")}
+      description={saved ? undefined : t(includeSecrets ? "archive.encrypted" : "archive.jsonDefault")}
       closeLabel={t("archive.close")}
       finalFocus={finalFocus}
       onOpenChange={(open) => !open && !busy && close()}
@@ -547,10 +547,10 @@ function PortableExportDialog({
         ) : null}
         {!saved ? (
           <>
-            <p className="m-0 text-muted-foreground">{t("archive.jsonDefault")}</p>
-            <label className="flex items-start gap-3">
+            <label className="flex cursor-pointer items-start gap-2.5">
               <Checkbox
-                className="mt-1 shrink-0 accent-primary"
+                className="mt-[calc((1lh-1rem)/2)]"
+                aria-description={t(includeSecrets ? "archive.encrypted" : "archive.jsonDefault")}
                 checked={includeSecrets}
                 disabled={busy}
                 onChange={(event) => {
@@ -560,8 +560,21 @@ function PortableExportDialog({
               />
               <span>{t("archive.includeSecrets")}</span>
             </label>
+            <details className="group text-muted-foreground">
+              <summary className="flex w-fit cursor-pointer list-none items-center gap-2.5 rounded-sm hover:text-foreground [&::-webkit-details-marker]:hidden">
+                <ChevronRight
+                  aria-hidden="true"
+                  className="size-4 transition-transform duration-(--duration-state) group-open:rotate-90"
+                />
+                {t("archive.contents")}
+              </summary>
+              <div className="scoplen-reveal mt-2 space-y-1 pl-6.5 text-xs">
+                <p>{t(includeSecrets ? "archive.encryptedContents" : "archive.jsonContents")}</p>
+                <p>{t("archive.deviceExcluded")}</p>
+              </div>
+            </details>
             {includeSecrets ? (
-              <>
+              <div className="scoplen-reveal space-y-4">
                 <Field
                   ref={passphrase}
                   label={t("archive.passphrase")}
@@ -580,9 +593,8 @@ function PortableExportDialog({
                   error={passphraseMismatch ? t("passphrase.mismatch") : undefined}
                   onChange={checkPassphrases}
                 />
-              </>
+              </div>
             ) : null}
-            <p className="m-0 text-muted-foreground">{t("archive.deviceExcluded")}</p>
           </>
         ) : null}
       </form>

@@ -129,6 +129,12 @@ the shell and other successful tunnels open.
 
 ## Account and teams
 
+Use the laptop or cloud menu in the title bar to switch profiles. **Local**
+keeps data on this computer. A single saved account appears as **Personal**.
+With several accounts, look for the server name and a short suffix for similar
+names. Expand the destination in the confirmation dialog to verify its full
+server URL and account ID before switching. Open the menu to read sync status.
+
 Use **Settings → Account** for both personal and team access.
 [Connect a second computer](sync.md) to the same workspace. Choose **Refresh teams**
 to see memberships or **Create team** to create a team.

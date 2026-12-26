@@ -88,6 +88,12 @@ function fixture(initial: RegistrationView | null = null, initialSignIn: Passwor
   };
 }
 
+function expectPersonalProfile(account: { origin: string; accountId: string }) {
+  const trigger = screen.getByRole("combobox", { name: "Open profile" });
+  expect(trigger.textContent).toBe("Personal");
+  expect(trigger.getAttribute("aria-description")).toContain(`${account.origin} · ${account.accountId}`);
+}
+
 function view(setupRequest = 0) {
   return (
     <AppearanceProvider>
@@ -277,9 +283,7 @@ it("prepares only on intent, clears the password, and requires native recovery e
   expect(f.calls.some((call) => call.command === "exchange_account_registration")).toBe(false);
   expect(await violations(container)).toEqual([]);
   await userEvent.click(confirm);
-  await waitFor(() =>
-    expect(screen.getByRole("combobox", { name: "Open profile" }).textContent).toContain(account.accountId),
-  );
+  await waitFor(() => expectPersonalProfile(account));
   const submissions = f.calls.filter((call) => call.command === "exchange_account_registration");
   expect(submissions).toHaveLength(1);
   expect(submissions[0]!.args).toMatchObject({
@@ -389,9 +393,7 @@ it("reviews a setup file, submits the original registration, and continues with 
   expect(await violations(container)).toEqual([]);
   await userEvent.type(screen.getByLabelText("Profile local passphrase (if required)"), localPassphrase);
   await userEvent.click(continueInstall);
-  await waitFor(() =>
-    expect(screen.getByRole("combobox", { name: "Open profile" }).textContent).toContain(account.accountId),
-  );
+  await waitFor(() => expectPersonalProfile(account));
   expect(f.calls.filter((call) => call.command === "exchange_account_registration")).toHaveLength(1);
   const installs = f.calls.filter((call) => call.command === "install_registered_profile");
   expect(installs).toHaveLength(2);
@@ -616,6 +618,87 @@ it("shows the Personal save destination and reloads the open Hosts list on a cur
   expect(await within(list).findByText(host.name)).toBeTruthy();
 });
 
+it("keeps long server addresses out of the single-account menu and reports sync changes in place", async () => {
+  const f = fixture();
+  const account = {
+    id: "saved",
+    origin: "https://i-spl-0123456789abcdef.sg-1a.scoplen.example.test",
+    accountId: "01900000-0000-7000-8000-000000000003",
+    ready: true,
+  };
+  f.handlers.set("account_profiles_snapshot", () => ({ ...local, selected: account.id, accounts: [account] }));
+  f.handlers.set("personal_sync_background_status", () => "connected");
+  f.handlers.set("personal_inventory_status", () => ({
+    recovery: [],
+    pending: 0,
+    appliedCursor: "1",
+    acknowledgedCursor: "1",
+  }));
+  render(
+    <AppearanceProvider>
+      <I18nProvider locale="en">
+        <AccountProfilesBoundary>
+          <ProfileSwitcher onSync={vi.fn()} />
+        </AccountProfilesBoundary>
+      </I18nProvider>
+    </AppearanceProvider>,
+  );
+  const trigger = await screen.findByRole("combobox", { name: "Open profile" });
+  await waitFor(() => expect(trigger.title).toBe("Personal · Synced"));
+  expectPersonalProfile(account);
+  expect(screen.getByRole("status").textContent).toBe("Synced");
+  await userEvent.click(trigger);
+  const list = await screen.findByRole("listbox");
+  expect(list.textContent).not.toContain(account.origin);
+  expect(list.textContent).not.toContain(account.accountId);
+  const selected = within(list).getByRole("option", { selected: true });
+  expect(selected.title).toBe(`${account.origin} · ${account.accountId}`);
+  expect(selected.textContent).toContain("Synced");
+  await act(async () => {
+    expect(await violations(list)).toEqual([]);
+  });
+  f.handlers.set("personal_sync_background_status", () => "authenticationRequired");
+  await act(async () => emit("personal-sync-changed", { profileGeneration: "1", status: "authenticationRequired" }));
+  await waitFor(() => expect(selected.textContent).toContain("Check sync"));
+  expect(trigger.title).toBe("Personal · Check sync");
+  expect(f.calls.some((call) => call.command === "select_account_profile")).toBe(false);
+});
+
+it("distinguishes profiles with similar servers or matching ID tails and selects by local catalog ID", async () => {
+  const f = fixture();
+  const account = {
+    id: "first",
+    origin: "https://personal.example.test:8443",
+    accountId: "01900000-0000-7000-8000-000000ab4893",
+    ready: true,
+  };
+  const second = { ...account, id: "second", accountId: "01900000-0000-7000-8000-000000ad4893" };
+  const third = { ...account, id: "third", origin: "https://personal.example.test:9443" };
+  const before = { ...local, accounts: [account, second, third] };
+  f.handlers.set("account_profiles_snapshot", () => before);
+  f.handlers.set("select_account_profile", () => ({ ...before, selected: second.id, generation: "2" }));
+  render(view());
+  await userEvent.click(await screen.findByRole("combobox", { name: "Open profile" }));
+  const list = await screen.findByRole("listbox");
+  const options = within(list).getAllByRole("option");
+  expect(options.map((o) => o.textContent)).toEqual([
+    "Local",
+    "personal.example.test:8443#1",
+    "personal.example.test:8443ad4893",
+    "personal.example.test:9443#3",
+  ]);
+  await userEvent.click(within(list).getByRole("option", { name: /ad4893/ }));
+  const dialog = await screen.findByRole("dialog");
+  const identity = `${second.origin} · ${second.accountId}`;
+  await userEvent.click(within(dialog).getByText(/ad4893/, { selector: "summary" }));
+  expect(within(dialog).getByText(second.origin).closest("details")?.open).toBe(true);
+  expect(within(dialog).getByText(second.accountId).closest("details")?.open).toBe(true);
+  await userEvent.click(within(dialog).getByRole("button", { name: "Switch profile" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(f.calls.find((call) => call.command === "select_account_profile")?.args.profileId).toBe(second.id);
+  expect(screen.getByRole("combobox", { name: "Open profile" }).getAttribute("aria-description")).toContain(identity);
+});
+
 it("selects a ready account only after an explicit switch confirmation", async () => {
   const f = fixture();
   const account = {
@@ -629,14 +712,14 @@ it("selects a ready account only after an explicit switch confirmation", async (
   f.handlers.set("select_account_profile", () => ({ ...before, generation: "2", selected: account.id }));
   render(view());
   await userEvent.click(await screen.findByRole("combobox", { name: "Open profile" }));
-  await userEvent.click(await screen.findByRole("option", { name: `${account.origin} · ${account.accountId}` }));
+  const option = await screen.findByRole("option", { name: "Personal" });
+  expect(option.getAttribute("aria-description")).toBe(`${account.origin} · ${account.accountId}`);
+  await userEvent.click(option);
   expect(f.calls.some((call) => call.command === "select_account_profile")).toBe(false);
   expect(await screen.findByRole("dialog")).toBeTruthy();
   expect(screen.getByText(/stop tunnels before switching/)).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: "Switch profile" }));
-  await waitFor(() =>
-    expect(screen.getByRole("combobox", { name: "Open profile" }).textContent).toContain(account.accountId),
-  );
+  await waitFor(() => expectPersonalProfile(account));
   const selection = f.calls.find((call) => call.command === "select_account_profile")!;
   expect(selection.args).toEqual({ generation: "1", profileId: account.id, localPassphrase: null });
 });
@@ -652,11 +735,12 @@ it("cancels profile selection with focus return and leaves the current profile u
   const trigger = await screen.findByRole("combobox", { name: "Open profile" });
   await userEvent.click(trigger);
   await screen.findByRole("listbox");
-  expect(screen.queryByRole("option", { name: /pending.example.test/ })).toBeNull();
+  expect(screen.getAllByRole("option")).toHaveLength(2);
+  expect(screen.queryByTitle(/pending.example.test/)).toBeNull();
   await userEvent.click(await screen.findByRole("option", { name: "Local" }));
   expect(screen.queryByRole("dialog")).toBeNull();
   await userEvent.click(trigger);
-  await userEvent.click(await screen.findByRole("option", { name: /saved-identity/ }));
+  await userEvent.click(await screen.findByRole("option", { name: "Personal" }));
   await screen.findByRole("dialog");
   expect(trigger.textContent).toBe("Local");
   await userEvent.type(screen.getByLabelText("Profile local passphrase (if required)"), "transient passphrase");
@@ -666,7 +750,7 @@ it("cancels profile selection with focus return and leaves the current profile u
   expect(trigger.textContent).toBe("Local");
   expect(f.calls.some((call) => call.command === "select_account_profile")).toBe(false);
   await userEvent.click(trigger);
-  await userEvent.click(await screen.findByRole("option", { name: /saved-identity/ }));
+  await userEvent.click(await screen.findByRole("option", { name: "Personal" }));
   expect(screen.getByLabelText("Profile local passphrase (if required)")).toHaveProperty("value", "");
 });
 
@@ -686,7 +770,7 @@ it("clears the passphrase on submit and keeps profile switching busy until the c
   render(view());
   const trigger = await screen.findByRole("combobox", { name: "Open profile" });
   await userEvent.click(trigger);
-  await userEvent.click(await screen.findByRole("option", { name: /saved-identity/ }));
+  await userEvent.click(await screen.findByRole("option", { name: "Personal" }));
   const passphrase = screen.getByLabelText("Profile local passphrase (if required)");
   await userEvent.type(passphrase, "transient passphrase");
   await userEvent.click(screen.getByRole("button", { name: "Switch profile" }));
@@ -704,7 +788,7 @@ it("clears the passphrase on submit and keeps profile switching busy until the c
   });
   await act(async () => finish({ ...before, generation: "2", selected: account.id }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(screen.getByRole("combobox", { name: "Open profile" }).textContent).toContain(account.accountId);
+  expectPersonalProfile(account);
 });
 
 it("switches to Local only after confirmation without asking for a profile passphrase", async () => {
@@ -857,9 +941,7 @@ it("signs in only on explicit intent and requires device admission before instal
   expect(f.calls.some((call) => call.command === "exchange_password_sign_in")).toBe(false);
   expect(f.calls.some((call) => call.command === "install_password_sign_in_profile")).toBe(false);
   await userEvent.click(admit);
-  await waitFor(() =>
-    expect(screen.getByRole("combobox", { name: "Open profile" }).textContent).toContain(account.accountId),
-  );
+  await waitFor(() => expectPersonalProfile(account));
   const exchanges = f.calls.filter((call) => call.command === "exchange_password_sign_in");
   expect(exchanges).toHaveLength(1);
   expect(exchanges[0]!.args).toMatchObject({ operationId: signInPreparation.operationId, intent: "submit" });

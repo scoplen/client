@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { invoke } from "@tauri-apps/api/core";
 import { Button, Dialog, Field, Select } from "@scoplen/ui";
+import { Clock3, Cloud, CloudAlert, CloudCheck, CloudOff, CloudSync, Laptop, Plus } from "lucide-react";
 import {
   createContext,
   useCallback,
@@ -205,11 +206,13 @@ function bindProfileCommands(generation: string) {
   };
 }
 
-function SyncIndicator() {
+const syncIcons = { pending: CloudSync, paused: CloudOff, synced: CloudCheck, attention: CloudAlert, offline: Clock3 };
+
+function useSyncStatus(enabled: boolean) {
   const commands = useProfileCommands();
-  const { t } = useI18n();
-  const [status, setStatus] = useState<"pending" | "paused" | "synced" | "attention" | "offline">("pending");
+  const [status, setStatus] = useState<keyof typeof syncIcons>("pending");
   useEffect(() => {
+    if (!enabled) return;
     let active = true;
     let running = false;
     const refresh = async () => {
@@ -238,31 +241,41 @@ function SyncIndicator() {
     };
     void refresh();
     const interval = window.setInterval(() => void refresh(), 15000);
-    const update = events.personalSyncChanged.listen(() => void refresh()).catch(() => undefined);
+    let stop: (() => void) | undefined;
+    void events.personalSyncChanged
+      .listen(() => void refresh())
+      .then((unlisten) => {
+        if (active) stop = unlisten;
+        else unlisten();
+      })
+      .catch(() => undefined);
     return () => {
       active = false;
       window.clearInterval(interval);
-      void update.then((stop) => stop?.());
+      stop?.();
     };
-  }, [commands]);
-  const tone =
-    status === "attention"
-      ? "bg-attention"
-      : status === "paused" || status === "offline"
-        ? "bg-muted-foreground"
-        : "bg-primary";
-  const label = t(`sync.state.${status}`);
-  return (
-    <span
-      className="hidden h-6 items-center gap-1.5 px-1 text-xs text-muted-foreground lg:inline-flex"
-      role="status"
-      aria-label={label}
-      title={label}
-    >
-      <span aria-hidden="true" className={`size-1.5 shrink-0 rounded-full ${tone}`} />
-      <span>{label}</span>
-    </span>
-  );
+  }, [commands, enabled]);
+  return enabled ? status : null;
+}
+
+function profileChoices(snapshot: ProfileSnapshot, personal: string) {
+  const ready = snapshot.accounts.filter((account) => account.ready);
+  const names = new Map<string, number>();
+  const tails = new Map<string, number>();
+  const choices = ready.map((account) => {
+    const label = ready.length === 1 ? personal : account.origin.replace(/^https:\/\//, "");
+    // Similar origins can truncate alike in the title bar.
+    const prefix = label.slice(0, 12);
+    const tail = account.accountId.slice(-6);
+    const key = `${prefix} ${tail}`;
+    names.set(prefix, (names.get(prefix) ?? 0) + 1);
+    tails.set(key, (tails.get(key) ?? 0) + 1);
+    return { account, label, prefix, tail, key };
+  });
+  return choices.map(({ account, label, prefix, tail, key }, index) => {
+    const suffix = names.get(prefix) === 1 ? undefined : tails.get(key) === 1 ? tail : `#${index + 1}`;
+    return { account, label, suffix };
+  });
 }
 
 export function ProfileSwitcher({ onSync }: { onSync?: () => void } = {}) {
@@ -273,10 +286,15 @@ export function ProfileSwitcher({ onSync }: { onSync?: () => void } = {}) {
   const [failed, setFailed] = useState<string | null>(null);
   const form = useRef<HTMLFormElement>(null);
   const selector = useRef<HTMLButtonElement>(null);
+  const sync = useSyncStatus(!!profile?.snapshot.selected && !profile.snapshot.retainedProfile && !!onSync);
   if (!profile) return null;
   const snapshot = profile.snapshot;
   if (snapshot.retainedProfile)
     return <span className="max-w-40 truncate text-xs text-muted-foreground">{t("accounts.retained")}</span>;
+  const syncLabel = sync ? t(`sync.state.${sync}`) : undefined;
+  const SyncIcon = sync ? syncIcons[sync] : Cloud;
+  const accounts = profileChoices(snapshot, t("accounts.personal"));
+  const destination = accounts.find(({ account }) => account.id === target);
   const select = async () => {
     if (busy || target === undefined) return;
     setBusy(true);
@@ -296,19 +314,38 @@ export function ProfileSwitcher({ onSync }: { onSync?: () => void } = {}) {
   };
   return (
     <>
-      {snapshot.selected && onSync ? <SyncIndicator /> : null}
+      {syncLabel && (
+        <span role="status" className="sr-only">
+          {syncLabel}
+        </span>
+      )}
       <Select
         ref={selector}
         label={t("accounts.selector")}
         value={snapshot.selected ?? ""}
         disabled={busy || target !== undefined}
-        className="max-w-40 sm:max-w-56"
+        size="toolbar"
+        className="max-w-52"
         options={[
-          { value: "", label: t("accounts.local") },
-          ...(onSync && !snapshot.selected ? [{ value: "enable-sync", label: t("sync.enable") }] : []),
-          ...snapshot.accounts
-            .filter((account) => account.ready)
-            .map((account) => ({ value: account.id, label: `${account.origin} · ${account.accountId}` })),
+          { value: "", label: t("accounts.local"), icon: <Laptop className="size-4" /> },
+          ...accounts.map(({ account, label, suffix }) => ({
+            value: account.id,
+            label,
+            suffix,
+            description: `${account.origin} · ${account.accountId}`,
+            icon:
+              account.id === snapshot.selected ? (
+                <SyncIcon
+                  className={`size-4 ${sync === "attention" ? "text-attention" : sync === "synced" ? "text-primary" : ""}`}
+                />
+              ) : (
+                <Cloud className="size-4" />
+              ),
+            hint: account.id === snapshot.selected ? syncLabel : undefined,
+          })),
+          ...(onSync && !snapshot.selected
+            ? [{ value: "enable-sync", label: t("sync.enable"), icon: <Plus className="size-4" /> }]
+            : []),
         ]}
         onValueChange={(value) => {
           if (value === "enable-sync" && onSync) {
@@ -347,6 +384,19 @@ export function ProfileSwitcher({ onSync }: { onSync?: () => void } = {}) {
           }}
           aria-busy={busy}
         >
+          {destination && (
+            <details className="mb-4 text-xs text-muted-foreground">
+              <summary className="cursor-pointer text-sm font-medium wrap-anywhere text-foreground">
+                {destination.label} {destination.suffix}
+              </summary>
+              <dl className="mt-2 grid gap-1">
+                <dt>{t("accounts.origin")}</dt>
+                <dd className="font-mono wrap-anywhere text-foreground select-text">{destination.account.origin}</dd>
+                <dt className="mt-1">{t("settings.personal.account.id")}</dt>
+                <dd className="font-mono wrap-anywhere text-foreground select-text">{destination.account.accountId}</dd>
+              </dl>
+            </details>
+          )}
           {target ? (
             <Field
               name="passphrase"

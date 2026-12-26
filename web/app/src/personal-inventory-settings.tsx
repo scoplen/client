@@ -153,15 +153,10 @@ export function PersonalInventorySettings({
   );
 
   return (
-    <section
-      aria-labelledby="personal-inventory-title"
-      className="mt-6 border-t border-border pt-6"
-      aria-busy={busy || loading}
-    >
-      <h4 id="personal-inventory-title" className="text-sm font-medium">
+    <section aria-labelledby="personal-inventory-title" className="mt-3" aria-busy={busy || loading}>
+      <h4 id="personal-inventory-title" className="sr-only">
         {t("settings.personal.inventory.title")}
       </h4>
-      <p className="mt-2 text-sm text-muted-foreground">{t("settings.personal.inventory.body")}</p>
       {failed ? (
         <p role="alert" className="mt-4 text-sm text-attention">
           {t(`settings.personal.inventory.error.${failed}`)}
@@ -174,22 +169,40 @@ export function PersonalInventorySettings({
       ) : null}
       {status ? (
         <>
-          <dl className="mt-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
-            <dt className="text-muted-foreground">{t("settings.personal.inventory.lastSync")}</dt>
-            <dd className="m-0 break-words">
-              {status.lastSuccessMs ? (
-                <time dateTime={new Date(Number(status.lastSuccessMs)).toISOString()}>
-                  {new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(
-                    Number(status.lastSuccessMs),
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <dl className="flex flex-wrap gap-x-8 gap-y-2 text-sm tabular-nums">
+              <div className="flex flex-wrap items-baseline gap-x-3">
+                <dt className="text-muted-foreground">{t("settings.personal.inventory.lastSync")}</dt>
+                <dd className="m-0 break-words">
+                  {status.lastSuccessMs ? (
+                    <time dateTime={new Date(Number(status.lastSuccessMs)).toISOString()}>
+                      {new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(
+                        Number(status.lastSuccessMs),
+                      )}
+                    </time>
+                  ) : (
+                    t("settings.personal.inventory.notRecorded")
                   )}
-                </time>
-              ) : (
-                t("settings.personal.inventory.notRecorded")
-              )}
-            </dd>
-            <dt className="text-muted-foreground">{t("settings.personal.inventory.pending")}</dt>
-            <dd className="m-0">{status.pending}</dd>
-          </dl>
+                </dd>
+              </div>
+              <div className="flex items-baseline gap-x-3">
+                <dt className="text-muted-foreground">{t("settings.personal.inventory.pending")}</dt>
+                <dd className="m-0">{status.pending}</dd>
+              </div>
+            </dl>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="primary" disabled={blocked || !authenticated} onClick={() => sync(null)}>
+                {t("settings.personal.inventory.sync")}
+              </Button>
+              <IconButton
+                label={t("settings.personal.inventory.reload")}
+                disabled={blocked}
+                onClick={() => void run(commands.personalInventoryStatus, setStatus)}
+              >
+                <RefreshCw aria-hidden="true" className="size-4" />
+              </IconButton>
+            </div>
+          </div>
           <details className="mt-3 text-xs text-muted-foreground">
             <summary className="cursor-pointer hover:text-foreground">
               {t("settings.personal.inventory.diagnostics")}
@@ -201,19 +214,10 @@ export function PersonalInventorySettings({
               <dd className="m-0 break-all">{status.acknowledgedCursor}</dd>
             </dl>
             <p className="mt-2 break-all">{t("settings.personal.inventory.vault", { id: status.vaultId })}</p>
+            <p className="mt-2">{t("settings.personal.inventory.body")}</p>
+            {localObjects.length === 0 ? <p className="mt-1">{t("settings.personal.inventory.empty")}</p> : null}
+            {status.backups.length === 0 ? <p className="mt-1">{t("settings.personal.inventory.noBackups")}</p> : null}
           </details>
-          <div className="mt-4 flex flex-wrap items-center gap-2">
-            <Button variant="primary" disabled={blocked || !authenticated} onClick={() => sync(null)}>
-              {t("settings.personal.inventory.sync")}
-            </Button>
-            <IconButton
-              label={t("settings.personal.inventory.reload")}
-              disabled={blocked}
-              onClick={() => void run(commands.personalInventoryStatus, setStatus)}
-            >
-              <RefreshCw aria-hidden="true" className="size-4" />
-            </IconButton>
-          </div>
           {!authenticated ? (
             <p className="mt-2 text-sm text-muted-foreground">{t("settings.personal.inventory.authenticate")}</p>
           ) : null}
@@ -255,47 +259,43 @@ export function PersonalInventorySettings({
               </Button>
             </fieldset>
           ) : null}
-          <fieldset className="mt-6 min-w-0" disabled={blocked}>
-            <legend className="text-sm font-medium">{t("settings.personal.inventory.local")}</legend>
-            {localObjects.length === 0 ? (
-              <p className="mt-2 text-sm text-muted-foreground">{t("settings.personal.inventory.empty")}</p>
-            ) : (
-              <>
-                <p className="mt-2 text-sm text-muted-foreground">{t("settings.personal.inventory.content")}</p>
-                <p className="mt-2 text-sm text-muted-foreground">{t("settings.personal.inventory.selectBody")}</p>
-                <ul className="mt-3 max-h-64 list-none space-y-3 overflow-y-auto p-0">
-                  {localObjects.map((object) => (
-                    <li key={object.id}>
-                      <label className="flex min-w-0 items-start gap-3 text-sm">
-                        <Checkbox
-                          className="mt-1 shrink-0 accent-primary"
-                          checked={selected.has(object.id)}
-                          disabled={object.excluded}
-                          onChange={() => toggle(object.id)}
-                        />
-                        <span className="min-w-0">{describe(object)}</span>
-                      </label>
-                    </li>
-                  ))}
-                </ul>
-                <Button
-                  className="mt-4"
-                  disabled={blocked || selected.size === 0 || !authenticated}
-                  onClick={() =>
-                    void run(
-                      () => commands.previewPersonalInventory([...selected]),
-                      (data) => {
-                        setPreview(data);
-                        setConfirmed(false);
-                      },
-                    )
-                  }
-                >
-                  {t("settings.personal.inventory.review", { count: selected.size })}
-                </Button>
-              </>
-            )}
-          </fieldset>
+          {localObjects.length > 0 ? (
+            <fieldset className="mt-6 min-w-0" disabled={blocked}>
+              <legend className="text-sm font-medium">{t("settings.personal.inventory.local")}</legend>
+              <p className="mt-2 text-sm text-muted-foreground">{t("settings.personal.inventory.content")}</p>
+              <p className="mt-2 text-sm text-muted-foreground">{t("settings.personal.inventory.selectBody")}</p>
+              <ul className="mt-3 max-h-64 list-none space-y-3 overflow-y-auto p-0">
+                {localObjects.map((object) => (
+                  <li key={object.id}>
+                    <label className="flex min-w-0 items-start gap-3 text-sm">
+                      <Checkbox
+                        className="mt-1 shrink-0 accent-primary"
+                        checked={selected.has(object.id)}
+                        disabled={object.excluded}
+                        onChange={() => toggle(object.id)}
+                      />
+                      <span className="min-w-0">{describe(object)}</span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+              <Button
+                className="mt-4"
+                disabled={blocked || selected.size === 0 || !authenticated}
+                onClick={() =>
+                  void run(
+                    () => commands.previewPersonalInventory([...selected]),
+                    (data) => {
+                      setPreview(data);
+                      setConfirmed(false);
+                    },
+                  )
+                }
+              >
+                {t("settings.personal.inventory.review", { count: selected.size })}
+              </Button>
+            </fieldset>
+          ) : null}
           {status.objects.some((object) => object.personal) ? (
             <details className="mt-6 text-sm">
               <summary className="cursor-pointer font-medium">{t("settings.personal.inventory.adopted")}</summary>
@@ -322,39 +322,35 @@ export function PersonalInventorySettings({
               if (mounted.current) setStatus(latest.data);
             }}
           />
-          <fieldset className="mt-6 min-w-0" disabled={blocked}>
-            <legend className="text-sm font-medium">{t("settings.personal.inventory.backups")}</legend>
-            {status.backups.length === 0 ? (
-              <p className="mt-2 text-sm text-muted-foreground">{t("settings.personal.inventory.noBackups")}</p>
-            ) : (
-              <>
-                <ul className="mt-3 max-h-64 list-none space-y-3 overflow-y-auto p-0">
-                  {status.backups.map((object) => (
-                    <li key={object.id}>
-                      <label className="flex min-w-0 items-start gap-3 text-sm">
-                        <Checkbox
-                          className="mt-1 shrink-0 accent-primary"
-                          checked={backupSelected.has(object.id)}
-                          onChange={() => toggle(object.id, "original")}
-                        />
-                        <span className="min-w-0">{describe(object)}</span>
-                      </label>
-                    </li>
-                  ))}
-                </ul>
-                <Button
-                  className="mt-4"
-                  disabled={blocked || backupSelected.size === 0}
-                  onClick={() => {
-                    setRestoreSource("original");
-                    setRestoring(true);
-                  }}
-                >
-                  {t("settings.personal.inventory.restore", { count: backupSelected.size })}
-                </Button>
-              </>
-            )}
-          </fieldset>
+          {status.backups.length > 0 ? (
+            <fieldset className="mt-6 min-w-0" disabled={blocked}>
+              <legend className="text-sm font-medium">{t("settings.personal.inventory.backups")}</legend>
+              <ul className="mt-3 max-h-64 list-none space-y-3 overflow-y-auto p-0">
+                {status.backups.map((object) => (
+                  <li key={object.id}>
+                    <label className="flex min-w-0 items-start gap-3 text-sm">
+                      <Checkbox
+                        className="mt-1 shrink-0 accent-primary"
+                        checked={backupSelected.has(object.id)}
+                        onChange={() => toggle(object.id, "original")}
+                      />
+                      <span className="min-w-0">{describe(object)}</span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+              <Button
+                className="mt-4"
+                disabled={blocked || backupSelected.size === 0}
+                onClick={() => {
+                  setRestoreSource("original");
+                  setRestoring(true);
+                }}
+              >
+                {t("settings.personal.inventory.restore", { count: backupSelected.size })}
+              </Button>
+            </fieldset>
+          ) : null}
         </>
       ) : !loading ? (
         <Button

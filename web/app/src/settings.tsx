@@ -98,7 +98,7 @@ export function SettingsView({
                     selectSection(next);
                     document.getElementById(`settings-tab-${next}`)?.focus();
                   }}
-                  className="scoplen-section-tab relative inline-flex min-w-0 flex-auto flex-col items-center justify-center gap-1 border-b-2 border-transparent px-1 py-2 text-xs font-medium text-muted-foreground transition-colors duration-(--duration-state) hover:bg-inset hover:text-foreground focus-visible:-outline-offset-2 aria-selected:text-primary sm:flex-row sm:gap-2 sm:px-3 sm:py-4 sm:text-sm"
+                  className="scoplen-section-tab relative inline-flex min-w-0 flex-auto flex-col items-center justify-center gap-1 border-b-2 border-transparent py-2 text-xs font-medium text-muted-foreground transition-colors duration-(--duration-state) hover:bg-inset hover:text-foreground focus-visible:-outline-offset-2 aria-selected:text-primary sm:flex-row sm:gap-2 sm:px-3 sm:py-4 sm:text-sm"
                 >
                   <Icon aria-hidden="true" className="size-4 shrink-0" />
                   <span className="wrap-anywhere">{label}</span>
