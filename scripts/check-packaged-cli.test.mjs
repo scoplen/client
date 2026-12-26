@@ -18,7 +18,9 @@ const pinned = `git+https://github.com/scoplen/engine.git?rev=${revision}#${revi
 function metadata(target) {
   return {
     target_directory: target,
+    resolve: { nodes: [{ id: "scoplen-engine", features: [] }] },
     packages: ["scoplen-client-core", "scoplen-client-platform", "scoplen-engine"].map((name) => ({
+      id: name,
       name,
       source: pinned,
       manifest_path: join("engine checkout", name, "Cargo.toml"),
@@ -43,6 +45,12 @@ test("fixture requires exactly one pinned engine checkout", () => {
   core.source = pinned;
   graph.packages.push(core);
   assert.throws(() => engineFixtures(graph), /one locked scoplen-client-core/);
+});
+
+test("desktop packages must not embed the standalone runtime's Windows resources", () => {
+  const graph = metadata("target");
+  graph.resolve.nodes[0].features.push("standalone");
+  assert.throws(() => engineFixtures(graph), /own Tauri context/);
 });
 
 const cases = [

@@ -14,9 +14,10 @@ authors = ["Scoplen maintainers"]
 repository = "https://github.com/scoplen/client"
 
 [workspace.dependencies]
-scoplen-engine = { git = "https://github.com/scoplen/engine.git", rev = "aa7f7562cf99a5525b6aaa9d9e1511f8fc2a8225" }
-scoplen-client-core = { git = "https://github.com/scoplen/engine.git", rev = "aa7f7562cf99a5525b6aaa9d9e1511f8fc2a8225" }
-scoplen-client-platform = { git = "https://github.com/scoplen/engine.git", rev = "aa7f7562cf99a5525b6aaa9d9e1511f8fc2a8225" }
+# This shell supplies the Tauri context and Windows executable resources.
+scoplen-engine = { git = "https://github.com/scoplen/engine.git", rev = "404f98120257fab7c1b55a02be2a385877d4b4e9", default-features = false }
+scoplen-client-core = { git = "https://github.com/scoplen/engine.git", rev = "404f98120257fab7c1b55a02be2a385877d4b4e9" }
+scoplen-client-platform = { git = "https://github.com/scoplen/engine.git", rev = "404f98120257fab7c1b55a02be2a385877d4b4e9" }
 base64 = "0.22.1"
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider", "http2"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }

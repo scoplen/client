@@ -33,6 +33,8 @@ work independently of the build-time `SCOPLEN_HOSTED_PERSONAL_URL` setting.
 ## Verify the native workspace
 
 Use one full Engine revision for the runtime and both test dependencies.
+Keep the runtime's default features disabled here. The desktop shell supplies
+the Tauri context and version resources for both installed executables.
 When upgrading, check that the root Cargo patches still match the Engine
 revision of Proto. Update the lockfile and regenerate the TypeScript bindings
 with `pnpm bindings`. Review both diffs before committing.

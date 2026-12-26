@@ -5424,7 +5424,7 @@ dependencies = [
 [[package]]
 name = "scoplen-client-core"
 version = "0.1.1"
-source = "git+https://github.com/scoplen/engine.git?rev=aa7f7562cf99a5525b6aaa9d9e1511f8fc2a8225#aa7f7562cf99a5525b6aaa9d9e1511f8fc2a8225"
+source = "git+https://github.com/scoplen/engine.git?rev=404f98120257fab7c1b55a02be2a385877d4b4e9#404f98120257fab7c1b55a02be2a385877d4b4e9"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -5464,7 +5464,7 @@ dependencies = [
 [[package]]
 name = "scoplen-client-platform"
 version = "0.1.1"
-source = "git+https://github.com/scoplen/engine.git?rev=aa7f7562cf99a5525b6aaa9d9e1511f8fc2a8225#aa7f7562cf99a5525b6aaa9d9e1511f8fc2a8225"
+source = "git+https://github.com/scoplen/engine.git?rev=404f98120257fab7c1b55a02be2a385877d4b4e9#404f98120257fab7c1b55a02be2a385877d4b4e9"
 dependencies = [
  "arboard",
  "base64 0.22.1",
@@ -5512,7 +5512,7 @@ dependencies = [
 [[package]]
 name = "scoplen-engine"
 version = "0.1.1"
-source = "git+https://github.com/scoplen/engine.git?rev=aa7f7562cf99a5525b6aaa9d9e1511f8fc2a8225#aa7f7562cf99a5525b6aaa9d9e1511f8fc2a8225"
+source = "git+https://github.com/scoplen/engine.git?rev=404f98120257fab7c1b55a02be2a385877d4b4e9#404f98120257fab7c1b55a02be2a385877d4b4e9"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.3.4",
@@ -5528,7 +5528,6 @@ dependencies = [
  "specta",
  "specta-typescript",
  "tauri",
- "tauri-build",
  "tauri-plugin-dialog",
  "tauri-plugin-single-instance",
  "tauri-specta",

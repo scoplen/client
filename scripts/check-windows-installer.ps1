@@ -114,6 +114,10 @@ try {
     }
     # Hidden smoke launches alone cannot catch a console window on normal startup.
     foreach ($binary in @($desktop, $helper)) {
+        $version = [Diagnostics.FileVersionInfo]::GetVersionInfo($binary)
+        if ($version.ProductName -cne $ProductName -or "sssh $($version.ProductVersion)" -cne $cliVersion) {
+            throw "Unexpected Windows version resource for $([IO.Path]::GetFileName($binary))"
+        }
         $expected = if ($binary -eq $desktop) { 'WindowsGui' } else { 'WindowsCui' }
         $reader = [System.Reflection.PortableExecutable.PEReader]::new([IO.File]::OpenRead($binary))
         try {

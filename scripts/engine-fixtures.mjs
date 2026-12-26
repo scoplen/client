@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 
 // Use the same checkout Cargo resolved for the desktop, even when the developer
 // has a separate engine clone. Keep fixture binaries in the client target.
-export function engineFixtures({ packages, target_directory: target }) {
+export function engineFixtures({ packages, resolve, target_directory: target }) {
   function dependency(name) {
     const matches = packages.filter((pkg) => pkg.name === name);
     assert.equal(matches.length, 1, `expected one locked ${name} dependency`);
@@ -20,6 +20,8 @@ export function engineFixtures({ packages, target_directory: target }) {
   for (const pkg of [dependency("scoplen-client-platform"), engine]) {
     assert(pkg.source === core.source, "engine crates must share a revision");
   }
+  const runtime = resolve.nodes.find((node) => node.id === engine.id);
+  assert(runtime && !runtime.features.includes("standalone"), "the desktop must supply its own Tauri context");
   const preferences = join(dirname(engine.manifest_path), "assets/workspace-preferences.js");
   return { manifest: core.manifest_path, target, preferences };
 }
